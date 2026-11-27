@@ -1,6 +1,6 @@
 import { isMacOS } from './os';
 
-export type ShortcutScope = 'global' | 'editor' | 'assistant';
+export type ShortcutScope = 'global' | 'editor' | 'assistant' | 'recommendations';
 
 export type ShortcutCommand =
   | 'app.openAssistant'
@@ -15,7 +15,9 @@ export type ShortcutCommand =
   | 'editor.save'
   | 'editor.find'
   | 'assistant.send'
-  | 'assistant.stop';
+  | 'assistant.stop'
+  | 'recommendations.next'
+  | 'recommendations.previous';
 
 export type ShortcutBinding = {
   command: ShortcutCommand;
@@ -109,6 +111,18 @@ export const SHORTCUT_COMMANDS: ReadonlyArray<{
     label: '中止任务',
     description: '中止当前 AI 任务。',
   },
+  {
+    command: 'recommendations.next',
+    scope: 'recommendations',
+    label: '下一条推荐',
+    description: '在推荐页切换到下一条。',
+  },
+  {
+    command: 'recommendations.previous',
+    scope: 'recommendations',
+    label: '上一条推荐',
+    description: '在推荐页切换到上一条。',
+  },
 ];
 
 export const DEFAULT_SHORTCUTS: ShortcutSettings = {
@@ -126,6 +140,8 @@ export const DEFAULT_SHORTCUTS: ShortcutSettings = {
     ['editor.find', 'Mod+F'],
     ['assistant.send', 'Mod+Enter'],
     ['assistant.stop', 'Escape'],
+    ['recommendations.next', 'J'],
+    ['recommendations.previous', 'K'],
   ].map(([command, keys]) => ({ command: command as ShortcutCommand, keys, enabled: true })),
 };
 

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-radar-digest"
+description = "Enables the radar_digest command without any pre-configured scope."
+commands.allow = ["radar_digest"]
+
+[[permission]]
+identifier = "deny-radar-digest"
+description = "Denies the radar_digest command without any pre-configured scope."
+commands.deny = ["radar_digest"]

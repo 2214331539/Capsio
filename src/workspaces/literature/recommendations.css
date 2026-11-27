@@ -147,6 +147,122 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
+.recommendation-authors {
+  margin: 6px 0 0;
+  color: var(--sf-text-secondary);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+/* Why it is for this researcher: the part that makes a recommendation personal. */
+.recommendation-why {
+  margin-top: 20px;
+  padding: 16px 18px;
+  border: 1px solid var(--sf-border-subtle);
+  border-radius: var(--sf-radius);
+  background: var(--sf-surface-sunken);
+}
+.recommendation-why h3 {
+  margin: 0 0 6px;
+  color: var(--sf-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.recommendation-why > p {
+  margin: 0;
+  color: var(--sf-text-primary);
+  font-size: 14px;
+  line-height: 1.75;
+}
+.recommendation-ties {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 12px;
+  margin: 12px 0 0;
+  font-size: 12.5px;
+}
+.recommendation-ties dt {
+  padding-top: 2px;
+  color: var(--sf-text-muted);
+  white-space: nowrap;
+}
+.recommendation-ties dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+}
+.recommendation-topic,
+.recommendation-paper {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 1px 8px;
+  border: 1px solid var(--sf-border-subtle);
+  border-radius: 6px;
+  background: var(--sf-surface-raised);
+  color: var(--sf-text-secondary);
+  line-height: 20px;
+}
+.recommendation-paper {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recommendation-paper svg {
+  flex: none;
+}
+.recommendation-writing {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 0;
+  color: var(--sf-text-muted);
+  font-size: 12.5px;
+}
+.recommendation-points {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+.recommendation-points > div {
+  display: grid;
+  grid-template-columns: 3em minmax(0, 1fr);
+  gap: 12px;
+}
+.recommendation-points dt {
+  color: var(--sf-text-muted);
+  font-size: 13px;
+  line-height: 1.75;
+  white-space: nowrap;
+}
+.recommendation-points dd {
+  margin: 0;
+  color: var(--sf-text-primary);
+  font-size: 14px;
+  line-height: 1.75;
+}
+.recommendation-toggle {
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sf-link);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.recommendation-toggle:hover {
+  text-decoration: underline;
+}
+.recommendation-section p.recommendation-abstract {
+  margin-top: 8px;
+  color: var(--sf-text-secondary);
+  font-size: 13.5px;
+  line-height: 1.7;
+}
 .recommendation-actions {
   display: flex;
   flex-wrap: wrap;
@@ -195,21 +311,6 @@
   color: var(--sf-link);
   text-decoration: underline;
 }
-.recommendation-keys {
-  margin: 28px 0 0;
-  color: var(--sf-text-muted);
-  font-size: 12px;
-}
-.recommendation-keys kbd {
-  display: inline-block;
-  min-width: 18px;
-  padding: 0 5px;
-  border: 1px solid var(--sf-border-control);
-  border-bottom-width: 2px;
-  border-radius: 4px;
-  font: 11px/16px var(--sf-font-body);
-  text-align: center;
-}
 .recommendations-empty,
 .recommendations-error,
 .recommendations-hint {
@@ -232,4 +333,17 @@
   gap: 8px;
   padding: 4px 8px 4px 16px;
   border-bottom: 1px solid var(--sf-border-subtle);
+}
+.recommendation-writing svg {
+  animation: recommendation-writing 1s linear infinite;
+}
+@keyframes recommendation-writing {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .recommendation-writing svg {
+    animation: none;
+  }
 }

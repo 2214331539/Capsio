@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { FileText, LoaderCircle, X } from 'lucide-react';
 import { Button, segmentThumb } from '../../components/primitives';
 import { Menu, type MenuAnchor } from '../../components/primitives/Menu';
 import { toast, toastUndo } from '../../components/feedback';
@@ -10,8 +10,10 @@ import {
   radar,
   type Radar,
   type Recommendation,
+  type RecommendationDigest,
   type Recommendations as RecommendationsView,
 } from '../../platform/radar';
+import { eventToShortcut, normalizeShortcut } from '../../platform/shortcuts';
 import { dismissBrief } from '../../features/recommendations/briefs';
 import './recommendations.css';
 
@@ -53,11 +55,11 @@ function dayLabel(day: string) {
   return day;
 }
 
-function byline(item: Recommendation) {
-  if (item.kind !== 'paper') return [item.venue, item.published].filter(Boolean).join(' · ');
-  const names = item.authors.slice(0, 3).join(', ');
-  const authors = item.authors.length > 3 ? t('{names} 等', { names }) : names;
-  return [authors, item.venue, item.published].filter(Boolean).join(' · ');
+/** All the authors when there are a few; the first six and how many in all otherwise. */
+function authorsOf(item: Recommendation) {
+  const names = item.authors.join(', ');
+  const count = Math.max(item.authorCount ?? 0, item.authors.length);
+  return count > item.authors.length ? t('{names} 等 {count} 位作者', { names, count }) : names;
 }
 
 /** Keys typed into a field are text, not list moves. */
@@ -67,20 +69,24 @@ const typing = (target: EventTarget | null) =>
 
 /**
  * New papers, news and blog posts for a project, picked in the background from what its
- * library is about, each with the reason it was picked. A reading desk: the list on the left,
- * the one being read on the right, J and K to move between them. The page only shows them and
- * passes on what the user does.
+ * library and its researcher are about. A reading desk: the list on the left, the one being
+ * read on the right with why it is for them, its points and its summary, and the shortcut
+ * keys (J and K unless changed) to move between them. The page only shows them and passes on
+ * what the user does.
  */
 export function Recommendations({
   projectId,
   focus,
   onOpenPaper,
   onAsk,
+  keys = {},
   engine = radar,
 }: {
   projectId: string;
   /** A recommendation to show first, such as the one a notice was about. */
   focus?: string | null;
+  /** The shortcut keys for the next and previous one, from the shortcut settings. */
+  keys?: { next?: string; previous?: string };
   onOpenPaper: (paperId: string) => void;
   onAsk: (paper: Recommendation) => void;
   engine?: Radar;
@@ -94,6 +100,10 @@ export function Recommendations({
   const [reasons, setReasons] = useState<{ paper: Recommendation; anchor: MenuAnchor } | null>(
     null,
   );
+  // Close readings written while the page is open, or why one could not be.
+  const [digests, setDigests] = useState<Record<string, RecommendationDigest | 'failed'>>({});
+  const asked = useRef(new Set<string>());
+  const [original, setOriginal] = useState<string | null>(null);
   const live = useRef(true);
   const index = useRef<HTMLElement>(null);
   useEffect(
@@ -169,6 +179,30 @@ export function Recommendations({
   );
   const entries = [...highlights, ...shown, ...waiting];
   const current = entries.find((item) => item.id === selected) ?? entries[0] ?? null;
+  const digestOf = (item: Recommendation) => {
+    const written = digests[item.id];
+    return item.digest ?? (written && written !== 'failed' ? written : null);
+  };
+  /** Asks for a close reading not written yet; the background pass writes most ahead. */
+  function want(item: Recommendation | undefined) {
+    if (!item || item.digest || asked.current.has(item.id)) return;
+    asked.current.add(item.id);
+    engine
+      .digest(projectId, item.id)
+      .then((digest) => live.current && setDigests((all) => ({ ...all, [item.id]: digest })))
+      .catch(() => live.current && setDigests((all) => ({ ...all, [item.id]: 'failed' })));
+  }
+  // The one being read, and the next one so it is ready when reached.
+  const next = current ? entries[entries.indexOf(current) + 1] : undefined;
+  useEffect(() => {
+    want(current ?? undefined);
+    want(next);
+  }, [current?.id, next?.id]);
+  function retry(item: Recommendation) {
+    asked.current.delete(item.id);
+    setDigests(({ [item.id]: _, ...rest }) => rest);
+    want(item);
+  }
 
   function select(item: Recommendation | undefined) {
     if (!item) return;
@@ -264,15 +298,21 @@ export function Recommendations({
   }
 
   function detail(paper: Recommendation) {
+    const digest = digestOf(paper);
+    const written = digests[paper.id];
+    const showOriginal = original === paper.id;
     return (
       <article key={paper.id} className="recommendation" aria-label={paper.title}>
         <p className="recommendation-byline">
           <span className="recommendation-kind">{t(KIND[paper.kind])}</span>
-          {byline(paper)}
+          {[paper.venue, paper.published].filter(Boolean).join(' · ')}
         </p>
         <h2 className="recommendation-title">{paper.title}</h2>
         {paper.originalTitle !== paper.title ? (
           <p className="recommendation-original">{paper.originalTitle}</p>
+        ) : null}
+        {paper.kind === 'paper' && paper.authors.length ? (
+          <p className="recommendation-authors">{authorsOf(paper)}</p>
         ) : null}
         <div className="recommendation-actions">
           {paper.kind === 'paper' ? (
@@ -318,16 +358,86 @@ export function Recommendations({
             {t('不感兴趣')}
           </Button>
         </div>
-        {paper.reason ? (
+        <section className="recommendation-why">
+          <h3>{t('为什么推荐给你')}</h3>
+          <p>{digest?.reason || paper.reason}</p>
+          {digest?.topics.length || digest?.related.length ? (
+            <dl className="recommendation-ties">
+              {digest.topics.length ? (
+                <>
+                  <dt>{t('研究方向')}</dt>
+                  <dd>
+                    {digest.topics.map((topic) => (
+                      <span key={topic} className="recommendation-topic">
+                        {topic}
+                      </span>
+                    ))}
+                  </dd>
+                </>
+              ) : null}
+              {digest.related.length ? (
+                <>
+                  <dt>{t('相关文献')}</dt>
+                  <dd>
+                    {digest.related.map((title) => (
+                      <span key={title} className="recommendation-paper">
+                        <FileText size={13} aria-hidden="true" />
+                        {title}
+                      </span>
+                    ))}
+                  </dd>
+                </>
+              ) : null}
+            </dl>
+          ) : null}
+        </section>
+        {written === 'failed' ? (
+          <p className="recommendation-writing" role="status">
+            {t('详细解读没能写出来。')}
+            <Button size="sm" variant="ghost" onClick={() => retry(paper)}>
+              {t('重试')}
+            </Button>
+          </p>
+        ) : !digest ? (
+          <p className="recommendation-writing" role="status">
+            <LoaderCircle size={14} aria-hidden="true" />
+            {t('正在写详细解读…')}
+          </p>
+        ) : null}
+        {digest?.points.length ? (
           <section className="recommendation-section">
-            <h3>{t('推荐理由')}</h3>
-            <p>{paper.reason}</p>
+            <h3>{t('要点')}</h3>
+            <dl className="recommendation-points">
+              {digest.points.map((point) => (
+                <div key={point.label}>
+                  <dt>{point.label}</dt>
+                  <dd>{point.text}</dd>
+                </div>
+              ))}
+            </dl>
           </section>
         ) : null}
-        {paper.summary ? (
+        {digest?.summary || paper.summary ? (
           <section className="recommendation-section">
             <h3>{t('摘要')}</h3>
-            <p>{paper.summary}</p>
+            <p>{digest?.summary || paper.summary}</p>
+            {paper.abstract ? (
+              <>
+                <button
+                  type="button"
+                  className="recommendation-toggle"
+                  aria-expanded={showOriginal}
+                  onClick={() => setOriginal(showOriginal ? null : paper.id)}
+                >
+                  {showOriginal ? t('收起原文摘要') : t('查看原文摘要')}
+                </button>
+                {showOriginal ? (
+                  <p className="recommendation-abstract" lang="en">
+                    {paper.abstract}
+                  </p>
+                ) : null}
+              </>
+            ) : null}
           </section>
         ) : null}
         {paper.also.length ? (
@@ -342,11 +452,6 @@ export function Recommendations({
                 {report.source}
               </button>
             ))}
-          </p>
-        ) : null}
-        {entries.length > 1 ? (
-          <p className="recommendation-keys">
-            <kbd>J</kbd> <kbd>K</kbd> {t('切换下一条、上一条')}
           </p>
         ) : null}
       </article>
@@ -364,10 +469,12 @@ export function Recommendations({
       className="recommendations"
       aria-label={t('推荐')}
       onKeyDown={(event) => {
-        if (event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
-        const key = event.key.toLowerCase();
-        if (key === 'j' || key === 'arrowdown') step(1);
-        else if (key === 'k' || key === 'arrowup') step(-1);
+        if (typing(event.target)) return;
+        const pressed = eventToShortcut(event.nativeEvent);
+        // An empty key is a shortcut turned off in the settings.
+        const is = (key: string) => !!key && pressed === normalizeShortcut(key);
+        if (is(keys.next ?? 'J') || pressed === 'ArrowDown') step(1);
+        else if (is(keys.previous ?? 'K') || pressed === 'ArrowUp') step(-1);
         else return;
         event.preventDefault();
       }}

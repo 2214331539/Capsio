@@ -19,6 +19,25 @@ export type Recommendation = {
   state: 'saved' | 'dismissed' | 'later' | null;
   /** Other sources that reported the same event. */
   also: { source: string; url: string }[];
+  /** How many authors it has; `authors` holds the first six. */
+  authorCount: number;
+  /** The original abstract, or the start of the post. */
+  abstract: string;
+  /** The close reading, once written; `digest()` writes it. */
+  digest: RecommendationDigest | null;
+};
+
+/** A recommendation read closely for this researcher. */
+export type RecommendationDigest = {
+  /** Why it is for them, naming the project's topics or library papers. */
+  reason: string;
+  summary: string;
+  /** Problem, method and result for a paper; event, details and impact for a post. */
+  points: { label: string; text: string }[];
+  /** The project's topics it belongs to. */
+  topics: string[];
+  /** The library papers it is closest to, by title. */
+  related: string[];
 };
 
 /** A project's recommendations: the latest brief, or why there is none yet. */
@@ -62,6 +81,9 @@ export const radar = {
   ) => command<void>('radar_feedback', { projectId, workId, action, ...options }),
   save: (projectId: string, workId: string) =>
     command<SaveOutcome>('radar_save', { projectId, workId }),
+  /** A recommendation's close reading, written the first time it is asked for. */
+  digest: (projectId: string, workId: string) =>
+    command<RecommendationDigest>('radar_digest', { projectId, workId }),
   clear: () => command<void>('radar_clear'),
   /** A question put to the assistant (only the user's words), for the account profile. */
   note: (projectId: string, text: string) =>

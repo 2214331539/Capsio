@@ -97,7 +97,7 @@ pub(crate) fn json_in<T: DeserializeOwned>(answer: &str) -> Option<T> {
 
 /// What the model is told about the project: its topics and a few of its papers, which
 /// reasons may point to, and what the account profile says about the user.
-fn context(profile: &Profile, seeds: &[Seed], about: &str) -> String {
+pub(crate) fn context(profile: &Profile, seeds: &[Seed], about: &str) -> String {
     let topics = profile
         .topics
         .iter()

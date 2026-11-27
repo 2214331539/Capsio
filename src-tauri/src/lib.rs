@@ -417,6 +417,7 @@ pub fn run() {
             radar::commands::radar_clear,
             radar::commands::radar_note,
             radar::commands::radar_context,
+            radar::commands::radar_digest,
             notes::note_image,
             library::library_external,
             library::library_import_bytes,

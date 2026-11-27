@@ -18,6 +18,7 @@ mod account;
 mod alerts;
 mod brief;
 pub(crate) mod commands;
+mod digest;
 mod events;
 mod feeds;
 mod highlights;
@@ -168,6 +169,23 @@ fn run_project(
         &about,
     )?;
     let brief = brief::make(store, outside, &mut budget, project, clock)?;
+    // The first entries are read closely now, so opening one shows its full reading at once.
+    let topics: Vec<String> = profile
+        .topics
+        .iter()
+        .map(|topic| topic.name.clone())
+        .collect();
+    let library: Vec<String> = seeds.iter().map(|seed| seed.title.clone()).collect();
+    digest::ahead(
+        store,
+        outside,
+        &mut budget,
+        project,
+        &judge::context(&profile, &seeds, &about),
+        &topics,
+        &library,
+        clock,
+    )?;
     let followed = account.map(account::Account::followed).unwrap_or_default();
     Ok(Pass {
         brief,
@@ -198,6 +216,8 @@ pub(crate) mod tests {
         /// The model's answers, in order.
         pub answers: RefCell<VecDeque<String>>,
         pub questions: RefCell<Vec<String>>,
+        /// The works whose close reading was asked for; answered apart from `answers`.
+        pub digested: RefCell<Vec<String>>,
         pub no_model: bool,
         /// Feed documents by address; other feeds cannot be reached.
         pub feeds: RefCell<HashMap<String, String>>,
@@ -226,12 +246,20 @@ pub(crate) mod tests {
         }
         fn ask(
             &self,
-            _system: &str,
+            system: &str,
             user: &str,
             _max_tokens: u32,
         ) -> Result<crate::ai::Answer, String> {
             if self.no_model {
                 return Err(NO_MODEL.into());
+            }
+            if system.contains("读前解读") {
+                self.digested.borrow_mut().push(user.to_string());
+                let text = r#"{"reason":"和项目的长期记忆主题有关。","summary":"提出一种记忆组织方式。","points":[{"label":"问题","text":"长对话里记忆难找"}],"topics":[],"related":[]}"#;
+                return Ok(crate::ai::Answer {
+                    text: text.into(),
+                    tokens: None,
+                });
             }
             self.questions.borrow_mut().push(user.to_string());
             let text = self
@@ -405,6 +433,13 @@ pub(crate) mod tests {
             3,
             "profile, screening, scoring"
         );
+        // Both entries were read closely ahead, with the project's topics and papers in view.
+        assert_eq!(outside.digested.borrow().len(), 2);
+        assert!(outside.digested.borrow()[0].contains("智能体记忆"));
+        let digest = shown.items[0].digest.as_ref().expect("read ahead");
+        assert_eq!(digest.reason, "和项目的长期记忆主题有关。");
+        assert_eq!(digest.points[0].label, "问题");
+        assert!(shown.items[0].abstract_text.starts_with("We organise"));
 
         // The next pass, half an hour later, has nothing new and asks nothing.
         let later = Clock {
@@ -416,6 +451,11 @@ pub(crate) mod tests {
             Pass::default()
         );
         assert_eq!(outside.questions.borrow().len(), 3);
+        assert_eq!(
+            outside.digested.borrow().len(),
+            2,
+            "a reading is written once"
+        );
         store
             .record("p", "arxiv:2611.00001", Action::Later, None, today.now)
             .unwrap();

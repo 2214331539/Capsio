@@ -1,9 +1,12 @@
 //! What the recommendations page asks for, and what the assistant is told about the user.
 
+use super::digest::{self, Digest};
+use super::library::{Paper, Seed};
 use super::profile::Profile;
-use super::store::{Action, Entry, Store};
+use super::store::{Action, Entry, Pick, Store};
 use super::worker::{self, enabled, folder, open, wake};
 use super::{account, highlights};
+use super::{judge, Outside};
 use super::{Clock, State};
 use crate::library::{trusted, LibraryState};
 use crate::scholar::Work;
@@ -51,6 +54,13 @@ pub struct Item {
     pub state: Option<&'static str>,
     /// Other sources that reported the same event.
     pub also: Vec<Report>,
+    /// How many authors it has; `authors` holds the first six.
+    pub author_count: usize,
+    /// The original abstract, or the start of the post.
+    #[serde(rename = "abstract")]
+    pub abstract_text: String,
+    /// The close reading, once written; `radar_digest` writes it when it is first opened.
+    pub digest: Option<Digest>,
 }
 
 /// Another source's report of an event.
@@ -105,6 +115,9 @@ pub(super) fn view(store: &Store, project: &str) -> Result<View, String> {
         .find(|(_, ids)| ids.contains(&work.id))
         .map(|(action, _)| action.name());
         Ok(Item {
+            digest: store.digest(project, &work.id)?,
+            author_count: work.authors.len(),
+            abstract_text: work.summary.chars().take(4000).collect(),
             kind: work.kind.name(),
             title: written.title.unwrap_or_else(|| work.title.clone()),
             original_title: work.title,
@@ -231,6 +244,102 @@ pub(super) fn background(store: &Store, project: &str) -> String {
         ));
     }
     parts.join("\n\n")
+}
+
+/// The project's library papers the recommendations know, for a close reading to point to.
+fn library<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    store: &Store,
+    project: &str,
+) -> Vec<Seed> {
+    let Ok(Some(papers)) = app
+        .state::<LibraryState>()
+        .service
+        .papers_for_reading(project)
+    else {
+        return Vec::new();
+    };
+    papers
+        .into_iter()
+        .map(Paper::from)
+        .filter_map(|paper| {
+            let row = store.seed(&paper.fingerprint).ok()??;
+            Some(Seed {
+                fingerprint: paper.fingerprint,
+                title: row.title,
+                summary: row.summary,
+                added: paper.modified,
+                doi: None,
+            })
+        })
+        .collect()
+}
+
+/// A recommendation as the model scored it, or a field highlight, which every project shows.
+fn recommended(store: &Store, project: &str, work: &str) -> Result<Option<Pick>, String> {
+    if let Some(pick) = store.pick(project, work)? {
+        return Ok(Some(pick));
+    }
+    let Some(highlight) = highlights::latest(store, &Clock::local())?
+        .into_iter()
+        .find(|highlight| highlight.id == work)
+    else {
+        return Ok(None);
+    };
+    Ok(store.works(&[highlight.id])?.pop().map(|work| Pick {
+        work,
+        score: None,
+        title: Some(highlight.title),
+        summary: Some(highlight.summary),
+        reason: Some(highlight.reason),
+        cites: None,
+    }))
+}
+
+/// A recommendation's close reading, written the first time it is opened unless the day's
+/// pass wrote it ahead.
+#[tauri::command]
+pub async fn radar_digest<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    view: tauri::Webview<R>,
+    project_id: String,
+    work_id: String,
+) -> Result<Digest, String> {
+    trusted(&view)?;
+    valid_project(&project_id)?;
+    if work_id.is_empty() || work_id.len() > 300 {
+        return Err("推荐标识无效。".into());
+    }
+    blocking(move || {
+        let store = open(&app)?;
+        if let Some(digest) = store.digest(&project_id, &work_id)? {
+            return Ok(digest);
+        }
+        let pick = recommended(&store, &project_id, &work_id)?.ok_or("这条推荐已经不在了。")?;
+        let profile = store
+            .profile(&project_id)?
+            .and_then(|(json, ..)| serde_json::from_str::<Profile>(&json).ok())
+            .unwrap_or_default();
+        let seeds = library(&app, &store, &project_id);
+        let about = account::saved(&store)?
+            .map(|account| account.summary(600))
+            .unwrap_or_default();
+        let topics: Vec<String> = profile
+            .topics
+            .iter()
+            .map(|topic| topic.name.clone())
+            .collect();
+        let titles: Vec<String> = seeds.iter().map(|seed| seed.title.clone()).collect();
+        let live = worker::Live::new(Some(crate::ai::background_model(&app, None, false)?));
+        let mut ask = |system: &str, user: &str, tokens: u32| {
+            live.ask(system, user, tokens).map(|answer| answer.text)
+        };
+        let context = judge::context(&profile, &seeds, &about);
+        let digest = digest::write(&mut ask, &context, &topics, &titles, &pick)?;
+        store.set_digest(&project_id, &work_id, &digest, Clock::local().now)?;
+        Ok(digest)
+    })
+    .await
 }
 
 /// The longest question kept as a signal; its gist is in the first few sentences.

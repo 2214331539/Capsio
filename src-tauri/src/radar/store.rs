@@ -1,6 +1,7 @@
 //! Everything the recommendations keep, in one SQLite file on this device. Nothing here
 //! syncs; clearing the recommendation data deletes the file.
 
+use super::digest::Digest;
 use crate::scholar::Work;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -99,6 +100,13 @@ CREATE TABLE IF NOT EXISTS citations (
     project TEXT NOT NULL,
     work TEXT NOT NULL,
     cited TEXT NOT NULL,
+    PRIMARY KEY (project, work)
+);
+CREATE TABLE IF NOT EXISTS digests (
+    project TEXT NOT NULL,
+    work TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    made INTEGER NOT NULL,
     PRIMARY KEY (project, work)
 );
 CREATE TABLE IF NOT EXISTS alerts (
@@ -503,6 +511,37 @@ impl Store {
                 "UPDATE picks SET stage = 'scored', score = ?3, title = ?4, summary = ?5, reason = ?6
                  WHERE project = ?1 AND work = ?2",
                 params![project, work, score, title, summary, reason],
+            )
+            .map(drop)
+            .map_err(err)
+    }
+
+    /// A work's close reading for the project (`digest.rs`), once written.
+    pub fn digest(&self, project: &str, work: &str) -> Result<Option<Digest>, String> {
+        let json: Option<String> = self
+            .db
+            .query_row(
+                "SELECT digest FROM digests WHERE project = ?1 AND work = ?2",
+                params![project, work],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(err)?;
+        Ok(json.and_then(|json| serde_json::from_str(&json).ok()))
+    }
+
+    pub fn set_digest(
+        &self,
+        project: &str,
+        work: &str,
+        digest: &Digest,
+        now: i64,
+    ) -> Result<(), String> {
+        let json = serde_json::to_string(digest).map_err(|e| e.to_string())?;
+        self.db
+            .execute(
+                "INSERT OR REPLACE INTO digests (project, work, digest, made) VALUES (?1, ?2, ?3, ?4)",
+                params![project, work, json, now],
             )
             .map(drop)
             .map_err(err)
@@ -942,6 +981,9 @@ impl Store {
                 "DELETE FROM picks WHERE considered < ?1 AND stage != 'scored'",
                 [month],
             )
+            .map_err(err)?;
+        self.db
+            .execute("DELETE FROM digests WHERE made < ?1", [now - 90 * 86_400])
             .map_err(err)?;
         let quarter = chrono::DateTime::from_timestamp(now - 90 * 86_400, 0)
             .map(|time| time.format("%Y-%m-%d").to_string())

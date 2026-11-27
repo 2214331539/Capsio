@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useStore } from 'zustand';
+import { enabledKeys } from '../../platform/shortcuts';
 import {
   FolderOpen,
   FolderPlus,
@@ -159,6 +160,7 @@ export function LocalLiterature({
   // Inside a project the folder tree lives in the app sidebar while this module is showing.
   const slot = useSidebarSlot();
   const workspaceBusy = useStore(store, (s) => s.busy);
+  const shortcuts = useStore(store, (s) => s.data?.settings.shortcuts);
   const [scan, setScan] = useState<LibraryScan>({
     root: null,
     entries: [],
@@ -1480,6 +1482,10 @@ export function LocalLiterature({
                 <Recommendations
                   projectId={project.id}
                   focus={recommendationShown}
+                  keys={{
+                    next: enabledKeys(shortcuts, 'recommendations.next') ?? '',
+                    previous: enabledKeys(shortcuts, 'recommendations.previous') ?? '',
+                  }}
                   onOpenPaper={(id) =>
                     void openAddedPaper(id).catch((e) => setError(errorMessage(e)))
                   }

@@ -5,6 +5,7 @@ import type {
   BriefEvent,
   Radar,
   Recommendation,
+  RecommendationDigest,
   Recommendations as View,
 } from '../../platform/radar';
 import { briefNotices, noticeBrief } from '../../features/recommendations/briefs';
@@ -26,6 +27,9 @@ const paper = (id: string, state: Recommendation['state'] = null): Recommendatio
   url: `https://arxiv.org/abs/${id}`,
   pdfUrl: `https://arxiv.org/pdf/${id}`,
   state,
+  authorCount: 4,
+  abstract: `Abstract ${id}`,
+  digest: null,
 });
 
 function fakeEngine(view: View) {
@@ -36,6 +40,8 @@ function fakeEngine(view: View) {
     feedback: vi.fn(async () => {}),
     save: vi.fn(async () => ({ kind: 'added' as const, paperId: 'paper-1' })),
     clear: vi.fn(async () => {}),
+    // A close reading is still being written unless a test says otherwise.
+    digest: vi.fn((_project: string, _id: string) => new Promise<RecommendationDigest>(() => {})),
     briefs: vi.fn(async (callback: (event: BriefEvent) => void) => {
       emit = callback;
       return () => {};
@@ -76,9 +82,111 @@ it('says why there is nothing yet, and shows a brief as soon as it is made', asy
   brief({ projectId: 'p', day: '2026-11-25', count: 1 });
   const article = await reading('中文标题 1');
   expect(within(article).getByText('Original 1')).toBeTruthy();
-  expect(article.textContent).toContain('A, B, C 等 · arXiv · 2026-11-24');
+  expect(article.textContent).toContain('arXiv · 2026-11-24');
+  expect(within(article).getByText('A, B, C, D')).toBeTruthy();
+  // The brief's own lines show while the full reading is written.
   expect(within(article).getByText('和文献库里的 A-MEM 相关')).toBeTruthy();
   expect(within(article).getByText('做了什么')).toBeTruthy();
+  expect(within(article).getByRole('status').textContent).toContain('正在写详细解读');
+});
+
+it('explains why it is for this researcher, point by point, with the original abstract at hand', async () => {
+  const digest: RecommendationDigest = {
+    reason: '和 A-MEM 一样做记忆组织，换成了图结构，检索时少读一半记忆。',
+    summary: '提出按主题分层的记忆，长对话里检索更快。',
+    points: [
+      { label: '问题', text: '长对话里记忆难找' },
+      { label: '方法', text: '按主题分层组织' },
+      { label: '结果', text: '检索快一倍' },
+    ],
+    topics: ['长期记忆'],
+    related: ['A-MEM'],
+  };
+  const ready = { ...paper('3'), digest };
+  const { engine } = fakeEngine({
+    state: 'ready',
+    day: '2026-11-25',
+    items: [
+      { ...paper('1'), authors: ['A', 'B', 'C', 'D', 'E', 'F'], authorCount: 12 },
+      paper('2'),
+      ready,
+    ],
+    later: [],
+    highlights: [],
+  });
+  engine.digest.mockResolvedValueOnce(digest);
+  render(<Recommendations projectId="p" onOpenPaper={() => {}} onAsk={() => {}} engine={engine} />);
+  const article = await reading('中文标题 1');
+  expect(within(article).getByText('A, B, C, D, E, F 等 12 位作者')).toBeTruthy();
+  const why = await within(article).findByText(digest.reason);
+  expect(why.closest('section')?.textContent).toContain('为什么推荐给你');
+  expect(within(article).getByText('长期记忆')).toBeTruthy();
+  expect(within(article).getByText('A-MEM')).toBeTruthy();
+  expect(within(article).getByText('按主题分层组织')).toBeTruthy();
+  expect(within(article).getByText(digest.summary)).toBeTruthy();
+  expect(within(article).queryByText('Abstract 1')).toBeNull();
+  fireEvent.click(within(article).getByRole('button', { name: '查看原文摘要' }));
+  expect(within(article).getByText('Abstract 1')).toBeTruthy();
+  // The one being read and the next are asked for; one written ahead is not.
+  expect(engine.digest.mock.calls).toEqual([
+    ['p', '1'],
+    ['p', '2'],
+  ]);
+  fireEvent.keyDown(article, { key: 'j' });
+  fireEvent.keyDown(await reading('中文标题 2'), { key: 'j' });
+  expect(await within(await reading('中文标题 3')).findByText(digest.reason)).toBeTruthy();
+  expect(engine.digest).toHaveBeenCalledTimes(2);
+});
+
+it('asks again for a reading that could not be written', async () => {
+  const { engine } = fakeEngine({
+    state: 'ready',
+    day: '2026-11-25',
+    items: [paper('1')],
+    later: [],
+    highlights: [],
+  });
+  engine.digest.mockRejectedValueOnce(new Error('model down'));
+  render(<Recommendations projectId="p" onOpenPaper={() => {}} onAsk={() => {}} engine={engine} />);
+  const article = await reading('中文标题 1');
+  expect(await within(article).findByText('详细解读没能写出来。')).toBeTruthy();
+  engine.digest.mockResolvedValueOnce({
+    reason: '第二次写出来了。',
+    summary: '摘要',
+    points: [],
+    topics: [],
+    related: [],
+  });
+  fireEvent.click(within(article).getByRole('button', { name: '重试' }));
+  expect(await within(article).findByText('第二次写出来了。')).toBeTruthy();
+});
+
+it('moves with the keys set in the shortcut settings', async () => {
+  const { engine } = fakeEngine({
+    state: 'ready',
+    day: '2026-11-25',
+    items: [paper('1'), paper('2')],
+    later: [],
+    highlights: [],
+  });
+  const view = render(
+    <Recommendations
+      projectId="p"
+      keys={{ next: 'N', previous: '' }}
+      onOpenPaper={() => {}}
+      onAsk={() => {}}
+      engine={engine}
+    />,
+  );
+  const first = await reading('中文标题 1');
+  fireEvent.keyDown(first, { key: 'j' });
+  expect(screen.queryByRole('article', { name: '中文标题 2' })).toBeNull();
+  fireEvent.keyDown(first, { key: 'n' });
+  const second = await reading('中文标题 2');
+  // The previous one's key is turned off; K does nothing.
+  fireEvent.keyDown(second, { key: 'k' });
+  expect(screen.getByRole('article', { name: '中文标题 2' })).toBeTruthy();
+  expect(view.container.textContent).not.toContain('切换下一条');
 });
 
 it('opening the page settles its notice', async () => {

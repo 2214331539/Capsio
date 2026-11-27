@@ -47,6 +47,7 @@ fn main() {
             "radar_clear",
             "radar_note",
             "radar_context",
+            "radar_digest",
             "note_image",
             "library_external",
             "library_import_bytes",

@@ -15,6 +15,13 @@ import {
 } from '../../platform/shortcuts';
 import './shortcuts.css';
 
+const SCOPE_NAMES = {
+  global: '全局',
+  editor: '编辑器',
+  assistant: 'AI 助手',
+  recommendations: '推荐',
+} as const;
+
 export function ShortcutsSettings({
   store,
   onDirtyChange,
@@ -33,7 +40,7 @@ export function ShortcutsSettings({
   const [error, setError] = useState('');
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
   const conflicts = useMemo(() => detectShortcutConflicts(draft), [draft]);
-  const groups = useMemo(() => ['global', 'editor', 'assistant'] as const, []);
+  const groups = useMemo(() => ['global', 'editor', 'assistant', 'recommendations'] as const, []);
 
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
   useEffect(() => {
@@ -130,9 +137,7 @@ export function ShortcutsSettings({
           key={scope}
           aria-labelledby={`shortcut-${scope}`}
         >
-          <h4 id={`shortcut-${scope}`}>
-            {scope === 'global' ? t('全局') : scope === 'editor' ? t('编辑器') : t('AI 助手')}
-          </h4>
+          <h4 id={`shortcut-${scope}`}>{t(SCOPE_NAMES[scope])}</h4>
           {SHORTCUT_COMMANDS.filter((item) => item.scope === scope).map((item) => {
             const binding = draft.find((value) => value.command === item.command)!;
             const conflict = conflicts.has(item.command);
