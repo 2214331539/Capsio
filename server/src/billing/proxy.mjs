@@ -31,9 +31,12 @@ export const BACKGROUND_LIMITS = { rpm: 30, concurrency: 2 };
 export const isModelPath = (path) => path in KINDS;
 
 export function upstreamUrl(channel, kind) {
-  const endpoint = kind === 'chat/completions' ? channel.chat_endpoint || channel.endpoint : channel.endpoint;
+  const endpoint =
+    kind === 'chat/completions' ? channel.chat_endpoint || channel.endpoint : channel.endpoint;
   const url = new URL(endpoint);
-  const base = url.pathname.replace(/\/(?:responses|chat\/completions)\/?$/, '').replace(/\/+$/, '');
+  const base = url.pathname
+    .replace(/\/(?:responses|chat\/completions)\/?$/, '')
+    .replace(/\/+$/, '');
   url.pathname = `${base}/${kind}`;
   return url;
 }
@@ -41,7 +44,8 @@ export function upstreamUrl(channel, kind) {
 /** Keeps a requested output length within the plan's cap; never adds one that was not asked for. */
 function capOutput(input, kind, cap) {
   const next = { ...input };
-  const keys = kind === 'responses' ? ['max_output_tokens'] : ['max_tokens', 'max_completion_tokens'];
+  const keys =
+    kind === 'responses' ? ['max_output_tokens'] : ['max_tokens', 'max_completion_tokens'];
   for (const key of keys) if (Number(next[key]) > cap) next[key] = cap;
   return next;
 }
@@ -55,20 +59,39 @@ export async function proxyModel(request, response, { config, db }, path, who) {
     ? models.find((item) => item.id === wanted && item.active)
     : (models.find((item) => item.isDefault && item.active) ?? models.find((item) => item.active));
   if (!model)
-    throw fail(404, wanted ? `官方模型“${wanted}”不存在或已下架。` : '还没有可用的官方模型。', 'model_not_found');
+    throw fail(
+      404,
+      wanted ? `官方模型“${wanted}”不存在或已下架。` : '还没有可用的官方模型。',
+      'model_not_found',
+    );
   const now = new Date();
   const userId = who.sub;
   const { plan } = await currentPlan(db, userId, now);
   if (!model.plans.includes(plan.id))
     throw fail(403, `${model.name} 只对${availableTo(model)}开放。`, 'model_not_in_plan');
   const limits = await effectiveLimits(db, userId, plan, now);
+  // A refusal is kept in the usage log (not the daily totals), so the admin pages show who
+  // hit which limit and when: `limited` (too fast), `daily_limit` or `quota_exhausted`.
+  const refused = async (error) => {
+    const status = error.code === 'rate_limited' ? 'limited' : error.code;
+    await db
+      .query(
+        `INSERT INTO usage_events(id, user_id, model_id, status, http_status, latency_ms)
+         VALUES ($1, $2, $3, $4, $5, 0)`,
+        [crypto.randomUUID(), userId, model.id, status, error.status],
+      )
+      .catch((failure) => console.error('usage', failure));
+    return error;
+  };
   const available = await withTransaction(db, async (client) => {
     await ensureGrants(client, userId, now);
     return balance(client, userId, now);
   });
-  if (available <= 0) throw fail(402, '官方模型额度已用完。', 'quota_exhausted');
+  if (available <= 0) throw await refused(fail(402, '官方模型额度已用完。', 'quota_exhausted'));
   if ((await usedToday(db, userId, now)) >= limits.dailyPoints)
-    throw fail(429, `今天的用量已到单日上限 ${limits.dailyPoints} 点，明天 0 点恢复。`, 'daily_limit');
+    throw await refused(
+      fail(429, `今天的用量已到单日上限 ${limits.dailyPoints} 点，明天 0 点恢复。`, 'daily_limit'),
+    );
   const translating = path.startsWith('/v1/translate/');
   const background = request.headers['x-capsio-background'] === '1';
   let release;
@@ -79,16 +102,7 @@ export async function proxyModel(request, response, { config, db }, path, who) {
         ? acquire(`${userId}:background`, BACKGROUND_LIMITS)
         : acquire(userId, limits);
   } catch (error) {
-    // Kept in the usage log (not the daily totals) so the admin pages show how often it happens.
-    if (error?.code === 'rate_limited')
-      await db
-        .query(
-          `INSERT INTO usage_events(id, user_id, model_id, status, http_status, latency_ms)
-           VALUES ($1, $2, $3, 'limited', 429, 0)`,
-          [crypto.randomUUID(), userId, model.id],
-        )
-        .catch((failure) => console.error('usage', failure));
-    throw error;
+    throw error?.code === 'rate_limited' ? await refused(error) : error;
   }
   try {
     await relay({ request, response, config, db, kind, input, model, channels, plan, userId });
@@ -100,11 +114,15 @@ export async function proxyModel(request, response, { config, db }, path, who) {
 async function relay({ response, config, db, kind, input, model, channels, plan, userId }) {
   let payload = capOutput({ ...input, model: model.upstream }, kind, plan.maxOutputTokens);
   if (kind === 'chat/completions' && payload.stream)
-    payload = { ...payload, stream_options: { ...(payload.stream_options ?? {}), include_usage: true } };
+    payload = {
+      ...payload,
+      stream_options: { ...(payload.stream_options ?? {}), include_usage: true },
+    };
   const attempts = [model.channelId, model.backupChannelId]
     .map((id) => id && channels.get(id))
     .filter((channel) => channel && channel.active);
-  if (!attempts.length) throw fail(503, '这个模型暂时不可用，请换一个模型。', 'channel_unavailable');
+  if (!attempts.length)
+    throw fail(503, '这个模型暂时不可用，请换一个模型。', 'channel_unavailable');
 
   const started = Date.now();
   const abort = new AbortController();
@@ -184,6 +202,11 @@ async function relay({ response, config, db, kind, input, model, channels, plan,
   // A refused request is not charged; a stopped or broken one pays for what was produced.
   // The points are taken before the answer ends, so a balance read right after it is current.
   const tokens = upstream.ok ? meter.finish(promptChars(input)) : zero;
-  await record(channel, tokens, upstream.ok ? (status === 'error' ? 'aborted' : status) : 'error', upstream.status);
+  await record(
+    channel,
+    tokens,
+    upstream.ok ? (status === 'error' ? 'aborted' : status) : 'error',
+    upstream.status,
+  );
   if (!response.writableEnded) response.end();
 }

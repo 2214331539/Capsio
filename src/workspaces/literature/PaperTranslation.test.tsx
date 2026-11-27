@@ -75,14 +75,50 @@ it('says where a waiting paper stands: its place in the queue, a pause and why, 
   const { engine, send } = fakeEngine({ state: 'waiting', progress: 0, ahead: 2 });
   render(<PaperTranslation projectId="p" paper={paper} title="Paper" engine={engine} />);
   expect(await screen.findByText('排队中，前面还有 2 篇')).toBeTruthy();
-  send({ state: 'paused', progress: 0, reason: '模型服务繁忙', resumeIn: 125 });
-  expect(screen.getByText('翻译暂停：模型服务繁忙')).toBeTruthy();
+  send({
+    state: 'paused',
+    progress: 0,
+    reason: '请求太频繁，稍后自动继续',
+    resumeIn: 125,
+    pause: 'busy',
+  });
+  expect(screen.getByText('翻译暂停：请求太频繁，稍后自动继续')).toBeTruthy();
   expect(screen.getByText('3 分钟后自动重试')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '查看用量' })).toBeNull();
   await act(async () => fireEvent.click(screen.getByRole('button', { name: '立即重试' })));
   expect(engine.resume).toHaveBeenCalledWith('p', 'a');
   send({ state: 'failed', progress: 0, reason: '试了 3 次都没有翻译成功。' });
   expect(screen.getByText('这篇论文没能翻译出来')).toBeTruthy();
   expect(screen.getByRole('button', { name: '重新翻译' })).toBeTruthy();
+});
+
+it('a daily limit says when it continues and leads to the usage', async () => {
+  const { engine, send } = fakeEngine({ state: 'waiting', progress: 0 });
+  render(<PaperTranslation projectId="p" paper={paper} title="Paper" engine={engine} />);
+  await screen.findByText('准备翻译…');
+  const opened = vi.fn();
+  const listen = (event: Event) => opened((event as CustomEvent).detail);
+  window.addEventListener('capsio-open-settings', listen);
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  tomorrow.setHours(0, 1, 0, 0);
+  send({
+    state: 'paused',
+    progress: 0,
+    reason: '今天的官方模型用量已到单日上限，明天 0 点自动继续',
+    resumeIn: Math.round((tomorrow.getTime() - Date.now()) / 1000),
+    pause: 'daily',
+  });
+  expect(
+    screen.getByText('翻译暂停：今天的官方模型用量已到单日上限，明天 0 点自动继续'),
+  ).toBeTruthy();
+  // Hours away, it says when by the clock instead of counting minutes.
+  if (Date.now() < tomorrow.getTime() - 3_700_000)
+    expect(screen.getByText('明天 00:01 自动继续')).toBeTruthy();
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: '查看用量' })));
+  expect(opened).toHaveBeenCalledWith('account');
+  expect(screen.getByRole('button', { name: '立即重试' })).toBeTruthy();
+  window.removeEventListener('capsio-open-settings', listen);
 });
 
 it('exports a finished translation or shows where it is', async () => {

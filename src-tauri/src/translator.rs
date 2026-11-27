@@ -56,6 +56,9 @@ pub struct Status {
     /// Paused: seconds until it tries again by itself.
     #[serde(skip_serializing_if = "Option::is_none")]
     resume_in: Option<u64>,
+    /// Paused: what stopped it (see [`Pause`]), so the pane can offer the way out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pause: Option<&'static str>,
 }
 
 impl Status {
@@ -64,14 +67,16 @@ impl Status {
             state,
             progress,
             ahead: None,
+            pause: None,
             reason: None,
             resume_in: None,
         }
     }
-    fn paused(reason: String, resume_in: Duration) -> Self {
+    fn paused(pause: &Pause, resume_in: Duration) -> Self {
         Self {
-            reason: Some(reason),
+            reason: Some(pause.reason.clone()),
             resume_in: Some(resume_in.as_secs()),
+            pause: Some(pause.kind),
             ..Self::new("paused", 0.0)
         }
     }
@@ -83,29 +88,101 @@ impl Status {
     }
 }
 
-/// A model failure as the pane says it. The worker keeps the full message in its log.
-fn pause_reason(message: &str) -> String {
+/// Why the model stopped a translation, as the pane says it, and when it tries again.
+#[derive(Clone, Debug, PartialEq)]
+struct Pause {
+    reason: String,
+    rest: Duration,
+    /// `daily`, `quota`, `plan`, `busy`, `account`, `network` or `other`.
+    kind: &'static str,
+}
+
+const MINUTE: u64 = 60;
+
+/// How long until a minute past the next midnight in China time, when the official models'
+/// daily limit starts again.
+fn until_china_midnight(now: chrono::DateTime<chrono::Utc>) -> Duration {
+    let china = chrono::FixedOffset::east_opt(8 * 3600).expect("UTC+8");
+    let tomorrow = now.with_timezone(&china).date_naive() + chrono::Days::new(1);
+    let resume = tomorrow
+        .and_hms_opt(0, 1, 0)
+        .and_then(|time| time.and_local_timezone(china).single())
+        .map(|time| time.with_timezone(&chrono::Utc));
+    resume
+        .and_then(|at| (at - now).to_std().ok())
+        .unwrap_or(Duration::from_secs(60 * MINUTE))
+}
+
+/// A model failure as the pane says it. The official service names its refusals (see
+/// server/src/billing: daily_limit, quota_exhausted, model_not_in_plan, rate_limited,
+/// channel_unavailable); other services are read by status code and wording. The worker keeps
+/// the full message in its log.
+fn pause_for(message: &str, now: chrono::DateTime<chrono::Utc>) -> Pause {
     let lower = message.to_lowercase();
-    if lower.contains("429") || lower.contains("rate limit") || message.contains("太频繁") {
-        "模型服务繁忙".into()
-    } else if lower.contains("402") || lower.contains("quota") || message.contains("额度") {
-        "官方模型额度已用完".into()
-    } else if lower.contains("401") || lower.contains("403") {
-        "模型账号无法使用，请检查设置里的模型".into()
-    } else if lower.contains("timed out")
-        || lower.contains("connect")
-        || message.contains("连接")
-        || message.contains("网络")
-    {
-        "网络或模型服务暂时连不上".into()
+    let has = |words: &[&str]| words.iter().any(|word| lower.contains(word));
+    let pause = |reason: &str, minutes: u64, kind: &'static str| Pause {
+        reason: reason.into(),
+        rest: Duration::from_secs(minutes * MINUTE),
+        kind,
+    };
+    // The daily limit and other services' quotas answer 429 too, so they come first.
+    if has(&["daily_limit", "单日上限"]) {
+        Pause {
+            reason: "今天的官方模型用量已到单日上限，明天 0 点自动继续".into(),
+            rest: until_china_midnight(now),
+            kind: "daily",
+        }
+    } else if has(&["quota_exhausted", "官方模型额度已用完"]) {
+        pause(
+            "官方模型额度已用完，可以在“账号与订阅”里查看用量",
+            30,
+            "quota",
+        )
+    } else if has(&[
+        "insufficient_quota",
+        "exceeded your current quota",
+        "insufficient balance",
+        "insufficient_balance",
+        "402",
+        "余额不足",
+        "额度不足",
+    ]) {
+        pause(
+            "模型服务的余额或额度不足，请检查设置里的模型账号",
+            30,
+            "account",
+        )
+    } else if has(&["model_not_in_plan"]) {
+        pause("当前套餐不能用这个模型，请在设置里换一个模型", 30, "plan")
+    } else if has(&["rate_limited", "429", "rate limit", "ratelimit", "太频繁"]) {
+        pause("请求太频繁，稍后自动继续", 2, "busy")
+    } else if has(&[
+        "channel_unavailable",
+        "500",
+        "502",
+        "503",
+        "504",
+        "overloaded",
+    ]) {
+        pause("模型服务暂时不可用，稍后自动重试", 10, "busy")
+    } else if has(&[
+        "401",
+        "403",
+        "unauthorized",
+        "authentication",
+        "permissiondenied",
+    ]) {
+        pause("模型账号无法使用，请检查设置里的模型", 30, "account")
+    } else if has(&["timed out", "timeout", "connect", "连接", "网络"]) {
+        pause("网络或模型服务暂时连不上，稍后自动重试", 5, "network")
     } else if message
         .chars()
         .any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
         && message.chars().count() <= 60
     {
-        message.trim_end_matches('。').to_string()
+        pause(message.trim_end_matches('。'), 30, "other")
     } else {
-        "模型暂时不可用".into()
+        pause("模型暂时不可用，稍后自动重试", 30, "other")
     }
 }
 
@@ -165,7 +242,7 @@ struct Inner {
     first_seen: HashMap<String, Instant>,
     paused_until: Option<Instant>,
     /// Why the work is paused, as the pane says it.
-    pause_reason: Option<String>,
+    pause_reason: Option<Pause>,
     /// An official-model token the server turned down; the next one is fetched fresh.
     stale_token: Option<String>,
     worker: bool,
@@ -740,19 +817,14 @@ fn settle<R: tauri::Runtime>(app: &tauri::AppHandle<R>, job: &Job, outcome: Resu
             notify(app, job, Status::new("done", 100.0));
         }
         Err(Failure::Model(message)) => {
-            // Too many requests passes within a minute or two; no quota or no network takes longer.
-            let rest = if message.contains("429") || message.to_lowercase().contains("rate limit") {
-                Duration::from_secs(2 * 60)
-            } else {
-                Duration::from_secs(30 * 60)
-            };
-            let reason = pause_reason(&message);
+            // Too many requests passes within a minute or two; the daily limit waits for midnight.
+            let pause = pause_for(&message, chrono::Utc::now());
             if let Ok(mut inner) = translator.inner.lock() {
-                inner.paused_until = Some(Instant::now() + rest);
-                inner.pause_reason = Some(reason.clone());
+                inner.paused_until = Some(Instant::now() + pause.rest);
+                inner.pause_reason = Some(pause.clone());
                 inner.queue.push_front(job.clone());
             }
-            notify(app, job, Status::paused(reason, rest));
+            notify(app, job, Status::paused(&pause, pause.rest));
         }
         Err(Failure::Paper) => {
             let mut local = load_local(app);
@@ -1024,11 +1096,12 @@ fn status(state: &TranslatorState, target: &Path, fingerprint: &str, failures: u
         inner.paused_until,
         queued.is_some() || inner.wanted.contains(fingerprint),
     ) {
-        let reason = inner
-            .pause_reason
-            .clone()
-            .unwrap_or_else(|| "模型暂时不可用".into());
-        return Status::paused(reason, until.saturating_duration_since(Instant::now()));
+        let pause = inner.pause_reason.clone().unwrap_or(Pause {
+            reason: "模型暂时不可用，稍后自动重试".into(),
+            rest: Duration::ZERO,
+            kind: "other",
+        });
+        return Status::paused(&pause, until.saturating_duration_since(Instant::now()));
     }
     match queued {
         Some(index) => Status {
@@ -1427,11 +1500,15 @@ mod tests {
         {
             let mut inner = state.inner.lock().unwrap();
             inner.paused_until = Some(Instant::now() + Duration::from_secs(600));
-            inner.pause_reason = Some(pause_reason("Error code: 429 - Too Many Requests"));
+            inner.pause_reason = Some(pause_for(
+                "Error code: 429 - Too Many Requests",
+                chrono::Utc::now(),
+            ));
         }
         let paused = status(&state, &target("b"), "b", 0);
         assert_eq!(paused.state, "paused");
-        assert_eq!(paused.reason.as_deref(), Some("模型服务繁忙"));
+        assert_eq!(paused.reason.as_deref(), Some("请求太频繁，稍后自动继续"));
+        assert_eq!(paused.pause, Some("busy"));
         assert!(paused.resume_in.is_some_and(|seconds| seconds > 590));
         std::fs::write(target("b"), "%PDF-").unwrap();
         assert_eq!(
@@ -1441,23 +1518,47 @@ mod tests {
     }
 
     #[test]
-    fn pause_reasons_are_said_plainly() {
-        assert_eq!(pause_reason("官方模型额度已用完。"), "官方模型额度已用完");
-        assert_eq!(
-            pause_reason("HTTP 401 Unauthorized"),
-            "模型账号无法使用，请检查设置里的模型"
+    fn pauses_say_what_stopped_the_translation_and_wait_as_long_as_it_takes() {
+        // 2026-11-27 14:10 in China.
+        let now = chrono::DateTime::parse_from_rfc3339("2026-11-27T06:10:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let kind = |message: &str| pause_for(message, now).kind;
+        // What the engine reports when the official service refuses (server/src/billing).
+        let daily = pause_for(
+            "RateLimitError: Error code: 429 - {'error': '今天的用量已到单日上限 1000 点，明天 0 点恢复。', 'code': 'daily_limit'}",
+            now,
         );
+        assert_eq!(daily.kind, "daily");
+        assert!(daily.reason.contains("单日上限"));
+        // It waits for a minute past midnight in China, not two minutes at a time.
+        assert_eq!(daily.rest, Duration::from_secs((9 * 60 + 51) * 60));
         assert_eq!(
-            pause_reason("APIConnectionError: Connection error."),
-            "网络或模型服务暂时连不上"
+            kind("Error code: 402 - {'error': '官方模型额度已用完。', 'code': 'quota_exhausted'}"),
+            "quota"
         );
+        assert_eq!(kind("Error code: 403 - {'error': 'GPT-6 只对专业版开放。', 'code': 'model_not_in_plan'}"), "plan");
+        let busy = pause_for(
+            "Error code: 429 - {'error': '请求太频繁，请稍后再试。', 'code': 'rate_limited'}",
+            now,
+        );
+        assert_eq!((busy.kind, busy.rest), ("busy", Duration::from_secs(120)));
+        // Other services' quotas answer 429 or 402 as well; they are the user's own account.
         assert_eq!(
-            pause_reason("请先在设置里选择 AI 模型"),
+            kind("RateLimitError: Error code: 429 - insufficient_quota"),
+            "account"
+        );
+        assert_eq!(kind("Error code: 402 - Insufficient Balance"), "account");
+        assert_eq!(kind("HTTP 401 Unauthorized"), "account");
+        assert_eq!(kind("Error code: 503 - channel_unavailable"), "busy");
+        assert_eq!(kind("APIConnectionError: Connection error."), "network");
+        assert_eq!(
+            pause_for("请先在设置里选择 AI 模型", now).reason,
             "请先在设置里选择 AI 模型"
         );
         assert_eq!(
-            pause_reason("Traceback (most recent call last): KeyError"),
-            "模型暂时不可用"
+            pause_for("Traceback (most recent call last): KeyError", now).reason,
+            "模型暂时不可用，稍后自动重试"
         );
     }
 

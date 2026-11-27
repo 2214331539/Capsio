@@ -172,6 +172,15 @@ export function PaperTranslation({
 }
 
 /** What the pane says before the translation is there. */
+/** When a long pause ends, by the clock: "今天 15:30" or "明天 00:01". */
+function clock(at: Date) {
+  const time = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+  const today = new Date();
+  return at.toDateString() === today.toDateString()
+    ? t('今天 {time}', { time })
+    : t('明天 {time}', { time });
+}
+
 function TranslationWait({
   status,
   onResume,
@@ -182,7 +191,10 @@ function TranslationWait({
   onRetry(): void;
 }) {
   if (status?.state === 'paused') {
-    const minutes = Math.max(1, Math.ceil((status.resumeIn ?? 0) / 60));
+    const seconds = status.resumeIn ?? 0;
+    const minutes = Math.max(1, Math.ceil(seconds / 60));
+    // Limits and quotas are the account's: the way out is to look at what is used.
+    const account = status.pause === 'daily' || status.pause === 'quota' || status.pause === 'plan';
     return (
       <>
         <PauseCircle size={22} aria-hidden="true" />
@@ -191,10 +203,29 @@ function TranslationWait({
             {t('翻译暂停：{reason}', { reason: status.reason ?? t('模型暂时不可用') })}
           </strong>
         </p>
-        <p>{t('{minutes} 分钟后自动重试', { minutes })}</p>
-        <Button size="sm" onClick={onResume}>
-          {t('立即重试')}
-        </Button>
+        <p>
+          {minutes > 60
+            ? t('{time} 自动继续', {
+                time: clock(new Date(Math.round((Date.now() + seconds * 1000) / 60_000) * 60_000)),
+              })
+            : t('{minutes} 分钟后自动重试', { minutes })}
+        </p>
+        <div className="paper-translation-actions">
+          {account ? (
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() =>
+                window.dispatchEvent(new CustomEvent('capsio-open-settings', { detail: 'account' }))
+              }
+            >
+              {t('查看用量')}
+            </Button>
+          ) : null}
+          <Button size="sm" onClick={onResume}>
+            {t('立即重试')}
+          </Button>
+        </div>
       </>
     );
   }

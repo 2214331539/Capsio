@@ -169,6 +169,13 @@
 .paper-translation-empty p {
   margin: 0;
 }
+.paper-translation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
 .paper-translation-empty strong {
   color: var(--sf-text-primary);
   font-weight: 600;
