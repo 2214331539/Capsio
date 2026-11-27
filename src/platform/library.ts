@@ -41,6 +41,20 @@ export type PaperReference = {
   fields?: Record<string, string>;
 };
 /** A highlight, underline or note on a page; rects are PDF points, origin bottom left. */
+/** Where a highlight is by its words (reader/text-anchor.ts), so a paper and its translation
+ *  mark the same sentences rather than the same place. */
+export type TextAnchor = {
+  /** The version it was made on. */
+  from: 'original' | 'translation';
+  /** Its paragraph's box, in PDF points. */
+  box: [number, number, number, number];
+  /** The first and last sentence it covers, from 0. */
+  sentences: [number, number];
+  /** How many sentences the paragraph has. */
+  count: number;
+  /** Where it starts and ends in the paragraph, as shares of its length. */
+  share: [number, number];
+};
 export type PaperAnnotation = {
   id: string;
   kind: 'highlight' | 'underline' | 'note';
@@ -50,6 +64,7 @@ export type PaperAnnotation = {
   comment: string;
   color: string;
   createdAt?: string;
+  anchor?: TextAnchor;
 };
 /** `.scientify/papers/<fingerprint>.json`: synced with the PDF wherever it moves. */
 export type PaperRecord = {

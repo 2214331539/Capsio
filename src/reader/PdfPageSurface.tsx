@@ -1,6 +1,7 @@
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -19,10 +20,16 @@ import '../platform/stream-iteration';
 import { reportError } from '../platform/error-reports';
 import type { PaperAnnotation } from '../platform/library';
 import { annotationAt, toBox, toPdfRects, type PdfRect } from './annotations';
+import { anchorFor, blocksOf, rectsFor, type Block, type TextAnchor } from './text-anchor';
 import { easing, motion, reducedMotion } from '../platform/motion';
 
 /** A selection on one page: its text, where it is in PDF points and on screen. */
-export type PageSelection = { rects: PdfRect[]; box: DOMRect | null };
+export type PageSelection = {
+  rects: PdfRect[];
+  box: DOMRect | null;
+  /** Where it is by its words, so the other version can mark the same sentences. */
+  anchor?: Omit<TextAnchor, 'from'> | null;
+};
 
 /** Keep geometry while releasing canvases and text layers far from the viewport. */
 export function PdfPageSurface({
@@ -36,11 +43,12 @@ export function PdfPageSurface({
   onReady,
   onError,
   onSelection,
-  annotations,
+  annotations: saved,
   activeAnnotation,
   onAnnotation,
   onLocate,
   spot,
+  version,
 }: {
   document: PDFDocumentProxy;
   page: number;
@@ -61,6 +69,8 @@ export function PdfPageSurface({
   onLocate?(page: number, point: [number, number]): void;
   /** A place shown here a moment ago, in PDF points, and when it was asked for. */
   spot?: { point: [number, number]; at: number } | null;
+  /** Which version of the paper this is, when its translation shares its highlights. */
+  version?: TextAnchor['from'];
 }) {
   const surface = useRef<HTMLDivElement>(null);
   const [base, setBase] = useState({ width: 600, height: 800 });
@@ -68,6 +78,19 @@ export function PdfPageSurface({
   // The page at scale 1: PDF points to CSS pixels and back, rotation included.
   const [unit, setUnit] = useState<PageViewport | null>(null);
   const unitRef = useRef<PageViewport | null>(null);
+  // The page's paragraphs, read once its text is in: where a highlight's words are.
+  const [blocks, setBlocks] = useState<Block[]>([]);
+  const blocksRef = useRef<Block[]>([]);
+  // A highlight made on the other version shows on the same sentences here, not the same place.
+  const annotations = useMemo(
+    () =>
+      saved?.map((annotation) =>
+        annotation.anchor && version && annotation.anchor.from !== version
+          ? { ...annotation, rects: rectsFor(annotation.anchor, blocks) ?? annotation.rects }
+          : annotation,
+      ),
+    [saved, blocks, version],
+  );
   useEffect(() => {
     // A drag may end anywhere; the page stops covering itself when it does.
     const stop = () =>
@@ -194,6 +217,8 @@ export function PdfPageSurface({
             if (annotationResult.error)
               console.warn('PDF annotations failed:', annotationResult.error);
             const content = textResult.value;
+            blocksRef.current = blocksOf(content?.items ?? []);
+            setBlocks(blocksRef.current);
             const annotations = annotationResult.value ?? [];
             const pageText = (content?.items ?? [])
               .map((item) => ('str' in item ? item.str : ''))
@@ -311,6 +336,7 @@ export function PdfPageSurface({
           r.top + r.height / 2 < bounds.bottom,
       );
       where.rects = toPdfRects(parts, bounds, unitRef.current);
+      where.anchor = anchorFor(blocksRef.current, where.rects);
       where.box = range.getBoundingClientRect();
     }
     callbacks.current.onSelection(page, text.current, value, where);

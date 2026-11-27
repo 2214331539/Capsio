@@ -63,6 +63,7 @@ export default function PdfReader({
   readOnly = false,
   onQuote,
   counterpart,
+  version,
 }: {
   assetId: string;
   title: string;
@@ -79,6 +80,9 @@ export default function PdfReader({
   onQuote?: (text: string, page: number) => void;
   /** Selected text or Ctrl + click (⌘ on a Mac) shows the same place in the other version. */
   counterpart?: Counterpart;
+  /** Which version of the paper this is, when its translation shares its highlights: each
+   *  shows the other's highlights on the same sentences. */
+  version?: 'original' | 'translation';
 }) {
   const scroll = useRef<HTMLDivElement>(null);
   const pages = useRef<HTMLDivElement>(null);
@@ -166,7 +170,8 @@ export default function PdfReader({
   }
   function annotate(kind: PaperAnnotation['kind'], color: string, edit = false) {
     if (!picked?.rects.length) return;
-    const made = newAnnotation(kind, picked.page - 1, picked.rects, picked.text, color);
+    const anchor = version && picked.anchor ? { ...picked.anchor, from: version } : undefined;
+    const made = newAnnotation(kind, picked.page - 1, picked.rects, picked.text, color, anchor);
     commit([...annotations, made]);
     window.getSelection()?.removeAllRanges();
     setPicked(null);
@@ -692,12 +697,19 @@ export default function PdfReader({
                       : undefined
                   }
                   spot={spot?.page === number ? spot : null}
+                  version={version}
                   onSelection={(page, text, value, where) => {
                     setSelection(value);
                     setSelectionPage(page);
                     setPicked(
                       value && where?.box && where.rects.length
-                        ? { page, text: value, rects: where.rects, box: where.box }
+                        ? {
+                            page,
+                            text: value,
+                            rects: where.rects,
+                            box: where.box,
+                            anchor: where.anchor,
+                          }
                         : null,
                     );
                     onContextRef.current({

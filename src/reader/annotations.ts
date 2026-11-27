@@ -94,6 +94,7 @@ export function newAnnotation(
   rects: PdfRect[],
   text: string,
   color: string,
+  anchor?: PaperAnnotation['anchor'],
 ): PaperAnnotation {
   return {
     id: crypto.randomUUID(),
@@ -104,5 +105,6 @@ export function newAnnotation(
     comment: '',
     color,
     createdAt: new Date().toISOString(),
+    ...(anchor ? { anchor } : {}),
   };
 }

@@ -1540,6 +1540,7 @@ export function LocalLiterature({
                     record={recordStore}
                     readOnly={readOnly}
                     onQuote={(text, page) => void quote(paper.id, text, page)}
+                    version="original"
                     counterpart={
                       translationStatus[paper.fingerprint]?.state === 'done'
                         ? {

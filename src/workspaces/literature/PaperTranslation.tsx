@@ -149,6 +149,7 @@ export function PaperTranslation({
               record={record}
               readOnly={readOnly}
               counterpart={counterpart}
+              version="translation"
               onContext={(context) => onContext?.(context)}
               onTool={() => {}}
             />
