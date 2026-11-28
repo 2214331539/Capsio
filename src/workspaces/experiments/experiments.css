@@ -621,7 +621,9 @@
   height: 30px;
 }
 @container experiment-workspace (max-width: 720px) {
-  .workspace-commandbar {
+  /* As specific as the bar's own rule above: layout.css fixes its height at 39px, and with a
+     plain selector that won, so the wrapped run controls hid behind the file tabs. */
+  .workspace-frame:has(.sf-ide-toolbar) > .workspace-commandbar {
     height: auto;
     min-height: 40px;
     flex-wrap: wrap;
