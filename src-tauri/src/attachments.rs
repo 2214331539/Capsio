@@ -211,6 +211,17 @@ mod tests {
 mod name_rules {
     use crate::path_cases::name_cases;
 
+    /// Unlike capsio-core's `valid_id`, attachments take project ids of any length.
+    #[test]
+    fn attachment_project_ids_have_no_length_limit() {
+        let long = "x".repeat(81);
+        assert!(super::valid_project(&long).is_ok());
+        assert!(!capsio_core::workspace::valid_id(&long));
+        for bad in ["", "a/b", "a b", "é"] {
+            assert!(super::valid_project(bad).is_err(), "{bad:?}");
+        }
+    }
+
     /// What this cleaner makes of each name today, pinned before the cleaners are merged.
     #[test]
     fn attachment_names_keep_the_extension() {

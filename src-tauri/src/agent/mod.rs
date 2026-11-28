@@ -1800,3 +1800,58 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod name_rules {
+    use crate::path_cases::name_cases;
+
+    /// What the agent makes of each attachment name today (a refused name gives "!"), pinned
+    /// before the name cleaners are merged.
+    #[test]
+    fn agent_attachment_names_drop_refused_characters_and_refuse_reserved_names() {
+        let made: Vec<String> = name_cases()
+            .iter()
+            .map(|n| super::attachment_name(n).unwrap_or_else(|_| "!".into()))
+            .collect();
+        let mut expected: Vec<String> = [
+            "report.pdf",
+            "bc.txt",
+            "spaced   name",
+            "trailing",
+            "!",
+            "!",
+            "!",
+            "!",
+            "!",
+            "!",
+            "tabname",
+            "数据集 v2.csv",
+        ]
+        .map(String::from)
+        .to_vec();
+        expected.push(format!("{}.pdf", "x".repeat(130)));
+        assert_eq!(made, expected);
+    }
+
+    /// The same check as capsio-core's `valid_id`, byte for byte.
+    #[test]
+    fn session_keys_are_workspace_ids() {
+        let long = "x".repeat(81);
+        let full = "x".repeat(80);
+        for id in [
+            "p1",
+            "a-b_C",
+            "",
+            "has space",
+            "é",
+            full.as_str(),
+            long.as_str(),
+        ] {
+            assert_eq!(
+                super::valid_key(id),
+                capsio_core::workspace::valid_id(id),
+                "{id:?}"
+            );
+        }
+    }
+}
