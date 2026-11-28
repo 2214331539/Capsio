@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { launchUiBrowser } from './ui-test-browser.mjs';
 
 const directory = resolve('.test-artifacts/assistant-ui');
+// The right dock cannot be dragged narrower than this, so it is the narrowest the composer must fit.
+const minDockWidth = Number(
+  /const MIN_DOCK_WIDTH = (\d+);/.exec(await readFile(resolve('src/app/App.tsx'), 'utf8'))?.[1],
+);
+assert.ok(minDockWidth > 0, 'MIN_DOCK_WIDTH is readable from src/app/App.tsx');
 await mkdir(directory, { recursive: true });
 const fixtureName = `assistant-fixture-${process.pid}.html`;
 const fixturePath = join(directory, fixtureName);
@@ -73,7 +78,7 @@ createRoot(document.getElementById('root')).render(React.createElement(Assistant
   );
   await input.fill('/permission');
   await input.press('Enter');
-  await page.getByRole('menuitemradio', { name: /^完全允许/ }).click();
+  await page.getByRole('menuitemradio', { name: /^完全访问/ }).click();
   await page.waitForFunction(
     () => document.querySelector('[aria-label="执行权限"]').dataset.permission === 'full',
   );
@@ -117,14 +122,14 @@ createRoot(document.getElementById('root')).render(React.createElement(Assistant
     (await permissions.getAttribute('data-permission')) === 'ask',
     'New chat does not inherit full access',
   );
-  await page.evaluate(() => {
-    document.getElementById('root').style.width = '270px';
-  });
+  await page.evaluate((width) => {
+    document.getElementById('root').style.width = `${width}px`;
+  }, minDockWidth + 2); // the fixture root has a 1px border on each side
   check(
     await page
       .locator('.sf-ai-composer-actions')
       .evaluate((row) => row.scrollWidth <= row.clientWidth + 1),
-    'Narrow 270px sidebar controls do not overflow',
+    `Narrowest ${minDockWidth}px sidebar controls do not overflow`,
   );
   await page.evaluate(() => {
     document.documentElement.classList.add('dark');
