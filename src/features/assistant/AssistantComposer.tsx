@@ -9,12 +9,12 @@ import {
   Square,
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type Ref, type MouseEvent } from 'react';
-import { Button, Textarea } from '../primitives';
-import { Collapse, StateLabel } from '../feedback';
+import { Button, Textarea } from '../../components/primitives';
+import { Collapse, StateLabel } from '../../components/feedback';
 import { motion } from '../../platform/motion';
-import { attachmentNote, type ChatAttachment } from '../../features/assistant/model';
+import { attachmentNote, type ChatAttachment } from './model';
 import type { AgentSkill, AgentSkillRef, PermissionMode } from '../../platform/agent';
-import { permissionName } from '../../features/assistant/permissions';
+import { permissionName } from './permissions';
 import {
   bindingFor,
   eventToShortcut,

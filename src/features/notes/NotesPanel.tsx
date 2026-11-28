@@ -21,7 +21,7 @@ import { Button, Input } from '../../components/primitives';
 import { confirmAction } from '../../components/prompts';
 import { ResourceList, ResourceRow } from '../../components/workspace/ResourceList';
 import { Panel } from '../../components/layout/Panel';
-import { SideGroup, SideItem, useSidebarSlot } from '../../shell/Sidebar';
+import { SideGroup, SideItem, useSidebarSlot } from '../../components/layout/SidebarSlot';
 import { relativeTime } from '../../i18n/format';
 import type { WorkContext } from '../../domain/context';
 import type { WorkspaceStore } from '../../stores/workspace';

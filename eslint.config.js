@@ -1,30 +1,29 @@
-// Lint for the frontend. For now it reports, it does not block: the counts are the baseline the
-// refactor (docs/技术方案/重构计划.md) brings down, after which the layer rules become errors.
+// Lint for the frontend. Layer boundaries are errors; the Tauri and hooks rules still only
+// report while the refactor (docs/技术方案/重构计划.md) brings their counts down.
 import tseslint from 'typescript-eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
 import importX from 'eslint-plugin-import-x';
 import { defineConfig } from 'eslint/config';
 
-/** The layers above each one, which it must not reach into. */
-const above = {
-  domain: [
-    'platform',
-    'stores',
-    'i18n',
-    'components',
-    'editor',
-    'reader',
-    'features',
-    'workspaces',
-    'shell',
-    'app',
-  ],
-  platform: ['components', 'editor', 'reader', 'features', 'workspaces', 'shell', 'app'],
-  components: ['features', 'workspaces', 'shell', 'app'],
-  features: ['shell', 'app'],
-  workspaces: ['shell', 'app'],
-  shell: ['app'],
-};
+/**
+ * The layers, lowest first. domain/ and i18n/ are the base, then platform/ (the only one that
+ * talks to Tauri), state, generic components and editors, the reader, the features (workspaces/
+ * joins features/ in phase 4), the shell around them, and app/ that wires it all up.
+ */
+const order = [
+  ['domain', 'i18n'],
+  ['platform'],
+  ['stores'],
+  ['components', 'editor'],
+  ['reader'],
+  ['features', 'workspaces'],
+  ['shell'],
+  ['app'],
+];
+/** For each layer, the ones above it, which it must not reach into. */
+const above = Object.fromEntries(
+  order.flatMap((layer, at) => layer.map((name) => [name, order.slice(at + 1).flat()])),
+);
 
 export default defineConfig(
   // Only a few rules are on so far; keep the disable comments written for the rest.
@@ -39,17 +38,19 @@ export default defineConfig(
       ],
     },
     rules: {
-      'react-hooks/rules-of-hooks': 'warn',
+      'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
       // Lower layers do not depend on the ones above them.
       'import-x/no-restricted-paths': [
-        'warn',
+        'error',
         {
-          zones: Object.entries(above).map(([layer, upper]) => ({
-            target: `./src/${layer}`,
-            from: upper.map((name) => `./src/${name}`),
-            message: `${layer}/ is below ${upper.join(', ')}; move the shared piece down instead.`,
-          })),
+          zones: Object.entries(above)
+            .filter(([, upper]) => upper.length)
+            .map(([layer, upper]) => ({
+              target: `./src/${layer}`,
+              from: upper.map((name) => `./src/${name}`),
+              message: `${layer}/ is below ${upper.join(', ')}; move the shared piece down instead.`,
+            })),
         },
       ],
       // Only platform/ talks to Tauri.
@@ -69,5 +70,10 @@ export default defineConfig(
   {
     files: ['src/platform/**/*.{ts,tsx}', 'src/**/*.test.{ts,tsx}', 'src/test/**'],
     rules: { 'no-restricted-imports': 'off' },
+  },
+  // Tests put layers together, as the app does.
+  {
+    files: ['src/**/*.test.{ts,tsx}', 'src/test/**'],
+    rules: { 'import-x/no-restricted-paths': 'off' },
   },
 );

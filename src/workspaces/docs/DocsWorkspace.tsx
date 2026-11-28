@@ -42,7 +42,7 @@ import type { ResearchBackend } from '../../platform/research';
 import type { WorkspaceStore } from '../../stores/workspace';
 import { useCloud } from '../../features/projects/cloud';
 import { useActiveView } from '../../components/workspace/ViewTransition';
-import { useSidebarSlot } from '../../shell/Sidebar';
+import { useSidebarSlot } from '../../components/layout/SidebarSlot';
 import { listenZoom } from '../../platform/zoom-gestures';
 import { DocsSide, PageIcon, type PageAction } from './DocsSide';
 import {

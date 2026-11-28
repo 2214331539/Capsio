@@ -2,11 +2,11 @@ import { memo, useDeferredValue, useEffect, useRef, useState } from 'react';
 import { Check, Copy, Pencil, RotateCcw } from 'lucide-react';
 import { t } from '../../i18n';
 import { usePreferences } from '../../i18n/preferences';
-import { Markdown } from '../../features/notes/Markdown';
-import { Button } from '../primitives';
-import { StateLabel } from '../feedback';
+import { Markdown } from '../notes/Markdown';
+import { Button } from '../../components/primitives';
+import { StateLabel } from '../../components/feedback';
 import type { AgentSkillRef } from '../../platform/agent';
-import { attachmentNote, type ChatAttachment } from '../../features/assistant/model';
+import { attachmentNote, type ChatAttachment } from './model';
 
 /** Presentation only: copying never includes hidden research context or changes the conversation. */
 export const ChatMessageView = memo(function ChatMessageView({

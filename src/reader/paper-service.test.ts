@@ -1,7 +1,7 @@
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import { afterEach, expect, it, vi } from 'vitest';
 import { PaperService } from './paper-service';
-import type { PaperJob } from '../reader/pdf-text';
+import type { PaperJob } from './pdf-text';
 
 const job: PaperJob = {
   id: 'one',

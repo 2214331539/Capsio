@@ -1,5 +1,3 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import {
   extractPaper,
@@ -7,13 +5,10 @@ import {
   pdfPageText,
   type PaperJob,
   type PaperResult,
-} from '../reader/pdf-text';
+} from './pdf-text';
 import { errorMessage } from '../domain/errors';
+import { servePaperRequests, type PaperBridge } from '../platform/paper-bridge';
 
-interface PaperBridge {
-  source(id: string): Promise<ArrayBuffer>;
-  complete(id: string, result: PaperResult | null, error: string | null): Promise<void>;
-}
 interface DocumentEntry {
   task?: PDFDocumentLoadingTask;
   pdf: Promise<PDFDocumentProxy>;
@@ -39,7 +34,7 @@ export class PaperService {
   private running = 0;
   private disposed = false;
   constructor(
-    private bridge: PaperBridge,
+    private bridge: PaperBridge<PaperResult>,
     private load = loadTextPdf,
   ) {}
 
@@ -240,43 +235,6 @@ export class PaperService {
   }
 }
 
-export function installPaperService(onError: (error: unknown) => void) {
-  if (!isTauri()) return () => {};
-  const service = new PaperService({
-    source: (requestId) => invoke('agent_paper_source', { requestId }),
-    complete: (requestId, result, error) =>
-      invoke('agent_paper_complete', { requestId, result, error }),
-  });
-  let disposed = false;
-  const registration = listen<PaperJob | { id: string; cancel: true }>(
-    'agent-paper-request',
-    (event) => {
-      if ('cancel' in event.payload) service.cancel(event.payload.id);
-      else service.enqueue(event.payload);
-    },
-  ).then(async (unlisten) => {
-    if (disposed) {
-      unlisten();
-      return null;
-    }
-    try {
-      const serviceId = await invoke<string>('agent_paper_ready');
-      return { unlisten, serviceId };
-    } catch (error) {
-      unlisten();
-      throw error;
-    }
-  });
-  void registration.catch(onError);
-  return () => {
-    disposed = true;
-    service.dispose();
-    void registration
-      .then(async (registered) => {
-        if (!registered) return;
-        registered.unlisten();
-        await invoke('agent_paper_stop', { serviceId: registered.serviceId });
-      })
-      .catch(onError);
-  };
-}
+/** Reads papers for the agent from this window until the returned function is called. */
+export const installPaperService = (onError: (error: unknown) => void) =>
+  servePaperRequests<PaperJob, PaperResult>((bridge) => new PaperService(bridge), onError);

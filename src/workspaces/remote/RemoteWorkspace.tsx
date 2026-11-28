@@ -36,7 +36,7 @@ import { DocumentTabs } from '../../components/workspace/DocumentTabs';
 import { PanelSash } from '../../components/workspace/PanelSash';
 import { TreeView, type TreeItem } from '../../components/workspace/TreeView';
 import { useActiveView } from '../../components/workspace/ViewTransition';
-import { useSidebarSlot } from '../../shell/Sidebar';
+import { useSidebarSlot } from '../../components/layout/SidebarSlot';
 import { CodeEditor } from '../../editor/CodeEditor';
 import { getFileRuntime, getFileSession, type FileSession } from '../../editor/sessions';
 import { t } from '../../i18n';

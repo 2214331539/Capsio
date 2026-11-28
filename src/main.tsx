@@ -6,11 +6,14 @@ import './styles.css';
 import { isTauri } from '@tauri-apps/api/core';
 import { createWorkspaceStore } from './stores/workspace';
 import { browserResearch, browserWorkspace } from './platform/browser';
-import { applyAppearance, getPreferences, setPreferences } from './i18n/preferences';
+import { getPreferences, setPreferences } from './i18n/preferences';
+import { applyAppearance, relayPreferencesAcrossWindows } from './platform/appearance';
 import { installErrorReports } from './platform/error-reports';
 import { installPress } from './platform/motion';
 
 const native = isTauri();
+// Before anything below sets a preference, so other windows hear of it.
+relayPreferencesAcrossWindows();
 if (native) {
   installErrorReports();
   const params = new URLSearchParams(location.search);

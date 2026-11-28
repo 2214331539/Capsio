@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useStore } from 'zustand';
 import { Settings2, Paperclip } from 'lucide-react';
 import { ContextPanel } from '../../components/ai/ContextPanel';
-import { AssistantComposer, type ComposerCommand } from '../../components/ai/AssistantComposer';
+import { AssistantComposer, type ComposerCommand } from './AssistantComposer';
 import '../../components/ai/ai-panel.css';
 import { Button } from '../../components/primitives';
 import { ModelSettingsDialog } from './ModelSettingsDialog';

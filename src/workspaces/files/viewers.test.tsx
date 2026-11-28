@@ -15,7 +15,7 @@ vi.mock('../../editor/CodeEditor', () => ({
     return <textarea aria-label={`编辑 ${session.path}`} value={data.content} readOnly />;
   },
 }));
-vi.mock('../../shell/OfficeViews', () => ({
+vi.mock('./OfficeViews', () => ({
   DocxView: ({ bytes }: { bytes: Uint8Array }) => <p>Word {bytes.length}</p>,
   PptxView: () => <p>PowerPoint</p>,
 }));

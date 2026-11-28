@@ -5,7 +5,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useStore } from 'zustand';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { applyAppearance, migrateTheme, usePreferences } from '../i18n/preferences';
+import { migrateTheme, usePreferences } from '../i18n/preferences';
+import { applyAppearance } from '../platform/appearance';
+import { SidebarSlotProvider } from '../components/layout/SidebarSlot';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Bot, Cpu, Keyboard, MessageSquarePlus, PanelLeft, Settings, X } from 'lucide-react';
 import { BrandMark } from '../components/layout/BrandMark';
@@ -49,7 +51,7 @@ import {
 import { WebPreview, type WebPreviewTarget } from '../shell/WebPreview';
 import { FilePreview, type FilePreviewTarget } from '../shell/FilePreview';
 import { locateFile } from '../platform/research';
-import { installPaperService } from '../platform/paper-service';
+import { installPaperService } from '../reader/paper-service';
 import { ExperimentWorkspace } from '../workspaces/experiments/ExperimentWorkspace';
 import { useExecutions } from '../workspaces/experiments/runtime';
 import { endBackgroundTasks, useDevelopmentRuntime } from '../workspaces/experiments/development';
@@ -61,7 +63,7 @@ import { docsRuntime, flushDocs } from '../workspaces/docs/runtime';
 import { migrateNotes } from '../workspaces/docs/migrate';
 import { appDocs } from '../platform/docs';
 import { listenDocsAgent } from '../workspaces/docs/agent';
-import { ResizeHandle } from '../shell/ResizeHandle';
+import { ResizeHandle } from '../components/layout/ResizeHandle';
 import {
   getFileRuntime,
   hasPendingFileOperations,
@@ -94,7 +96,6 @@ import {
   CenterNavigation,
   ProjectNavigation,
   SidebarFooter,
-  SidebarSlotProvider,
   projectModules,
   type SettingsSection,
 } from '../shell/Sidebar';

@@ -1,20 +1,9 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import '../platform/stream-iteration';
 
-export interface PdfHeading {
-  id: string;
-  title: string;
-  level: number;
-  page: number;
-  destination?: unknown[];
-  hidden?: boolean;
-}
-export interface PdfOutline {
-  version: 1;
-  source: 'bookmarks' | 'detected' | 'manual';
-  customized: boolean;
-  entries: PdfHeading[];
-}
+import type { PdfHeading, PdfOutline } from '../domain/pdf-outline';
+export type { PdfHeading, PdfOutline } from '../domain/pdf-outline';
+
 interface TextLine {
   title: string;
   x: number;

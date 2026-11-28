@@ -7,7 +7,7 @@ import { t, translateError } from '../../i18n';
 import { fileSize } from '../../i18n/format';
 import { errorMessage } from '../../domain/errors';
 import MarkdownPreview from './MarkdownPreview';
-import { DocxView, PptxView } from '../../shell/OfficeViews';
+import { DocxView, PptxView } from './OfficeViews';
 
 const PdfReader = lazy(() => import('../../reader/PdfReader'));
 const OLD_OFFICE = /\.(doc|ppt|xls|xlsx)$/i;

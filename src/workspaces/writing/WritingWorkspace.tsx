@@ -49,7 +49,7 @@ import {
   type TexStatus,
 } from '../../platform/writing';
 import type { WorkspaceStore } from '../../stores/workspace';
-import { useSidebarSlot } from '../../shell/Sidebar';
+import { useSidebarSlot } from '../../components/layout/SidebarSlot';
 import { canEditProject } from '../../platform/collaboration';
 import { getFileRuntime, getFileSession } from '../../editor/sessions';
 import { latexCompletion, type LatexSource } from '../../editor/latex';

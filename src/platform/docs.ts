@@ -1,6 +1,6 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import type { Block, Page, PageSummary } from '../workspaces/docs/model';
+import type { Block, Page, PageSummary } from '../domain/docs';
 import { requestProjectSync } from './collaboration';
 
 export type DocHit = { id: string; title: string; icon?: string | null; snippet: string };

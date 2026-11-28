@@ -12,7 +12,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import { ArrowDown, LoaderCircle } from 'lucide-react';
 import { Mascot, type MascotMood } from '../../components/ai/Mascot';
 import { ApprovalCard } from '../../components/ai/ApprovalCard';
-import { ChatMessageView } from '../../components/ai/ChatMessageView';
+import { ChatMessageView } from './ChatMessageView';
 import { Button } from '../../components/primitives';
 import type { ApprovalDecision, ApprovalRequest } from '../../platform/agent';
 import { t } from '../../i18n';

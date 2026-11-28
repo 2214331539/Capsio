@@ -1,7 +1,4 @@
 import { useSyncExternalStore } from 'react';
-import { isTauri } from '@tauri-apps/api/core';
-import { emit, listen } from '@tauri-apps/api/event';
-import { applyMotion } from '../platform/motion';
 import { storageKeys } from '../domain/storage-keys';
 
 export type Language = 'zh-CN' | 'en';
@@ -16,6 +13,17 @@ let snapshot = defaults;
 let lastRaw: string | null | undefined;
 const listeners = new Set<() => void>();
 const sourceId = crypto.randomUUID();
+
+/** Carries a choice made in one window to the app's others; platform/ sets it on the desktop. */
+export interface PreferenceRelay {
+  send(change: Preferences & { sourceId: string }): void;
+  /** Passes on changes from other windows until the returned function is called. */
+  listen(receive: (change: unknown) => void): () => void;
+}
+let relay: PreferenceRelay | undefined;
+export function relayPreferences(next: PreferenceRelay) {
+  relay = next;
+}
 
 export function getPreferences(): Preferences {
   try {
@@ -50,7 +58,7 @@ export function setPreferences(patch: Partial<Preferences>) {
     /* Theme/language switching must also work in memory. */
   }
   listeners.forEach((listener) => listener());
-  if (isTauri()) void emit('ui-preferences-changed', { ...snapshot, sourceId }).catch(() => {});
+  relay?.send({ ...snapshot, sourceId });
 }
 
 export function migrateTheme(theme: string | undefined) {
@@ -71,43 +79,33 @@ function subscribe(listener: () => void) {
         listeners.forEach((notify) => notify());
     };
     window.addEventListener('storage', sync);
-    let disposed = false;
-    const native = isTauri()
-      ? listen<Preferences & { sourceId?: string }>('ui-preferences-changed', ({ payload }) => {
-          if (
-            !payload ||
-            payload.sourceId === sourceId ||
-            !['zh-CN', 'en'].includes(payload.language) ||
-            !['light', 'dark', 'system'].includes(payload.theme)
-          )
-            return;
-          const next = {
-            language: payload.language,
-            theme: payload.theme,
-            palette: palette(payload.palette),
-          };
-          const raw = JSON.stringify(next);
-          if (raw === lastRaw) return;
-          snapshot = next;
-          try {
-            localStorage.setItem(preferenceKey, raw);
-            lastRaw = raw;
-          } catch {
-            /* Memory fallback. */
-          }
-          listeners.forEach((notify) => notify());
-        })
-      : undefined;
-    let unlisten: (() => void) | undefined;
-    void native
-      ?.then((stop) => {
-        if (disposed) stop();
-        else unlisten = stop;
-      })
-      .catch(() => {});
+    const stopRelay = relay?.listen((change) => {
+      const payload = change as (Preferences & { sourceId?: string }) | null | undefined;
+      if (
+        !payload ||
+        payload.sourceId === sourceId ||
+        !['zh-CN', 'en'].includes(payload.language) ||
+        !['light', 'dark', 'system'].includes(payload.theme)
+      )
+        return;
+      const next = {
+        language: payload.language,
+        theme: payload.theme,
+        palette: palette(payload.palette),
+      };
+      const raw = JSON.stringify(next);
+      if (raw === lastRaw) return;
+      snapshot = next;
+      try {
+        localStorage.setItem(preferenceKey, raw);
+        lastRaw = raw;
+      } catch {
+        /* Memory fallback. */
+      }
+      listeners.forEach((notify) => notify());
+    });
     stopSync = () => {
-      disposed = true;
-      unlisten?.();
+      stopRelay?.();
       window.removeEventListener('storage', sync);
     };
   }
@@ -120,13 +118,3 @@ function subscribe(listener: () => void) {
   };
 }
 export const usePreferences = () => useSyncExternalStore(subscribe, getPreferences, getPreferences);
-
-export function applyAppearance(prefs: Preferences, systemDark: boolean) {
-  applyMotion(document.documentElement);
-  document.documentElement.classList.toggle(
-    'dark',
-    prefs.theme === 'dark' || (prefs.theme === 'system' && systemDark),
-  );
-  document.documentElement.dataset.palette = prefs.palette;
-  document.documentElement.lang = prefs.language;
-}

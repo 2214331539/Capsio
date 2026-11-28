@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { getPreferences, setPreferences, usePreferences } from './preferences';
+import { getPreferences, setPreferences, usePreferences } from '../i18n/preferences';
+import { relayPreferencesAcrossWindows } from './appearance';
 
 const events = vi.hoisted(() => ({
   receive: undefined as undefined | ((event: { payload: unknown }) => void),
@@ -15,6 +16,7 @@ vi.mock('@tauri-apps/api/event', () => ({
     return events.stop;
   }),
 }));
+relayPreferencesAcrossWindows();
 afterEach(() => {
   cleanup();
   localStorage.clear();

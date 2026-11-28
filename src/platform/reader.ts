@@ -1,5 +1,5 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import type { PdfOutline } from '../reader/pdf-outline';
+import type { PdfOutline } from '../domain/pdf-outline';
 import { storageKeys } from '../domain/storage-keys';
 
 export interface OutlineRecord {

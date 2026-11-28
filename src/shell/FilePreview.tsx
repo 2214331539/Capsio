@@ -10,7 +10,7 @@ import { displayPath } from '../platform/os';
 import { BinaryView, NotebookView, TableView, fileKind } from '../workspaces/files/viewers';
 import MarkdownPreview from '../workspaces/files/MarkdownPreview';
 import { BrowserPane } from '../workspaces/literature/BrowserPane';
-import { DocxView, PptxView } from './OfficeViews';
+import { DocxView, PptxView } from '../workspaces/files/OfficeViews';
 import '../workspaces/files/files.css';
 import './web-preview.css';
 

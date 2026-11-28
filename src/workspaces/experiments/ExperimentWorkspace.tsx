@@ -51,7 +51,7 @@ import { CodeSearch, type SearchHit } from './CodeSearch';
 import { clearCodeRoot, codeContext, selectExperiment, useCodeWorkspace } from './code-context';
 import { ExperimentManager } from './ExperimentManager';
 import { experimentCatalog, experimentsFor, registerExperiment, sameCodeRoot } from './catalog';
-import { useSidebarSlot } from '../../shell/Sidebar';
+import { useSidebarSlot } from '../../components/layout/SidebarSlot';
 import { ExperimentRuns } from './ExperimentRuns';
 import { InterpreterPicker } from './InterpreterPicker';
 import {

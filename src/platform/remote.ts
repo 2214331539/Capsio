@@ -1,6 +1,6 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type { FileBackend } from './research';
-import type { TerminalInfo } from '../workspaces/experiments/development';
+import type { TerminalInfo } from './development';
 
 /** A host named in `~/.ssh/config`. */
 export type RemoteHost = {

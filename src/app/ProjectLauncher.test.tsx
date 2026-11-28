@@ -1,21 +1,21 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { App } from '../../app/App';
-import { emptyWorkspace, type Project, type Workspace } from '../../domain/workspace';
-import { createWorkspaceStore } from '../../stores/workspace';
-import type { WorkspaceBackend } from '../../platform/desktop';
-import { createNote } from '../notes/model';
-import { isTeamCloudProject } from './cloud';
+import { App } from './App';
+import { emptyWorkspace, type Project, type Workspace } from '../domain/workspace';
+import { createWorkspaceStore } from '../stores/workspace';
+import type { WorkspaceBackend } from '../platform/desktop';
+import { createNote } from '../features/notes/model';
+import { isTeamCloudProject } from '../features/projects/cloud';
 import {
   COLLABORATION_TEAM_ID,
   deleteProject,
   deleteTeam,
   filterProjects,
   sortProjects,
-} from './model';
-import { setPreferences } from '../../i18n/preferences';
-import { clearToasts } from '../../components/feedback';
+} from '../features/projects/model';
+import { setPreferences } from '../i18n/preferences';
+import { clearToasts } from '../components/feedback';
 
 beforeAll(() => {
   window.matchMedia = vi

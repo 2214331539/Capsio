@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { outlineMetadata } from './reader';
-import type { PdfOutline } from '../reader/pdf-outline';
+import type { PdfOutline } from '../domain/pdf-outline';
 
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => false, invoke: vi.fn() }));
 beforeEach(() => localStorage.clear());

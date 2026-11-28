@@ -32,7 +32,7 @@ import { Button, Input } from '../../components/primitives';
 import { dismissToast, toast, toastUndo, updateToast } from '../../components/feedback';
 import { TreeView, type TreeItem } from '../../components/workspace/TreeView';
 import { DocumentTabs } from '../../components/workspace/DocumentTabs';
-import { ResizeHandle } from '../../shell/ResizeHandle';
+import { ResizeHandle } from '../../components/layout/ResizeHandle';
 import { Modal } from '../../components/Modal';
 import { locale, t, translateError } from '../../i18n';
 import { useActiveView } from '../../components/workspace/ViewTransition';
@@ -100,7 +100,7 @@ import type {
   MouseEvent as ReactMouseEvent,
 } from 'react';
 import { BookOpen, Upload } from 'lucide-react';
-import { useSidebarSlot } from '../../shell/Sidebar';
+import { useSidebarSlot } from '../../components/layout/SidebarSlot';
 import { LibraryTable } from './LibraryTable';
 import { ImportLibrary } from './ImportLibrary';
 import type { LibraryPaper, PaperReference } from '../../platform/library';
