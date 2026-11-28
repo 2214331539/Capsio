@@ -12,6 +12,17 @@ const check = (value, label) => {
   if (!value) throw new Error(label);
   checks.push(label);
 };
+// The shell sizes its 232px sidebar for windows of at least 552px (SIDEBAR_WIDTH + MIN_CENTRAL_WIDTH
+// in App.tsx) and has no automatic collapse, so narrower sweeps hide it with its shortcut (the
+// title bar toggle is covered by the search box at 390px).
+const hideSidebarWhenNarrow = async (width) => {
+  if (width >= 552) return;
+  const hide = page.getByRole('button', { name: /^(隐藏侧边栏|Hide sidebar)$/ });
+  if (await hide.count()) {
+    await page.keyboard.press('Control+\\');
+    await hide.waitFor({ state: 'detached' });
+  }
+};
 try {
   await page.addInitScript(() => {
     const project = {
@@ -134,7 +145,10 @@ try {
   await page.locator('.cm-content').click();
   await page.keyboard.press('Control+End');
   await page.keyboard.insertText('\n# preserved');
-  await page.getByRole('button', { name: '实验记录', exact: true }).click();
+  // Run records are an editor tab; its everyday way in is the bottom panel's Run tab.
+  await page.getByRole('tab', { name: '运行', exact: true }).click();
+  await page.getByRole('button', { name: '打开运行记录', exact: true }).click();
+  await page.getByRole('tab', { name: '运行记录', exact: true }).waitFor();
   await page.getByRole('table', { name: '实验记录列表' }).waitFor();
   await page.screenshot({ path: join(directory, 'Runs.png') });
   await page.getByRole('checkbox', { name: '比较 Baseline 复现' }).check();
@@ -144,35 +158,42 @@ try {
     (await page.getByRole('table', { name: '运行比较' }).count()) === 1,
     'Manual records compare',
   );
-  await page.getByRole('button', { name: '代码', exact: true }).click();
+  // The code file is an editor tab beside the run records tab (no separate Code view).
+  await page.getByRole('tab', { name: /^train\.py/ }).click();
   check(
     (await page.locator('.cm-content').innerText()).includes('# preserved'),
     'Code draft survives Runs view',
   );
-  await page.getByRole('button', { name: '编辑运行配置' }).click();
-  await page.getByLabel('配置名称', { exact: true }).fill('Baseline revised');
+  await page.getByRole('button', { name: /^运行配置：/ }).click();
+  await page.getByRole('menuitem', { name: '编辑运行配置…', exact: true }).click();
+  // Modal can leave an aria-hidden ghost copy of a dialog; getByLabel matches it, role queries skip it.
+  await page.getByRole('textbox', { name: '配置名称', exact: true }).fill('Baseline revised');
   await page.getByRole('button', { name: '保存配置' }).click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   check(
-    (await page.getByLabel('运行配置', { exact: true }).innerText()).includes('revised'),
+    (await page.getByRole('button', { name: /^运行配置：/ }).innerText()).includes('revised'),
     'Real configuration persists in preview store',
   );
-  await page.getByRole('button', { name: '环境与依赖' }).click();
+  // The Python environment is chosen in a picker dialog opened from the status bar.
+  await page.getByRole('button', { name: /^Python 解释器：/ }).click();
+  const picker = page.getByRole('dialog', { name: '选择 Python 解释器', exact: true });
+  await picker.waitFor();
+  check((await picker.count()) === 1, 'Python environment picker opens from the status bar');
+  // This palette-style dialog hides its heading; its search field and environment actions show.
   check(
-    (await page.locator('.sf-python-sidebar').count()) === 1,
-    'Python environment sidebar opens from the activity bar',
-  );
-  check(
-    (await page.locator('.sf-python-sidebar').innerText()).includes('Python'),
+    (await picker.getByRole('textbox', { name: '选择 Python 解释器', exact: true }).isVisible()) &&
+      (await picker.innerText()).includes('创建虚拟环境'),
     'Python environment controls are visible',
   );
-  await page.getByRole('button', { name: '收起资源' }).click();
-  await page.getByRole('button', { name: 'Git', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await picker.waitFor({ state: 'hidden' });
+  await page.getByRole('tab', { name: '源代码管理', exact: true }).click();
   await page.getByText('Git 管理仅在桌面应用可用').waitFor();
   check(true, 'Browser Git unavailable state is explicit');
-  await page.getByRole('button', { name: '代码', exact: true }).click();
+  await page.getByRole('tab', { name: '资源管理器', exact: true }).click();
   for (const width of [1440, 1000, 800, 600, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 680 });
+    await hideSidebarWhenNarrow(width);
     const rect = await page.getByRole('button', { name: '运行', exact: true }).boundingBox();
     check(rect && rect.x >= 0 && rect.x + rect.width <= width, 'Run control visible at ' + width);
     check(
@@ -222,14 +243,17 @@ try {
       'Dark English AI-open no overflow at ' + width,
     );
     const bar = await page.locator('.workspace-commandbar').boundingBox();
-    const actions = await page.locator('.sf-experiment-actions').boundingBox();
+    const actions = await page.locator('.workspace-command-actions').boundingBox();
     check(
       actions.y + actions.height <= bar.y + bar.height + 1,
       'Experiment actions stay inside header at ' + width,
     );
   }
   await page.screenshot({ path: join(directory, 'Code-dark-English-AI.png') });
-  await page.getByRole('button', { name: 'Runs', exact: true }).click();
+  // Below 900px the AI panel overlays the right edge, where the panel's actions are.
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await page.getByRole('tab', { name: 'Run', exact: true }).click();
+  await page.getByRole('button', { name: 'Open run records', exact: true }).click();
   await page.getByRole('table', { name: 'Experiment records' }).waitFor();
   check(true, 'English Runs table available with AI open');
   await page.evaluate(async () => {
@@ -281,6 +305,7 @@ try {
   await page.locator('.sf-ai-run').waitFor();
   for (const width of [1440, 1000, 800, 600, 390]) {
     await page.setViewportSize({ width, height: 940 });
+    await hideSidebarWhenNarrow(width);
     const row = await page.locator('.sf-ai-run').boundingBox();
     check(row && row.x >= 0 && row.x + row.width <= width, 'Linked run visible at ' + width);
     for (const button of await page.locator('.sf-ai-run button').all()) {
