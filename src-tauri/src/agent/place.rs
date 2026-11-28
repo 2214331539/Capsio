@@ -461,3 +461,22 @@ mod tests {
         assert!(!blocked.writable.iter().any(|p| p.starts_with("/code")));
     }
 }
+
+#[cfg(test)]
+mod path_rules {
+    use crate::path_cases::{cases, outcomes, windows_cases};
+
+    /// What this check accepts today, pinned before the path checks are merged.
+    #[test]
+    fn agent_places_take_plain_relative_paths() {
+        assert_eq!(
+            outcomes(&cases(), |p| super::relative(p).is_some()),
+            "0100011111111110111"
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            outcomes(&windows_cases(), |p| super::relative(p).is_some()),
+            "100"
+        );
+    }
+}

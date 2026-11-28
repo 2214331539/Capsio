@@ -1607,3 +1607,22 @@ fn move_new(source: &Path, destination: &Path) -> Result<()> {
         fs::rename(source, destination).map_err(err)
     }
 }
+
+#[cfg(test)]
+mod path_rules {
+    use crate::path_cases::{cases, outcomes, windows_cases};
+
+    /// What this check accepts today, pinned before the path checks are merged.
+    #[test]
+    fn library_paths_refuse_backslashes_and_the_record_folder() {
+        assert_eq!(
+            outcomes(&cases(), |p| super::relative(p, false).is_ok()),
+            "0100000000100000000"
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            outcomes(&windows_cases(), |p| super::relative(p, false).is_ok()),
+            "000"
+        );
+    }
+}

@@ -442,3 +442,22 @@ impl ResearchFiles {
         )
     }
 }
+
+#[cfg(test)]
+mod path_rules {
+    use crate::path_cases::{cases, outcomes, windows_cases};
+
+    /// What this check accepts today, pinned before the path checks are merged.
+    #[test]
+    fn project_file_paths_take_backslashes_and_refuse_absolute_ones() {
+        assert_eq!(
+            outcomes(&cases(), |p| super::relative(p).is_ok()),
+            "0100000100100000000"
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            outcomes(&windows_cases(), |p| super::relative(p).is_ok()),
+            "100"
+        );
+    }
+}

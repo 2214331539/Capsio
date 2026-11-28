@@ -1513,3 +1513,22 @@ mod tests {
         assert!(source_entries(&m, &[], false).is_err());
     }
 }
+
+#[cfg(test)]
+mod path_rules {
+    use crate::path_cases::{cases, outcomes, windows_cases};
+
+    /// What this check accepts today, pinned before the path checks are merged.
+    #[test]
+    fn manuscript_paths_only_stay_inside() {
+        assert_eq!(
+            outcomes(&cases(), |p| super::relative(p).is_ok()),
+            "1100111111111110111"
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            outcomes(&windows_cases(), |p| super::relative(p).is_ok()),
+            "100"
+        );
+    }
+}

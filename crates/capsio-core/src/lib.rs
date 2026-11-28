@@ -1,4 +1,6 @@
 pub mod library;
+#[cfg(test)]
+mod path_cases;
 pub mod references;
 pub mod research;
 pub mod storage;

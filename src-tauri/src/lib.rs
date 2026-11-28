@@ -37,6 +37,8 @@ mod library_import;
 mod literature_smoke;
 mod network;
 mod notes;
+#[cfg(test)]
+mod path_cases;
 mod radar;
 mod reader;
 mod remote;
