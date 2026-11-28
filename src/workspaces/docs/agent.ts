@@ -2,10 +2,8 @@
  * The AI's document tools run here, where pages are read and written in their own format: the
  * native side passes each call over (`docs-agent-request`) and waits for the answer.
  */
-import { invoke, isTauri } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import { errorMessage } from '../../domain/errors';
-import { nativeDocs, type DocsBackend } from '../../platform/docs';
+import { nativeDocs, serveDocsAgent, type DocsBackend } from '../../platform/docs';
 import { cloudStore } from '../../features/projects/cloud';
 import { markdownToBlocks, pageToMarkdown } from './markdown';
 import { childrenOf, pathTo, type Block } from './model';
@@ -127,19 +125,17 @@ export async function runDocsTool(
 /** Answers the native side's document tool calls; started once by the app. */
 export function listenDocsAgent(docs: DocsBackend = nativeDocs) {
   setDocsUser(() => cloudStore.getState().state?.userId ?? undefined);
-  if (!isTauri()) return () => {};
-  const stop = listen<Request>('docs-agent-request', async ({ payload }) => {
-    let ok = true;
-    let value: unknown;
+  return serveDocsAgent<Request>(async (payload) => {
     try {
-      value = await runDocsTool(docs, payload.projectId, payload.tool, payload.arguments ?? {});
+      const value = await runDocsTool(
+        docs,
+        payload.projectId,
+        payload.tool,
+        payload.arguments ?? {},
+      );
+      return { ok: true, value };
     } catch (reason) {
-      ok = false;
-      value = errorMessage(reason);
+      return { ok: false, value: errorMessage(reason) };
     }
-    await invoke('docs_agent_respond', { id: payload.id, ok, value: value ?? null }).catch(
-      () => {},
-    );
   });
-  return () => void stop.then((unlisten) => unlisten());
 }

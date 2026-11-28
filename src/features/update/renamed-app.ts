@@ -1,16 +1,21 @@
 // Capsio was called Scientify. Where the old app is still installed, Capsio offers to remove it:
 // once in a toast, and in Settings → About for as long as it is there.
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '../../platform/native';
 import { toast, toastError } from '../../components/feedback';
 import { t, translateError } from '../../i18n';
 import { storageKeys } from '../../domain/storage-keys';
 import { emit } from '../../platform/events';
+import {
+  findRenamedApp,
+  uninstallRenamedApp as uninstall,
+  type RenamedApp,
+} from '../../platform/updates';
 
-export type RenamedApp = { path: string; dataInside: boolean };
+export type { RenamedApp };
 
 export function renamedApp(): Promise<RenamedApp | null> {
   if (!isTauri()) return Promise.resolve(null);
-  return invoke<RenamedApp | null>('renamed_app').catch(() => null);
+  return findRenamedApp().catch(() => null);
 }
 
 export function openDataSettings() {
@@ -20,7 +25,7 @@ export function openDataSettings() {
 /** Windows opens Scientify's own uninstaller, where the user confirms; macOS moves it to the Trash. */
 export async function uninstallRenamedApp() {
   try {
-    const done = await invoke<'opened' | 'trashed'>('uninstall_renamed_app');
+    const done = await uninstall();
     toast(
       done === 'trashed'
         ? t('旧版 Scientify 已移到废纸篓。')

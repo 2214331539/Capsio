@@ -1,7 +1,7 @@
 import { t } from '../i18n';
 import { Button } from './primitives';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '../platform/native';
 import { hideBrowsers } from '../platform/browser-pane';
 import { easing, motion, reducedMotion, scale } from '../platform/motion';
 

@@ -151,3 +151,17 @@ export function resetBrowserDocs() {
 }
 
 export type { Block, Page, PageSummary };
+
+/** The agent's document tool calls: each goes to `handle`, whose answer goes back to the agent. */
+export function serveDocsAgent<Request extends { id: string }>(
+  handle: (request: Request) => Promise<{ ok: boolean; value: unknown }>,
+) {
+  if (!isTauri()) return () => {};
+  const stop = listen<Request>('docs-agent-request', async ({ payload }) => {
+    const { ok, value } = await handle(payload);
+    await invoke('docs_agent_respond', { id: payload.id, ok, value: value ?? null }).catch(
+      () => {},
+    );
+  });
+  return () => void stop.then((unlisten) => unlisten());
+}

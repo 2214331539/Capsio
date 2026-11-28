@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '../../platform/native';
 import { Button } from '../../components/primitives';
 import { t, translateError } from '../../i18n';
 import type { WorkspaceStore } from '../../stores/workspace';

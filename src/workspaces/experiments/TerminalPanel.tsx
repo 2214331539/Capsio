@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
-import { listen } from '@tauri-apps/api/event';
+import { listen } from '../../platform/native';
 import { Columns2, Plus, Square, Trash2 } from 'lucide-react';
 import { Button, Dropdown } from '../../components/primitives';
 import { t } from '../../i18n';

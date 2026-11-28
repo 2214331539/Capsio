@@ -1,6 +1,6 @@
 import { canEditProject } from '../../platform/collaboration';
 import { t, translateError } from '../../i18n';
-import { isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '../../platform/native';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useStore } from 'zustand';
 import { Settings2, Paperclip } from 'lucide-react';

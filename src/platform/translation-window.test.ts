@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { watchTranslationWindow } from './window';
+import { watchTranslationWindow } from './translation-window';
 
 const native = vi.hoisted(() => ({ listen: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke: vi.fn() }));

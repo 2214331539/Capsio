@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '../../platform/native';
 import { Button } from '../../components/primitives';
 import { t } from '../../i18n';
 import { browserLayout } from '../../platform/browser-pane';

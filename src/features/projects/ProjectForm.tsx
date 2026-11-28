@@ -8,7 +8,7 @@ import type { Project } from '../../domain/workspace';
 import type { WorkspaceStore } from '../../stores/workspace';
 import { ProjectCoverArt } from './ProjectCover';
 import { coverColor, projectCoverColors } from './model';
-import { isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '../../platform/native';
 import { projectFolders, type ProjectFolders } from '../../platform/research';
 import { displayPath, sameOrInside } from '../../platform/os';
 

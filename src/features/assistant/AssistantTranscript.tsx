@@ -8,7 +8,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '../../platform/native';
 import { ArrowDown, LoaderCircle } from 'lucide-react';
 import { Mascot, type MascotMood } from '../../components/ai/Mascot';
 import { ApprovalCard } from '../../components/ai/ApprovalCard';

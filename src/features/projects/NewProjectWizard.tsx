@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useStore } from 'zustand';
-import { isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '../../platform/native';
 import { ChevronLeft } from 'lucide-react';
 import { Modal } from '../../components/Modal';
 import { Button, Input, Textarea } from '../../components/primitives';

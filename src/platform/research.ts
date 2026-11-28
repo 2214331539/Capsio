@@ -174,3 +174,7 @@ export const locateFile = (projectId: string, path: string) =>
 /** Opens a project file with the system's program for it. */
 export const openWithSystem = (projectId: string, path: string) =>
   invoke<void>('research_open_system', { projectId, path });
+
+/** Puts a project file back as it was; `null` removes a file the agent created. */
+export const restoreProjectFile = (projectId: string, path: string, content: string | null) =>
+  invoke('research_restore_file', { projectId, path, content });

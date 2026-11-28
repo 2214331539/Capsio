@@ -2,8 +2,7 @@
 // reverse to each file it touched, giving the file as it was before the turn.
 // A file changed again since then no longer matches the diff, and is left alone.
 
-import { invoke } from '@tauri-apps/api/core';
-import { locateFile, nativeResearch } from '../../platform/research';
+import { locateFile, nativeResearch, restoreProjectFile } from '../../platform/research';
 import { t } from '../../i18n';
 
 type Hunk = { newStart: number; lines: string[] };
@@ -156,7 +155,6 @@ export async function undoTurn(
     if (patch.added && before) throw new Error(changed());
     plan.push({ path, content: patch.added ? null : before });
   }
-  for (const step of plan)
-    await invoke('research_restore_file', { projectId, path: step.path, content: step.content });
+  for (const step of plan) await restoreProjectFile(projectId, step.path, step.content);
   return { restored: plan.length, skipped };
 }

@@ -1,7 +1,6 @@
 import { t, translateError } from '../../i18n';
 import { useEffect, useState } from 'react';
-import { isTauri } from '@tauri-apps/api/core';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import { isTauri, getCurrentWindow } from '../../platform/native';
 import { Copy, Minus, Square, X } from 'lucide-react';
 import { Button } from '../primitives';
 import { isMacOS } from '../../platform/os';

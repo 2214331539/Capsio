@@ -1,4 +1,4 @@
-import { isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '../../platform/native';
 import { NativeTranslationPanel } from '../translation/NativeTranslationPanel';
 import { t, translateError } from '../../i18n';
 import { Button, Dropdown } from '../../components/primitives';

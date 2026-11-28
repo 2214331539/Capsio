@@ -1,5 +1,5 @@
-// Lint for the frontend. Layer boundaries are errors; the Tauri and hooks rules still only
-// report while the refactor (docs/技术方案/重构计划.md) brings their counts down.
+// Lint for the frontend. Layer boundaries and the Tauri boundary are errors; the hooks dependency
+// rule still only reports while the refactor (docs/技术方案/重构计划.md) brings its count down.
 import tseslint from 'typescript-eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
 import importX from 'eslint-plugin-import-x';
@@ -55,7 +55,7 @@ export default defineConfig(
       ],
       // Only platform/ talks to Tauri.
       'no-restricted-imports': [
-        'warn',
+        'error',
         {
           patterns: [
             {

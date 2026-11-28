@@ -39,7 +39,7 @@ import { useActiveView } from '../../components/workspace/ViewTransition';
 import { confirmAction } from '../../components/prompts';
 import type { WorkContext } from '../../domain/context';
 import type { Project } from '../../domain/workspace';
-import { isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '../../platform/native';
 import { projectFolders, withWorkspaceRoot, type ResearchBackend } from '../../platform/research';
 import {
   writingApi,

@@ -1,5 +1,5 @@
 import { createStore } from 'zustand/vanilla';
-import { listen } from '@tauri-apps/api/event';
+import { listen } from '../../platform/native';
 import { useStore } from 'zustand';
 import { useCallback, useEffect, useState } from 'react';
 import { gitApi, type GitSnapshot } from '../../platform/git';

@@ -1,23 +1,8 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
 import type { Experiment, Workspace } from '../../domain/workspace';
 import type { WorkspaceStore } from '../../stores/workspace';
+import { experimentCatalog } from '../../platform/experiments';
 
-export const experimentCatalog = {
-  available: () => isTauri(),
-  /** A clone goes into `directory` (a parent folder) or, without one, the app's data folder. */
-  prepare: (
-    projectId: string,
-    source: 'existing' | 'empty' | 'clone',
-    directory?: string,
-    url?: string,
-  ) =>
-    invoke<{ id: string; root: string; source: 'existing' | 'empty' }>('experiment_prepare', {
-      projectId,
-      source,
-      directory,
-      url,
-    }),
-};
+export { experimentCatalog } from '../../platform/experiments';
 export function experimentsFor(data: Workspace | null, project: string) {
   return (data?.experiments ?? []).filter((experiment) => experiment.project === project);
 }

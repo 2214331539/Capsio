@@ -3,12 +3,10 @@ import { t, translateError } from '../i18n';
 import { Button } from '../components/primitives';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
-import { invoke, isTauri } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { isTauri, listen, getCurrentWindow } from '../platform/native';
 import { migrateTheme, usePreferences } from '../i18n/preferences';
 import { applyAppearance } from '../platform/appearance';
 import { SidebarSlotProvider } from '../components/layout/SidebarSlot';
-import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Bot, Cpu, Keyboard, MessageSquarePlus, PanelLeft, Settings, X } from 'lucide-react';
 import { BrandMark } from '../components/layout/BrandMark';
 import { noticeRenamedApp } from '../features/update/renamed-app';
@@ -103,6 +101,7 @@ import { ShareProjectDialog } from '../features/projects/ProjectDialogs';
 import { UsersRound } from 'lucide-react';
 import { storageKeys } from '../domain/storage-keys';
 import { emit, on, type AppEvents } from '../platform/events';
+import { translationService } from '../platform/translation-window';
 
 type Dialog =
   | { kind: 'project'; project?: Project; mode?: NewProjectMode }
@@ -504,11 +503,9 @@ export function App({
     const apply = () => {
       applyAppearance(preferences, media.matches);
       if (isTauri()) {
-        void invoke('translation_service', {
-          action: {
-            type: 'appearance',
-            dark: preferences.theme === 'dark' || (preferences.theme === 'system' && media.matches),
-          },
+        void translationService({
+          type: 'appearance',
+          dark: preferences.theme === 'dark' || (preferences.theme === 'system' && media.matches),
         }).catch((reason) => store.setState({ error: translateError(String(reason)) }));
       }
     };

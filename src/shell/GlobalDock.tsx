@@ -24,7 +24,7 @@ import {
 } from '../features/translation/conversations';
 import { slideIn } from '../platform/motion';
 import './auxiliary.css';
-import { translationWindow, watchTranslationWindow } from '../features/translation/window';
+import { translationWindow, watchTranslationWindow } from '../platform/translation-window';
 import { emit } from '../platform/events';
 
 export interface GlobalDockProps {

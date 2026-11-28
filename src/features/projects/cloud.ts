@@ -1,4 +1,4 @@
-import { isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '../../platform/native';
 import { createStore } from 'zustand/vanilla';
 import { useStore } from 'zustand';
 import type { Project } from '../../domain/workspace';

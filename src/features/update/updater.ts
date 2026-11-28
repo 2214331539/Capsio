@@ -8,10 +8,16 @@
 // decided by a hash of this device's id; asking from Settings ignores it
 // unless the update has been stopped (0).
 
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '../../platform/native';
 import { createStore } from 'zustand/vanilla';
 import { useStore } from 'zustand';
-import type { Update } from '@tauri-apps/plugin-updater';
+import {
+  findUpdate,
+  prepareForUpdate,
+  relaunch,
+  updatesConfigured,
+  type Update,
+} from '../../platform/updates';
 import { t } from '../../i18n';
 import { storageKeys } from '../../domain/storage-keys';
 
@@ -135,8 +141,7 @@ async function run(manual: boolean) {
   const before = updateStore.getState();
   if (manual) set({ phase: 'checking', error: undefined });
   try {
-    const { check } = await import('@tauri-apps/plugin-updater');
-    const update = await check({ timeout: 30_000 });
+    const update = await findUpdate(30_000);
     const prefs = updatePrefs();
     const offered =
       update &&
@@ -209,9 +214,8 @@ export async function installUpdate() {
   if (exitGuard && !(await exitGuard())) return;
   set({ phase: 'installing' });
   try {
-    await invoke('updates_prepare');
+    await prepareForUpdate();
     await update.install();
-    const { relaunch } = await import('@tauri-apps/plugin-process');
     await relaunch();
   } catch (reason) {
     set({ phase: 'error', error: describeUpdateError(reason) });
@@ -237,7 +241,7 @@ export function startUpdateChecks(): () => void {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let interval: ReturnType<typeof setInterval> | undefined;
-  void invoke<boolean>('updates_configured')
+  void updatesConfigured()
     .then((configured) => {
       if (stopped) return;
       if (!configured) {

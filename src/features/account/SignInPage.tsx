@@ -1,4 +1,4 @@
-import { isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '../../platform/native';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Eye, EyeOff, LoaderCircle } from 'lucide-react';
 import { Button, Input } from '../../components/primitives';

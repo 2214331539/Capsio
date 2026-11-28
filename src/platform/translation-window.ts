@@ -50,3 +50,20 @@ export function watchTranslationWindow(
     stop?.();
   };
 }
+
+/** The quick-translation service (Yita): whether it runs, its hotkey and settings. */
+export type TranslationStatus = {
+  enabled: boolean;
+  running: boolean;
+  hotkeyRunning: boolean;
+  settingsError: string | null;
+};
+export type TranslationAction =
+  | { type: 'status' | 'settings' | 'clipboard' }
+  | { type: 'enabled'; enabled: boolean }
+  | { type: 'translate'; text: string }
+  | { type: 'appearance'; dark: boolean };
+
+export function translationService(action: TranslationAction) {
+  return invoke<TranslationStatus>('translation_service', { action });
+}

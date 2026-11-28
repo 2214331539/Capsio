@@ -1,5 +1,4 @@
-import { isTauri } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { isTauri, listen } from '../../platform/native';
 import type {
   AgentBackend,
   AgentConnection,

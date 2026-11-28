@@ -1,7 +1,7 @@
 import 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentProxy, PageViewport } from 'pdfjs-dist';
 import { EventBus, LinkTarget, PDFLinkService } from 'pdfjs-dist/legacy/web/pdf_viewer.mjs';
-import { isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '../platform/native';
 import { browserCommand } from '../platform/browser-pane';
 import { t } from '../i18n';
 import { errorMessage } from '../domain/errors';

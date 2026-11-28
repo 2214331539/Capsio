@@ -1,25 +1,14 @@
 import './translator.css';
 import { useCallback, useEffect, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { listen } from '../../platform/native';
 import { Button } from '../../components/primitives';
 import { t, translateError } from '../../i18n';
 import { isMacOS } from '../../platform/os';
-
-type TranslationStatus = {
-  enabled: boolean;
-  running: boolean;
-  hotkeyRunning: boolean;
-  settingsError: string | null;
-};
-type TranslationAction =
-  | { type: 'status' | 'settings' | 'clipboard' }
-  | { type: 'enabled'; enabled: boolean }
-  | { type: 'translate'; text: string };
-
-export function translationService(action: TranslationAction) {
-  return invoke<TranslationStatus>('translation_service', { action });
-}
+import {
+  translationService,
+  type TranslationAction,
+  type TranslationStatus,
+} from '../../platform/translation-window';
 
 /** Settings entry for the original Yita controls; translation lives in its native popup. */
 export function NativeTranslationPanel() {

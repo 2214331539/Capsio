@@ -3,7 +3,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
 import './styles.css';
-import { isTauri } from '@tauri-apps/api/core';
+import { isTauri } from './platform/native';
 import { createWorkspaceStore } from './stores/workspace';
 import { browserResearch, browserWorkspace } from './platform/browser';
 import { getPreferences, setPreferences } from './i18n/preferences';

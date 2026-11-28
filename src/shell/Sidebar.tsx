@@ -18,7 +18,7 @@ import {
   UserRound,
   UsersRound,
 } from 'lucide-react';
-import { isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '../platform/native';
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Button, segmentThumb } from '../components/primitives';
 import { Menu, type MenuAnchor } from '../components/primitives/Menu';

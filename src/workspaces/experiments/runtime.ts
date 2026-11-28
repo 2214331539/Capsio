@@ -1,61 +1,13 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { listen } from '../../platform/native';
 import { useEffect } from 'react';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import type { WorkspaceStore } from '../../stores/workspace';
-import type { FileContent, ResearchFile } from '../../platform/research';
 import { errorMessage } from '../../domain/errors';
+import { experimentApi, type RunConfiguration, type Execution } from '../../platform/experiments';
 import { emit } from '../../platform/events';
 
-export type RunConfiguration = {
-  id: string;
-  name: string;
-  executable: string;
-  args: string[];
-  cwd: string;
-};
-export type Execution = {
-  id: string;
-  project: string;
-  experimentId?: string | null;
-  environment?: import('./development').Interpreter | null;
-  name: string;
-  status: string;
-  startedAt: number;
-  endedAt: number | null;
-  exitCode: number | null;
-  configuration: RunConfiguration;
-  directory: string;
-  executable: string;
-  platform: string;
-  gitCommit: string | null;
-  gitChanges: string[];
-  error: string | null;
-  permission?: string;
-  workspaceRoot?: string;
-  branch?: string | null;
-  source?: {
-    conversationId: string;
-    threadId: string;
-    turnId: string;
-    callId: string;
-    workspaceRoot: string;
-  } | null;
-};
-export const experimentApi = {
-  available: () => isTauri(),
-  list: () => invoke<Execution[]>('experiment_list'),
-  start: (projectId: string, configuration: RunConfiguration, workspaceRoot?: string) =>
-    invoke<Execution>('experiment_start', { projectId, configuration, workspaceRoot }),
-  stop: (runId: string) => invoke<void>('experiment_stop', { runId }),
-  log: (runId: string) => invoke<string>('experiment_log', { runId }),
-  artifacts: (runId: string) => invoke<ResearchFile[]>('experiment_artifacts', { runId }),
-  artifact: (runId: string, path: string) =>
-    invoke<FileContent>('experiment_read_artifact', { runId, path }),
-  diff: (projectId: string, path: string) =>
-    invoke<string>('research_git_diff', { projectId, path }),
-};
+export { experimentApi, type RunConfiguration, type Execution } from '../../platform/experiments';
 let generation = 0;
 export const executionStore = createStore<{ runs: Execution[]; error: string }>(() => ({
   runs: [],
