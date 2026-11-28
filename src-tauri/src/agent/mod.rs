@@ -1468,19 +1468,14 @@ fn attachment_name(name: &str) -> Result<String, String> {
     let base = name.rsplit(['/', '\\']).next().unwrap_or_default();
     let clean: String = base
         .chars()
-        .filter(|c| !c.is_control() && !matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+        .filter(|&c| !capsio_core::paths::refused_in_name(c))
         .collect();
     let clean = clean.trim().trim_end_matches(['.', ' ']).to_string();
-    let device = clean
-        .split('.')
-        .next()
-        .unwrap_or_default()
-        .to_ascii_uppercase();
-    let reserved = matches!(device.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || (device.len() == 4
-            && (device.starts_with("COM") || device.starts_with("LPT"))
-            && device.as_bytes()[3].is_ascii_digit());
-    if clean.is_empty() || clean.starts_with('.') || clean.len() > 200 || reserved {
+    if clean.is_empty()
+        || clean.starts_with('.')
+        || clean.len() > 200
+        || capsio_core::paths::windows_device(&clean, true)
+    {
         return Err("附件文件名无效。".into());
     }
     Ok(clean)

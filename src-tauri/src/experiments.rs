@@ -3,12 +3,13 @@ use crate::{
     research, AppState,
 };
 use base64::Engine;
+use capsio_core::paths::{plain, portable_segment};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs,
     io::{Read, Seek, SeekFrom, Write},
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -105,30 +106,12 @@ fn now() -> u64 {
 fn relative(value: &str) -> Result<PathBuf, String> {
     let value = value.replace('\\', "/");
     let path = PathBuf::from(&value);
-    if value.len() > 2048
-        || value.split('/').any(|part| {
-            let base = part
-                .split('.')
-                .next()
-                .unwrap_or_default()
-                .to_ascii_uppercase();
-            part.ends_with([' ', '.'])
-                || part
-                    .chars()
-                    .any(|c| c.is_control() || "<>\"|?*".contains(c))
-                || matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-                || ((base.starts_with("COM") || base.starts_with("LPT"))
-                    && base.len() == 4
-                    && matches!(base.as_bytes()[3], b'1'..=b'9'))
-        })
-    {
+    if value.len() > 2048 || !value.split('/').all(portable_segment) {
         return Err("相对路径包含不支持的名称。".into());
     }
     if value.is_empty()
         || value.contains([':', '\0'])
-        || path
-            .components()
-            .any(|c| !matches!(c, Component::Normal(_)))
+        || !plain(&path)
         || value
             .split('/')
             .any(|s| s == ".." || s == ".git" || s.is_empty())

@@ -547,16 +547,7 @@ async fn download_pdf(url: &str) -> Result<Vec<u8>, String> {
 
 /// A file name from a title: what file systems refuse becomes a space.
 fn file_name(title: &str) -> String {
-    let clean: String = title
-        .chars()
-        .map(|c| {
-            if "\\/:*?\"<>|".contains(c) || c.is_control() {
-                ' '
-            } else {
-                c
-            }
-        })
-        .collect();
+    let clean = capsio_core::paths::replace_refused(title, ' ');
     let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
     let clean: String = clean.chars().take(120).collect();
     format!(

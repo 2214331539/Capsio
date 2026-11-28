@@ -4,9 +4,10 @@
 //! also tells the agent where it is and what is around it. The literature folder is never a
 //! turn's folder: papers are only read there.
 use super::{AppState, ThreadHandle};
+use capsio_core::paths::plain;
 use serde::Deserialize;
 use serde_json::Value;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use tauri::Manager;
 
 /// The page a turn is sent from, as the person sees it.
@@ -71,12 +72,7 @@ fn show(path: &Path) -> String {
 }
 fn relative(value: &str) -> Option<PathBuf> {
     let path = Path::new(value);
-    (!value.is_empty()
-        && !value.contains('\0')
-        && path
-            .components()
-            .all(|part| matches!(part, Component::Normal(_))))
-    .then(|| path.to_path_buf())
+    (!value.is_empty() && !value.contains('\0') && plain(path)).then(|| path.to_path_buf())
 }
 
 pub fn surroundings<R: tauri::Runtime>(

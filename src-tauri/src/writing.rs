@@ -866,29 +866,14 @@ pub struct Imported {
     files: Vec<String>,
 }
 
-const RESERVED: [&str; 22] = [
-    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
-    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
-];
-
 /// A file or folder name that Windows, macOS and Linux all accept.
 fn safe_name(name: &str) -> String {
-    let cleaned: String = name
-        .chars()
-        .map(|c| {
-            if c.is_control() || r#"<>:"/\|?*"#.contains(c) {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
+    let cleaned = capsio_core::paths::replace_refused(name, '_');
     // Windows drops trailing dots and spaces, which would merge different names.
     let cleaned = cleaned.trim_end_matches(['.', ' ']);
-    let stem = cleaned.split('.').next().unwrap_or_default().to_lowercase();
     if cleaned.is_empty() {
         "_".into()
-    } else if RESERVED.contains(&stem.as_str()) {
+    } else if capsio_core::paths::windows_device(cleaned, false) {
         format!("_{cleaned}")
     } else {
         cleaned.to_owned()

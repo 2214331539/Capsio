@@ -5,6 +5,7 @@
 use crate::library::{project, trusted, LibraryState};
 use crate::AppState;
 use capsio_core::library::LocalLibrary;
+use capsio_core::paths::{replace_refused, windows_device};
 use capsio_core::references::{self, bibtex, ris, zotero, Catalog, Reference};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -227,16 +228,7 @@ pub async fn library_import_preview<R: tauri::Runtime>(
 
 /// A file or folder name the literature folder (and every OS) accepts.
 fn safe_name(name: &str, fallback: &str) -> String {
-    let mut out: String = name
-        .chars()
-        .map(|c| {
-            if c.is_control() || "<>:\"/\\|?*".contains(c) {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect::<String>()
+    let mut out = replace_refused(name, '_')
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
@@ -245,12 +237,7 @@ fn safe_name(name: &str, fallback: &str) -> String {
     if out.starts_with('.') {
         out.replace_range(0..1, "_");
     }
-    let upper = out.split('.').next().unwrap_or("").to_ascii_uppercase();
-    let reserved = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || ((upper.starts_with("COM") || upper.starts_with("LPT"))
-            && upper.len() == 4
-            && upper.as_bytes()[3].is_ascii_digit());
-    if reserved {
+    if windows_device(&out, true) {
         out.push('_');
     }
     if out.is_empty() {

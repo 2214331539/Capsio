@@ -1,4 +1,5 @@
 //! Bounded local project file access. Paths from the webview are always relative.
+use crate::paths::{plain, portable_segment};
 use crate::workspace::valid_id;
 use atomicwrites::{AllowOverwrite, AtomicFile, DisallowOverwrite};
 use serde::Serialize;
@@ -6,7 +7,7 @@ use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
     io::{Read, Write},
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
     sync::Mutex,
 };
 use uuid::Uuid;
@@ -76,32 +77,17 @@ fn relative(value: &str) -> Result<PathBuf, String> {
         return Err("目录层级超过 32 层。".into());
     }
     for part in value.split('/') {
-        let base = part
-            .split('.')
-            .next()
-            .unwrap_or_default()
-            .to_ascii_uppercase();
         if part.is_empty()
             || part == "."
             || part == ".."
             || part.eq_ignore_ascii_case(".git")
-            || part.ends_with([' ', '.'])
-            || part
-                .chars()
-                .any(|c| c.is_control() || "<>\"|?*".contains(c))
-            || matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-            || ((base.starts_with("COM") || base.starts_with("LPT"))
-                && base.len() == 4
-                && matches!(base.as_bytes()[3], b'1'..=b'9'))
+            || !portable_segment(part)
         {
             return Err("文件路径包含不支持的名称或越界片段。".into());
         }
     }
     let path = PathBuf::from(value);
-    if path
-        .components()
-        .any(|c| !matches!(c, Component::Normal(_)))
-    {
+    if !plain(&path) {
         return Err("文件路径无效。".into());
     }
     Ok(path)

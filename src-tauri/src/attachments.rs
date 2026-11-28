@@ -4,6 +4,7 @@
 
 use super::AppState;
 use base64::{engine::general_purpose::STANDARD, Engine};
+use capsio_core::paths::replace_refused;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tauri::State;
@@ -46,16 +47,7 @@ fn clean_name(name: &str) -> String {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let cleaned: String = name
-        .chars()
-        .map(|c| {
-            if "<>:\"/\\|?*".contains(c) || c.is_control() {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
+    let cleaned = replace_refused(&name, '_');
     let cleaned = cleaned.trim().trim_matches('.').to_string();
     if cleaned.is_empty() {
         "file".into()

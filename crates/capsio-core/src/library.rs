@@ -1,4 +1,5 @@
 //! Authorized local literature roots. All mutations share one queue and fail closed.
+use crate::paths::portable_segment;
 use crate::research::{reject_links, FileContent};
 use crate::workspace::valid_id;
 use atomicwrites::{AllowOverwrite, AtomicFile, DisallowOverwrite};
@@ -45,19 +46,12 @@ fn relative(path: &str, root: bool) -> Result<PathBuf> {
         return Err("文献路径无效。".into());
     }
     for part in path.split('/') {
-        let base = part.split('.').next().unwrap_or("").to_ascii_uppercase();
         if part.is_empty()
             || matches!(part, "." | "..")
             || part.eq_ignore_ascii_case(".scientify")
             || part.eq_ignore_ascii_case(".git")
-            || part.ends_with([' ', '.'])
-            || part
-                .chars()
-                .any(|c| c.is_control() || "<>:\"|?*".contains(c))
-            || matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-            || ((base.starts_with("COM") || base.starts_with("LPT"))
-                && base.len() == 4
-                && matches!(base.as_bytes()[3], b'1'..=b'9'))
+            || part.contains(':')
+            || !portable_segment(part)
         {
             return Err("文件名包含保留名称或越界片段。".into());
         }
