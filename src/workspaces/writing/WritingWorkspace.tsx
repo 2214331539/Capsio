@@ -100,6 +100,7 @@ import {
 } from './manuscripts';
 import '../experiments/workbench.css';
 import './writing.css';
+import { storageKeys } from '../../domain/storage-keys';
 
 type Build = {
   running: boolean;
@@ -292,10 +293,10 @@ function WritingWorkspaceView({
     if (owner) choose(owner.id);
   }, [activePath, choice, folders]); // `folders` stands for `manuscripts`
   const [side, setSide] = useState<Side>('files');
-  const [layout, setLayoutState] = useState(() => remembered('capsio.writing.layout', 'split'));
+  const [layout, setLayoutState] = useState(() => remembered(storageKeys.writingLayout, 'split'));
   const setLayout = (value: string) => {
     setLayoutState(value);
-    remember('capsio.writing.layout', value);
+    remember(storageKeys.writingLayout, value);
   };
   const [pane, setPane] = useState<'pdf' | 'log'>('pdf');
   // A log opened because a build failed closes again when a later build makes a PDF.

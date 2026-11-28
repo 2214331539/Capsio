@@ -2,13 +2,14 @@ import { useSyncExternalStore } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { applyMotion } from '../platform/motion';
+import { storageKeys } from '../domain/storage-keys';
 
 export type Language = 'zh-CN' | 'en';
 export type Theme = 'light' | 'dark' | 'system';
 /** The light palette; dark mode always uses “night”. */
 export type Palette = 'graphite' | 'paper';
 export type Preferences = { language: Language; theme: Theme; palette: Palette };
-export const preferenceKey = 'capsio.preferences.v1';
+export const preferenceKey = storageKeys.preferences;
 const defaults: Preferences = { language: 'zh-CN', theme: 'system', palette: 'graphite' };
 const palette = (value: unknown): Palette => (value === 'paper' ? 'paper' : 'graphite');
 let snapshot = defaults;

@@ -16,10 +16,10 @@ import {
 import { eventToShortcut, normalizeShortcut } from '../../platform/shortcuts';
 import { dismissBrief } from '../../features/recommendations/briefs';
 import './recommendations.css';
+import { storageKeys } from '../../domain/storage-keys';
 
 /** While the first brief is being prepared, the page looks again this often. */
 const POLL = 60_000;
-const HINTED = 'capsio.recommendations.hinted';
 const REASONS = [
   ['unrelated', '不相关'],
   ['weak', '质量一般'],
@@ -94,7 +94,9 @@ export function Recommendations({
   const [view, setView] = useState<RecommendationsView | null>(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState<string | null>(null);
-  const [hinted, setHinted] = useState(() => localStorage.getItem(HINTED) === '1');
+  const [hinted, setHinted] = useState(
+    () => localStorage.getItem(storageKeys.recommendationsHinted) === '1',
+  );
   const [filter, setFilter] = useState<Filter>('all');
   const [selected, setSelected] = useState<string | null>(focus ?? null);
   const [reasons, setReasons] = useState<{ paper: Recommendation; anchor: MenuAnchor } | null>(
@@ -515,7 +517,7 @@ export function Recommendations({
             iconOnly
             aria-label={t('知道了')}
             onClick={() => {
-              localStorage.setItem(HINTED, '1');
+              localStorage.setItem(storageKeys.recommendationsHinted, '1');
               setHinted(true);
             }}
           >

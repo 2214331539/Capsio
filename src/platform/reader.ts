@@ -1,5 +1,6 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type { PdfOutline } from '../reader/pdf-outline';
+import { storageKeys } from '../domain/storage-keys';
 
 export interface OutlineRecord {
   outline: PdfOutline | null;
@@ -16,7 +17,7 @@ export async function outlineMetadata(
       outline: save ?? null,
       expectedRevision: revision ?? null,
     });
-  const key = `capsio.pdf-outline.v1.${fingerprint}`;
+  const key = storageKeys.pdfOutline(fingerprint);
   const raw = localStorage.getItem(key);
   if (!save) return { outline: raw ? JSON.parse(raw) : null, revision: raw };
   if (raw !== revision) throw new Error('目录已在其他窗口更新，请重新载入。');

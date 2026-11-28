@@ -80,13 +80,13 @@ import { StatusBar } from './StatusBar';
 import './experiments.css';
 import './development.css';
 import './workbench.css';
+import { storageKeys } from '../../domain/storage-keys';
 const TerminalPanel = lazy(() =>
   import('./TerminalPanel').then((module) => ({ default: module.TerminalPanel })),
 );
 
 /** Editor tabs that are not files. */
 const RUNS_TAB = 'capsio:runs';
-const PANEL_HEIGHT_KEY = 'capsio.experiments.panelHeight';
 const GIT_TAB = 'capsio:git';
 const FOLDERS_TAB = 'capsio:folders';
 const diffTab = (path: string, staged: boolean) =>
@@ -271,7 +271,7 @@ export function ExperimentWorkspace({
   // The panel's height, dragged at its top edge and kept across sessions.
   const [panelHeight, setPanelHeight] = useState(() => {
     try {
-      return Number(localStorage.getItem(PANEL_HEIGHT_KEY)) || 225;
+      return Number(localStorage.getItem(storageKeys.experimentsPanelHeight)) || 225;
     } catch {
       return 225;
     }
@@ -976,7 +976,7 @@ export function ExperimentWorkspace({
               onOpen={setPanelOpen}
               onEnd={(height) => {
                 try {
-                  localStorage.setItem(PANEL_HEIGHT_KEY, String(height));
+                  localStorage.setItem(storageKeys.experimentsPanelHeight, String(height));
                 } catch {
                   /* The height is only a preference. */
                 }

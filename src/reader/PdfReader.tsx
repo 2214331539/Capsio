@@ -34,6 +34,7 @@ import { listenZoom } from '../platform/zoom-gestures';
 import { listenPdfSpot, takePdfSpot, type PdfSpot } from './pdf-sync';
 import './reader.css';
 import { PdfOutlinePanel } from './PdfOutlinePanel';
+import { storageKeys } from '../domain/storage-keys';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 type ReadingMode = 'paged' | 'continuous';
@@ -98,9 +99,9 @@ export default function PdfReader({
     try {
       page = Math.max(
         1,
-        Math.trunc(Number(localStorage.getItem(`capsio.reader.${assetId}`)) || page),
+        Math.trunc(Number(localStorage.getItem(storageKeys.readerPage(assetId))) || page),
       );
-      if (!cached && localStorage.getItem('capsio.reader.mode') === 'continuous')
+      if (!cached && localStorage.getItem(storageKeys.readerMode) === 'continuous')
         mode = 'continuous';
     } catch {
       /* Optional reading preferences. */
@@ -289,7 +290,7 @@ export default function PdfReader({
     pendingScroll.current = { ...position.current, mode: next };
     setMode(next);
     try {
-      localStorage.setItem('capsio.reader.mode', next);
+      localStorage.setItem(storageKeys.readerMode, next);
     } catch {
       /* Optional preference. */
     }
@@ -471,7 +472,7 @@ export default function PdfReader({
       text: text || undefined,
     });
     try {
-      localStorage.setItem(`capsio.reader.${assetId}`, String(page));
+      localStorage.setItem(storageKeys.readerPage(assetId), String(page));
     } catch {
       /* Optional location. */
     }

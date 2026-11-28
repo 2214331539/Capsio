@@ -5,9 +5,10 @@ import { t, translateError } from '../../i18n';
 import type { WorkspaceStore } from '../../stores/workspace';
 import { restartApp, useDataLocation } from '../settings/DataLocation';
 import { Tour, type TourStep } from './Tour';
+import { storageKeys } from '../../domain/storage-keys';
 
 // The project tour shows again once when its pages change (v2: five modules, 2026-11).
-const KEYS = { center: 'capsio.tour.center.v1', project: 'capsio.tour.project.v2' };
+const KEYS = { center: storageKeys.tourCenter, project: storageKeys.tourProject };
 type Which = keyof typeof KEYS;
 
 function seen(which: Which) {

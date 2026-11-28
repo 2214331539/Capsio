@@ -3,10 +3,9 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { toast, toastError } from '../../components/feedback';
 import { t, translateError } from '../../i18n';
+import { storageKeys } from '../../domain/storage-keys';
 
 export type RenamedApp = { path: string; dataInside: boolean };
-
-const NOTICED = 'capsio.renamed.noticed';
 
 export function renamedApp(): Promise<RenamedApp | null> {
   if (!isTauri()) return Promise.resolve(null);
@@ -35,14 +34,14 @@ export async function uninstallRenamedApp() {
 /** The first start that finds Scientify still installed says so, with a way to remove it. */
 export async function noticeRenamedApp() {
   try {
-    if (localStorage.getItem(NOTICED)) return;
+    if (localStorage.getItem(storageKeys.renamedNoticed)) return;
   } catch {
     return;
   }
   const old = await renamedApp();
   if (!old) return;
   try {
-    localStorage.setItem(NOTICED, '1');
+    localStorage.setItem(storageKeys.renamedNoticed, '1');
   } catch {
     /* Shown again next time, which is harmless. */
   }

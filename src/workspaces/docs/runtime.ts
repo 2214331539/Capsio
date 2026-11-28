@@ -24,6 +24,7 @@ import {
   type PageSummary,
   type TemplateId,
 } from './model';
+import { storageKeys } from '../../domain/storage-keys';
 
 export type OpenPage = {
   page: Page;
@@ -48,10 +49,11 @@ export type DocsState = {
 type Prefs = Pick<DocsState, 'recent' | 'starred' | 'expanded'>;
 
 const SAVE_DELAY = 700;
-const prefsKey = (projectId: string) => `capsio.docs.${projectId}`;
 function loadPrefs(projectId: string): Prefs {
   try {
-    const value = JSON.parse(localStorage.getItem(prefsKey(projectId)) ?? '{}') as Partial<Prefs>;
+    const value = JSON.parse(
+      localStorage.getItem(storageKeys.docs(projectId)) ?? '{}',
+    ) as Partial<Prefs>;
     const list = (items: unknown) =>
       Array.isArray(items) ? items.filter((item): item is string => typeof item === 'string') : [];
     return {
@@ -93,7 +95,7 @@ export class DocsRuntime {
         return;
       try {
         localStorage.setItem(
-          prefsKey(projectId),
+          storageKeys.docs(projectId),
           JSON.stringify({
             recent: state.recent,
             starred: state.starred,

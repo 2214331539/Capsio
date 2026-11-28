@@ -13,6 +13,7 @@ import { Button } from '../../components/primitives';
 import { t } from '../../i18n';
 import type { LibraryEntry, LibraryPaper, PaperReference } from '../../platform/library';
 import './library-table.css';
+import { storageKeys } from '../../domain/storage-keys';
 
 const filename = (path: string) => path.split(/[\\/]/).at(-1) ?? path;
 const folderOf = (path: string) => path.split('/').slice(0, -1).join('/');
@@ -27,7 +28,7 @@ function size(bytes: number) {
 function lastPage(paperId: string | null) {
   if (!paperId) return 0;
   try {
-    return Math.trunc(Number(localStorage.getItem(`capsio.reader.${paperId}`))) || 0;
+    return Math.trunc(Number(localStorage.getItem(storageKeys.readerPage(paperId)))) || 0;
   } catch {
     return 0;
   }

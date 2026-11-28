@@ -46,11 +46,11 @@ import {
   openRecommendations,
 } from '../features/recommendations/briefs';
 import './notifications.css';
+import { storageKeys } from '../domain/storage-keys';
 
-const dismissedKey = 'capsio.home.dismissed';
 function readDismissed(): string[] {
   try {
-    const value = JSON.parse(localStorage.getItem(dismissedKey) ?? '[]');
+    const value = JSON.parse(localStorage.getItem(storageKeys.homeDismissed) ?? '[]');
     return Array.isArray(value) ? value : [];
   } catch {
     return [];
@@ -105,7 +105,7 @@ export function Notifications({
     const next = [...dismissed, key];
     setDismissed(next);
     try {
-      localStorage.setItem(dismissedKey, JSON.stringify(next.slice(-200)));
+      localStorage.setItem(storageKeys.homeDismissed, JSON.stringify(next.slice(-200)));
     } catch {
       /* Dismissal is a convenience. */
     }

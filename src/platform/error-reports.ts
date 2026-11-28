@@ -3,8 +3,8 @@
 // Only the message and stack are sent, with account names in paths blanked.
 
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { storageKeys } from '../domain/storage-keys';
 
-const KEY = 'capsio.errorReports';
 const PER_SESSION = 20;
 // Noise that says nothing about a bug.
 const IGNORED = [/ResizeObserver loop/i, /^Script error\.?$/i, /AbortError/];
@@ -14,7 +14,7 @@ let environment = '';
 
 export function errorReportsOn() {
   try {
-    return localStorage.getItem(KEY) !== 'off';
+    return localStorage.getItem(storageKeys.errorReports) !== 'off';
   } catch {
     return true;
   }
@@ -22,7 +22,7 @@ export function errorReportsOn() {
 
 export function setErrorReports(on: boolean) {
   try {
-    localStorage.setItem(KEY, on ? 'on' : 'off');
+    localStorage.setItem(storageKeys.errorReports, on ? 'on' : 'off');
   } catch {
     /* Without storage the switch lasts until the app closes. */
   }

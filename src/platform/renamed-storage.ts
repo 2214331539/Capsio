@@ -1,11 +1,11 @@
 // Capsio was called Scientify. On Windows the page profile moves along with the
 // data folder, so its saved layout, reading positions and preferences carry
 // over once under the new names; tabs that pointed at scientify: pages follow.
-const DONE = 'capsio.renamed';
+import { storageKeys } from '../domain/storage-keys';
 
 export function adoptRenamedStorage(storage: Storage = localStorage) {
   try {
-    if (storage.getItem(DONE)) return;
+    if (storage.getItem(storageKeys.renamed)) return;
     for (const key of Object.keys(storage)) {
       if (!key.startsWith('scientify.')) continue;
       const renamed = `capsio.${key.slice('scientify.'.length)}`;
@@ -13,7 +13,7 @@ export function adoptRenamedStorage(storage: Storage = localStorage) {
       if (value !== null && storage.getItem(renamed) === null)
         storage.setItem(renamed, value.replace(/scientify:/g, 'capsio:'));
     }
-    storage.setItem(DONE, '1');
+    storage.setItem(storageKeys.renamed, '1');
   } catch {
     /* A full or blocked storage starts with fresh page state. */
   }

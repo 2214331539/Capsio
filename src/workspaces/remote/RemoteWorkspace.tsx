@@ -63,6 +63,7 @@ import '../experiments/experiments.css';
 import '../experiments/workbench.css';
 import '../files/files.css';
 import './remote.css';
+import { storageKeys } from '../../domain/storage-keys';
 
 const TerminalPanel = lazy(() =>
   import('../experiments/TerminalPanel').then((module) => ({ default: module.TerminalPanel })),
@@ -81,13 +82,11 @@ type Place = {
   expanded: string[];
 };
 const places = createStore<Record<string, Place | undefined>>(() => ({}));
-const RECENT_KEY = 'capsio.remote.recent';
-const PANEL_KEY = 'capsio.remote.panelHeight';
 
 type Recent = { target: string; folder?: string };
 function recentHosts(): Recent[] {
   try {
-    const list = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+    const list = JSON.parse(localStorage.getItem(storageKeys.remoteRecent) ?? '[]');
     return Array.isArray(list) ? list.filter((item) => typeof item?.target === 'string') : [];
   } catch {
     return [];
@@ -99,7 +98,7 @@ function remember(target: string, folder?: string) {
     ...recentHosts().filter((item) => item.target !== target),
   ].slice(0, 8);
   try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+    localStorage.setItem(storageKeys.remoteRecent, JSON.stringify(list));
   } catch {
     /* Recent hosts are a convenience. */
   }
@@ -370,7 +369,7 @@ export function RemoteWorkspace({
   const [picking, setPicking] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [panelHeight, setPanelHeight] = useState(
-    () => Number(localStorage.getItem(PANEL_KEY)) || 240,
+    () => Number(localStorage.getItem(storageKeys.remotePanelHeight)) || 240,
   );
   const [terminalId, setTerminalId] = useState('');
   const area = useRef<HTMLDivElement>(null);
@@ -1081,7 +1080,9 @@ export function RemoteWorkspace({
               max={() => area.current?.clientHeight ?? 600}
               onResize={setPanelHeight}
               onOpen={setPanelOpen}
-              onEnd={(height) => localStorage.setItem(PANEL_KEY, String(height))}
+              onEnd={(height) =>
+                localStorage.setItem(storageKeys.remotePanelHeight, String(height))
+              }
             />
             <header>
               <div role="tablist" aria-label={t('面板')} className="sf-ide-panel-tabs">

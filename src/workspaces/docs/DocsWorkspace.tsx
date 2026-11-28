@@ -1,5 +1,6 @@
 import { linkImport, linkPreview } from '../../platform/weblinks';
 import { locateAttachment, pickAttachments, saveAttachment } from '../../platform/attachments';
+import { storageKeys } from '../../domain/storage-keys';
 /**
  * The documents module: a project's knowledge base. The sidebar holds the page tree; the main
  * area shows the documents home or one page with its block editor.
@@ -124,7 +125,7 @@ export function DocsWorkspace({
   mode?: 'module' | 'dock';
 }) {
   const runtime = useMemo(() => docsRuntime(docs, project.id), [docs, project.id]);
-  const dockKey = `capsio.docs.dock.${project.id}`;
+  const dockKey = storageKeys.docsDock(project.id);
   const [dockPage, setDockPage] = useState<string | null>(() => {
     try {
       return localStorage.getItem(dockKey);
@@ -466,11 +467,10 @@ function DocsHome({
   );
 }
 
-const ZOOM_KEY = 'capsio.docs.zoom';
 const clampZoom = (value: number) => Math.min(2, Math.max(0.5, value));
 function savedZoom() {
   try {
-    return clampZoom(Number(localStorage.getItem(ZOOM_KEY)) || 1);
+    return clampZoom(Number(localStorage.getItem(storageKeys.docsZoom)) || 1);
   } catch {
     return 1;
   }
@@ -526,7 +526,7 @@ function DocPage({
   }, [scroller]);
   useEffect(() => {
     try {
-      localStorage.setItem(ZOOM_KEY, String(zoom));
+      localStorage.setItem(storageKeys.docsZoom, String(zoom));
     } catch {
       /* Without storage the size lasts until the app closes. */
     }

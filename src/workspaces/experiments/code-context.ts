@@ -5,8 +5,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { gitApi, type GitSnapshot } from '../../platform/git';
 import type { Project, Experiment } from '../../domain/workspace';
 import { errorMessage } from '../../domain/errors';
+import { storageKeys } from '../../domain/storage-keys';
 // Selection is navigation state. Persisted native conversations own their original cwd.
-function rememberedRoots(key = 'capsio.code.worktrees.v1'): Record<string, string> {
+function rememberedRoots(key: string = storageKeys.codeWorktrees): Record<string, string> {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(key) ?? '{}');
     if (value && typeof value === 'object' && !Array.isArray(value))
@@ -25,12 +26,12 @@ export const codeContext = createStore<{
   experiments: Record<string, string>;
 }>(() => ({
   roots: rememberedRoots(),
-  experiments: rememberedRoots('capsio.code.experiments.v1'),
+  experiments: rememberedRoots(storageKeys.codeExperiments),
 }));
 codeContext.subscribe((state) => {
   try {
-    localStorage.setItem('capsio.code.worktrees.v1', JSON.stringify(state.roots));
-    localStorage.setItem('capsio.code.experiments.v1', JSON.stringify(state.experiments));
+    localStorage.setItem(storageKeys.codeWorktrees, JSON.stringify(state.roots));
+    localStorage.setItem(storageKeys.codeExperiments, JSON.stringify(state.experiments));
   } catch {
     /* The current selection stays usable. */
   }

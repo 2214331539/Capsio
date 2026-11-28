@@ -37,6 +37,7 @@ import {
   type ProjectSort,
 } from './model';
 import './project-library.css';
+import { storageKeys } from '../../domain/storage-keys';
 
 const sortLabels: Record<ProjectSort, string> = {
   opened: '最近打开',
@@ -83,10 +84,10 @@ export function ProjectLibrary({
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<ProjectFilter>('all');
   const [sort, setSort] = useState<ProjectSort>(() =>
-    readSetting('capsio.projects.sort', ['opened', 'updated', 'name', 'created'], 'opened'),
+    readSetting(storageKeys.projectsSort, ['opened', 'updated', 'name', 'created'], 'opened'),
   );
   const [view, setView] = useState<'grid' | 'list'>(() =>
-    readSetting('capsio.projects.view', ['grid', 'list'], 'grid'),
+    readSetting(storageKeys.projectsView, ['grid', 'list'], 'grid'),
   );
   const [context, setContext] = useState<{ project: Project; anchor: MenuAnchor } | null>(null);
   const [sortMenu, setSortMenu] = useState<MenuAnchor | null>(null);
@@ -103,7 +104,7 @@ export function ProjectLibrary({
   const total = projects.length;
   function choose(next: 'grid' | 'list') {
     setView(next);
-    writeSetting('capsio.projects.view', next);
+    writeSetting(storageKeys.projectsView, next);
   }
   /** Archives or brings back a project at once; the toast takes it back. */
   async function toggle(project: Project, key: 'archived') {
@@ -433,7 +434,7 @@ export function ProjectLibrary({
             variant="ghost"
             onClick={() => {
               setSort(value);
-              writeSetting('capsio.projects.sort', value);
+              writeSetting(storageKeys.projectsSort, value);
               setSortMenu(null);
             }}
           >

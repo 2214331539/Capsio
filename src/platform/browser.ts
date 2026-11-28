@@ -2,11 +2,10 @@ import { t } from '../i18n';
 import type { WorkspaceBackend } from './desktop';
 import type { FileContent, ResearchBackend, ResearchFile } from './research';
 import { emptyWorkspace, normalizeExperiments, type Workspace } from '../domain/workspace';
+import { storageKeys } from '../domain/storage-keys';
 
-const DATA_KEY = 'capsio.mvp.preview.workspace.v1';
-const FILE_KEY = 'capsio.mvp.preview.files.v1';
 function readWorkspace(): Workspace | null {
-  const raw = localStorage.getItem(DATA_KEY);
+  const raw = localStorage.getItem(storageKeys.previewWorkspace);
   if (!raw) return null;
   return parseWorkspace(raw);
 }
@@ -54,16 +53,16 @@ export const browserWorkspace: WorkspaceBackend = {
   save: async (value, revision) => {
     if ((readWorkspace()?.revision ?? 0) !== revision)
       throw new Error(t('预览数据已在其他标签页更新，请保留草稿后重新载入。'));
-    const previous = localStorage.getItem(DATA_KEY);
-    if (previous) localStorage.setItem(`${DATA_KEY}.backup`, previous);
-    localStorage.setItem(DATA_KEY, JSON.stringify(value));
+    const previous = localStorage.getItem(storageKeys.previewWorkspace);
+    if (previous) localStorage.setItem(`${storageKeys.previewWorkspace}.backup`, previous);
+    localStorage.setItem(storageKeys.previewWorkspace, JSON.stringify(value));
     return structuredClone(value);
   },
   restore: async () => {
-    const previous = localStorage.getItem(`${DATA_KEY}.backup`);
+    const previous = localStorage.getItem(`${storageKeys.previewWorkspace}.backup`);
     if (!previous) throw new Error(t('暂无可恢复的预览备份。'));
     const next = parseWorkspace(previous);
-    const current = localStorage.getItem(DATA_KEY);
+    const current = localStorage.getItem(storageKeys.previewWorkspace);
     let revision = next.revision;
     try {
       revision = Math.max(revision, readWorkspace()?.revision ?? 0);
@@ -73,8 +72,12 @@ export const browserWorkspace: WorkspaceBackend = {
     if (revision >= Number.MAX_SAFE_INTEGER) throw new Error(t('工作区版本超过上限。'));
     next.revision = revision + 1;
     next.updatedAt = new Date().toISOString();
-    if (current) localStorage.setItem(`${DATA_KEY}.before-restore.${crypto.randomUUID()}`, current);
-    localStorage.setItem(DATA_KEY, JSON.stringify(next));
+    if (current)
+      localStorage.setItem(
+        `${storageKeys.previewWorkspace}.before-restore.${crypto.randomUUID()}`,
+        current,
+      );
+    localStorage.setItem(storageKeys.previewWorkspace, JSON.stringify(next));
     return next;
   },
   migrateLegacy: async () => {
@@ -93,7 +96,8 @@ export const browserWorkspace: WorkspaceBackend = {
 };
 
 type BrowserFiles = Record<string, Record<string, FileContent>>;
-const readFiles = (): BrowserFiles => JSON.parse(localStorage.getItem(FILE_KEY) ?? '{}');
+const readFiles = (): BrowserFiles =>
+  JSON.parse(localStorage.getItem(storageKeys.previewFiles) ?? '{}');
 function ownEntry<T>(entries: Record<string, T>, key: string): T | undefined {
   return Object.hasOwn(entries, key) ? entries[key] : undefined;
 }
@@ -165,7 +169,7 @@ export const browserResearch: ResearchBackend = {
     const next = { path, content, version: crypto.randomUUID() };
     // Computed properties preserve valid names such as __proto__ as actual files.
     const nextFiles = { ...files, [projectId]: { ...projectFiles, [path]: next } };
-    localStorage.setItem(FILE_KEY, JSON.stringify(nextFiles));
+    localStorage.setItem(storageKeys.previewFiles, JSON.stringify(nextFiles));
     return next;
   },
   importPdf: async () => {

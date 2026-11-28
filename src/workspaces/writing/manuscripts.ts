@@ -4,6 +4,7 @@ import type { Engine, Imported } from '../../platform/writing';
 import type { WorkspaceStore } from '../../stores/workspace';
 import { t } from '../../i18n';
 import { detectCompiler, isMainDocument } from './latex';
+import { storageKeys } from '../../domain/storage-keys';
 
 export type Compiler = 'pdflatex' | 'xelatex' | 'lualatex';
 /** A LaTeX folder inside the project; `folder` is relative to the project folder ('' is the folder itself). */
@@ -80,7 +81,7 @@ export async function removeManuscript(store: WorkspaceStore, projectId: string,
   if (!ok) throw new Error(store.getState().error || t('保存失败'));
 }
 
-export const manuscriptChoiceKey = (projectId: string) => `capsio.writing.manuscript.${projectId}`;
+export const manuscriptChoiceKey = storageKeys.manuscript;
 
 /** The manuscript the writing page shows: the one picked last, else the first ('*' is the file view). */
 export function currentManuscript(project: Project | undefined): Manuscript | null {

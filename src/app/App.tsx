@@ -108,6 +108,7 @@ import {
 } from '../shell/Sidebar';
 import { ShareProjectDialog } from '../features/projects/ProjectDialogs';
 import { UsersRound } from 'lucide-react';
+import { storageKeys } from '../domain/storage-keys';
 
 type Dialog =
   | { kind: 'project'; project?: Project; mode?: NewProjectMode }
@@ -169,12 +170,12 @@ const locationDefault: Location = { workspace: 'literature', view: '', paperId: 
 const SIDEBAR_WIDTH = 232;
 const MIN_DOCK_WIDTH = 280;
 const MIN_CENTRAL_WIDTH = 320;
-function readSession(storageKey = 'capsio.ui.v2'): UISession {
+function readSession(storageKey: string = storageKeys.ui): UISession {
   try {
     const value = JSON.parse(
       localStorage.getItem(storageKey) ??
-        localStorage.getItem('capsio.ui.v2') ??
-        localStorage.getItem('capsio.ui.v1') ??
+        localStorage.getItem(storageKeys.ui) ??
+        localStorage.getItem(storageKeys.uiBefore) ??
         'null',
     );
     if ([1, 2].includes(value?.version) && value.locations && typeof value.locations === 'object')
@@ -388,7 +389,7 @@ export function App({
   const data = useStore(store, (s) => s.data),
     phase = useStore(store, (s) => s.phase),
     error = useStore(store, (s) => s.error);
-  const sessionKey = windowMode === 'browser' ? 'capsio.ui.v2' : `capsio.ui.v2.${windowMode}`;
+  const sessionKey = windowMode === 'browser' ? storageKeys.ui : storageKeys.uiOf(windowMode);
   const [ui, setUI] = useState(() => {
       const saved = readSession(sessionKey);
       // The desktop starts in the project center.
@@ -1046,7 +1047,7 @@ export function App({
         if (typeof paper?.assetId === 'string' || w === 'literature')
           try {
             localStorage.setItem(
-              `capsio.reader.${paper?.assetId ?? source.resourceId}`,
+              storageKeys.readerPage(String(paper?.assetId ?? source.resourceId)),
               String(source.page),
             );
             requestAnimationFrame(() =>

@@ -12,10 +12,10 @@ import {
 } from '../../platform/collaboration';
 import { describeError, isPhone, maskPhone, normalizePhone } from './account';
 import './sign-in.css';
+import { storageKeys } from '../../domain/storage-keys';
 
 /** The server lets one number ask for a new code once a minute. */
 const RESEND_SECONDS = 60;
-const methodKey = 'capsio.sign-in.method';
 
 type View = 'login' | 'register' | 'reset';
 type Method = 'code' | 'password';
@@ -42,7 +42,7 @@ export function SignInPage() {
   const passwordRef = useRef<HTMLInputElement>(null);
   const [view, setView] = useState<View>('login');
   const [method, setMethod] = useState<Method>(() =>
-    localStorage.getItem(methodKey) === 'password' ? 'password' : 'code',
+    localStorage.getItem(storageKeys.signInMethod) === 'password' ? 'password' : 'code',
   );
   const [endpoint, setEndpoint] = useState('');
   const [phone, setPhone] = useState('');
@@ -92,7 +92,7 @@ export function SignInPage() {
   }
   function choose(next: Method) {
     setMethod(next);
-    localStorage.setItem(methodKey, next);
+    localStorage.setItem(storageKeys.signInMethod, next);
     setError('');
   }
 

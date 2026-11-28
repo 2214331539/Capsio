@@ -104,6 +104,7 @@ import { useSidebarSlot } from '../../shell/Sidebar';
 import { LibraryTable } from './LibraryTable';
 import { ImportLibrary } from './ImportLibrary';
 import type { LibraryPaper, PaperReference } from '../../platform/library';
+import { storageKeys } from '../../domain/storage-keys';
 
 const PdfReader = lazy(() => import('../../reader/PdfReader'));
 type RecordStore = import('../../reader/PdfReader').RecordStore;
@@ -321,7 +322,7 @@ export function LocalLiterature({
     if (!bound) return;
     skipResumeHint(id);
     try {
-      localStorage.setItem(`capsio.reader.${id}`, String(spot.page));
+      localStorage.setItem(storageKeys.readerPage(id), String(spot.page));
     } catch {
       /* Optional location. */
     }
@@ -717,7 +718,7 @@ export function LocalLiterature({
     // The reader opens on this page by request, not as a return to where it was left.
     skipResumeHint(id);
     try {
-      localStorage.setItem(`capsio.reader.${id}`, String(page));
+      localStorage.setItem(storageKeys.readerPage(id), String(page));
     } catch {
       /* Optional location. */
     }

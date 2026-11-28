@@ -13,6 +13,7 @@ import { createStore } from 'zustand/vanilla';
 import { useStore } from 'zustand';
 import type { Update } from '@tauri-apps/plugin-updater';
 import { t } from '../../i18n';
+import { storageKeys } from '../../domain/storage-keys';
 
 export type UpdatePhase =
   | 'off'
@@ -46,14 +47,12 @@ export function useUpdate() {
 
 const FIRST_CHECK = 10_000;
 const EVERY = 6 * 3600_000;
-const prefsKey = 'capsio.update';
-const deviceKey = 'capsio.device';
 
 type Prefs = { autoDownload: boolean; skipped?: string };
 
 export function updatePrefs(): Prefs {
   try {
-    const value = JSON.parse(localStorage.getItem(prefsKey) ?? '{}');
+    const value = JSON.parse(localStorage.getItem(storageKeys.update) ?? '{}');
     return { autoDownload: value.autoDownload !== false, skipped: value.skipped };
   } catch {
     return { autoDownload: true };
@@ -62,7 +61,7 @@ export function updatePrefs(): Prefs {
 
 export function setUpdatePrefs(change: Partial<Prefs>) {
   try {
-    localStorage.setItem(prefsKey, JSON.stringify({ ...updatePrefs(), ...change }));
+    localStorage.setItem(storageKeys.update, JSON.stringify({ ...updatePrefs(), ...change }));
   } catch {
     /* Preferences are a convenience. */
   }
@@ -70,10 +69,10 @@ export function setUpdatePrefs(change: Partial<Prefs>) {
 
 function deviceId() {
   try {
-    let id = localStorage.getItem(deviceKey);
+    let id = localStorage.getItem(storageKeys.device);
     if (!id) {
       id = crypto.randomUUID();
-      localStorage.setItem(deviceKey, id);
+      localStorage.setItem(storageKeys.device, id);
     }
     return id;
   } catch {
