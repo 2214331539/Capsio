@@ -208,10 +208,10 @@ try {
     (await page.locator('.cm-content:visible').innerText()).includes('main'),
     'Initial editor resolves the native directory before opening',
   );
-  const activity = await page.locator('.sf-code-activity').boundingBox();
+  const activity = await page.locator('.sf-ide-views').boundingBox();
   const editor = await page.locator('.sf-experiment-editor').boundingBox();
   check(activity.x < editor.x, 'IDE tools stay to the left of the editor');
-  await page.getByRole('button', { name: '搜索工作区', exact: true }).click();
+  await page.getByRole('tab', { name: '搜索', exact: true }).click();
   await page.getByLabel('搜索工作区内容').fill('main');
   await page.locator('.sf-code-search').getByRole('button', { name: '搜索', exact: true }).click();
   await page
@@ -222,7 +222,7 @@ try {
     (await page.locator('.sf-file-footer').innerText()).includes('列 12'),
     'Search result reveals its match in the real CodeMirror editor',
   );
-  await page.getByRole('button', { name: '代码', exact: true }).click();
+  await page.getByRole('tab', { name: '资源管理器', exact: true }).click();
   await page.getByRole('button', { name: '查找文件内容', exact: true }).click();
   await page.locator('.cm-search').getByLabel('查找', { exact: true }).fill('main');
   await page.getByRole('button', { name: '替换文件内容', exact: true }).click();
@@ -250,14 +250,14 @@ try {
     'Word wrap uses the editor extension',
   );
   await page.getByRole('button', { name: '自动换行', exact: true }).click();
-  await page.getByRole('button', { name: '最大化输出面板', exact: true }).click();
+  await page.getByRole('button', { name: '最大化面板大小', exact: true }).click();
   check(
     (await page.locator('.sf-experiment-editor:visible').count()) === 0,
     'Output can maximize without closing the file',
   );
-  await page.getByRole('button', { name: '还原输出面板', exact: true }).click();
-  await page.getByRole('button', { name: '关闭输出面板', exact: true }).click();
-  await page.getByRole('button', { name: '展开运行日志', exact: true }).click();
+  await page.getByRole('button', { name: '还原面板大小', exact: true }).click();
+  await page.getByRole('button', { name: '收起面板', exact: true }).click();
+  await page.getByRole('button', { name: '展开面板', exact: true }).click();
   check(
     (await page.locator('.sf-experiment-editor:visible').count()) === 1,
     'Editor returns after restoring output',
@@ -266,7 +266,7 @@ try {
   await page.evaluate(() => {
     window.__gitFixture.files['F:/fixture/main']['windows.py'] = 'one\r\nneedle\r\nthree';
   });
-  await page.getByRole('button', { name: '搜索工作区', exact: true }).click();
+  await page.getByRole('tab', { name: '搜索', exact: true }).click();
   await page.getByLabel('搜索工作区内容').fill('needle');
   await page.locator('.sf-code-search').getByRole('button', { name: '搜索', exact: true }).click();
   await page
@@ -281,15 +281,12 @@ try {
     !(await page.locator('.sf-file-toolbar').innerText()).includes('未保存'),
     'Opening a CRLF match does not edit the buffer',
   );
-  await page.getByRole('button', { name: '代码', exact: true }).click();
+  await page.getByRole('tab', { name: '资源管理器', exact: true }).click();
   await page.getByRole('treeitem', { name: 'train.py', exact: true }).click();
   for (const width of [1440, 1000, 800, 600, 390]) {
     await page.setViewportSize({ width, height: 940 });
-    if (
-      width <= 600 &&
-      (await page.getByRole('tree', { name: '项目文件', exact: true }).isVisible())
-    )
-      await page.getByRole('button', { name: '收起资源', exact: true }).click();
+    const hideSidebar = page.getByRole('button', { name: '隐藏侧边栏', exact: true });
+    if (width <= 600 && (await hideSidebar.isVisible())) await hideSidebar.click();
     const toolbar = await page.locator('.sf-file-toolbar').boundingBox();
     for (const button of await page.locator('.sf-file-toolbar button:visible').all()) {
       const box = await button.boundingBox();
@@ -307,41 +304,49 @@ try {
     await page.screenshot({ path: join(directory, `IDE-Code-${width}.png`) });
   }
   await page.setViewportSize({ width: 1440, height: 940 });
-  if (!(await page.getByRole('tree', { name: '项目文件', exact: true }).isVisible()))
-    await page.getByRole('button', { name: '展开资源', exact: true }).click();
-  await page.getByRole('button', { name: 'Git', exact: true }).click();
-  const git = page.locator('.sf-experiment-git:visible');
-  await git.getByRole('button', { name: '查看已暂存 train.py', exact: true }).click();
-  await git.getByRole('table', { name: '文件版本差异' }).waitFor();
+  const showSidebar = page.getByRole('button', { name: '显示侧边栏', exact: true });
+  if (await showSidebar.isVisible()) await showSidebar.click();
+  // Source control is a side view; a file's diff opens as an editor tab.
+  await page.getByRole('tab', { name: '源代码管理', exact: true }).click();
+  const scm = page.locator('.sf-scm:visible');
+  await scm.getByRole('button', { name: '查看已暂存 train.py', exact: true }).click();
+  await page.locator('.sf-diff-view').getByRole('table', { name: '文件版本差异' }).waitFor();
   check(
     await page.evaluate(() => window.__gitFixture.diffs.at(-1).staged),
     'Index diff is requested separately',
   );
-  await git.getByRole('button', { name: '暂存 new.py', exact: true }).click();
-  await git.getByRole('button', { name: '查看已暂存 new.py', exact: true }).waitFor();
+  // A row's actions appear while the pointer is over it.
+  await scm.getByRole('button', { name: '查看更改 new.py', exact: true }).hover();
+  await scm.getByRole('button', { name: '暂存 new.py', exact: true }).click();
+  await scm.getByRole('button', { name: '查看已暂存 new.py', exact: true }).waitFor();
   check(
     await page.evaluate(() => window.__gitFixture.actions.at(-1).path === 'new.py'),
     'Only the selected file is staged',
   );
-  await git.getByLabel('提交说明', { exact: true }).fill('fixture commit');
-  await git.getByRole('button', { name: 'Commit', exact: true }).click();
-  await git.getByText('Fixture identity missing', { exact: true }).waitFor();
+  await scm.getByLabel('提交消息', { exact: true }).fill('fixture commit');
+  await scm.locator('.sf-scm-commit').getByRole('button', { name: '提交', exact: true }).click();
+  await scm.getByText('Fixture identity missing', { exact: true }).waitFor();
   check(
-    (await git.getByLabel('提交说明').inputValue()) === 'fixture commit',
+    (await scm.getByLabel('提交消息').inputValue()) === 'fixture commit',
     'Failed commit retains its message',
   );
-  await page.getByRole('button', { name: '概览', exact: true }).click();
-  await page.getByRole('button', { name: '实验', exact: true }).click();
+  const modules = page.getByRole('navigation', { name: '一级导航' });
+  await modules.getByRole('button', { name: '文档', exact: true }).click();
+  await modules.getByRole('button', { name: '实验', exact: true }).click();
+  await page.getByRole('tab', { name: '源代码管理', exact: true }).click();
   check(
-    (await git.getByLabel('提交说明').inputValue()) === 'fixture commit',
+    (await scm.getByLabel('提交消息').inputValue()) === 'fixture commit',
     'Commit draft survives navigating away and back',
   );
-  await git.getByRole('button', { name: 'Commit', exact: true }).click();
-  await git.getByRole('status').filter({ hasText: 'Commit 987654abcdef' }).waitFor();
+  await scm.locator('.sf-scm-commit').getByRole('button', { name: '提交', exact: true }).click();
+  await scm.getByRole('status').filter({ hasText: 'Commit 987654abcdef' }).waitFor();
   check(
-    (await git.getByLabel('提交说明').inputValue()) === '',
+    (await scm.getByLabel('提交消息').inputValue()) === '',
     'Successful commit clears only the submitted draft',
   );
+  // The history, branches and worktrees live in the Git graph tab.
+  await scm.getByRole('button', { name: '打开 Git 图', exact: true }).click();
+  const git = page.locator('.sf-experiment-git:visible');
   await git.getByRole('button', { name: '提交历史', exact: true }).click();
   await git.getByRole('button', { name: /fixture commit/ }).click();
   await git.locator('.sf-git-history-patch').waitFor();
@@ -356,27 +361,36 @@ try {
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await git.getByText('feature/verification', { exact: true }).waitFor();
   check(true, 'Branch creation refreshes the actual listing');
-  await git.getByRole('button', { name: 'Worktree', exact: true }).click();
+  await git.getByRole('button', { name: '工作树', exact: true }).click();
   await page.screenshot({ path: join(directory, 'Worktrees-light.png') });
+  // Opening a worktree switches the code folder to it; the folder menu switches back and forth.
+  const switchFolder = async (name) => {
+    await page.getByRole('button', { name: /^代码文件夹：/ }).click();
+    await page.getByRole('menuitemradio', { name, exact: true }).click();
+  };
   await git.getByRole('button', { name: '打开', exact: true }).click();
-  await page.getByLabel('当前实验', { exact: true }).selectOption('worktree-new-loss');
+  await page.getByRole('button', { name: '代码文件夹：new-loss', exact: true }).waitFor();
+  await page.getByRole('tab', { name: '资源管理器', exact: true }).click();
   await page.getByRole('treeitem', { name: 'train.py', exact: true }).click();
   await page.locator('.cm-content:visible').filter({ hasText: 'new-loss' }).waitFor();
   await page.locator('.cm-content:visible').click();
   await page.keyboard.press('Control+End');
   await page.keyboard.insertText('# independent draft');
-  await page.getByLabel('当前实验', { exact: true }).selectOption('git-fixture');
+  await switchFolder('默认实验');
+  await page.getByRole('treeitem', { name: 'train.py', exact: true }).click();
   await page.locator('.cm-content:visible').filter({ hasText: 'print("main")' }).waitFor();
   check(
     !(await page.locator('.cm-content:visible').innerText()).includes('independent draft'),
     'Worktree switch never reuses another directory buffer',
   );
-  await page.getByLabel('当前实验', { exact: true }).selectOption('worktree-new-loss');
+  await switchFolder('new-loss');
   await page.locator('.cm-content:visible').filter({ hasText: 'independent draft' }).waitFor();
   check(true, 'Worktree draft survives switching back');
-  await page.getByRole('button', { name: '保存全部', exact: true }).click();
-  await page.getByLabel('当前实验', { exact: true }).selectOption('git-fixture');
-  await page.getByRole('button', { name: 'Git', exact: true }).click();
+  await page.getByRole('button', { name: '更多操作', exact: true }).click();
+  await page.getByRole('menuitem', { name: '保存全部', exact: true }).click();
+  await switchFolder('默认实验');
+  await page.getByRole('tab', { name: '源代码管理', exact: true }).click();
+  await scm.getByRole('button', { name: '打开 Git 图', exact: true }).click();
   for (const language of ['zh-CN', 'en']) {
     for (const theme of ['light', 'dark']) {
       await page.evaluate(
@@ -389,15 +403,28 @@ try {
         { language, theme },
       );
       await git
-        .getByRole('button', { name: language === 'en' ? 'Changes' : '更改', exact: true })
+        .getByRole('button', { name: language === 'en' ? 'History' : '提交历史', exact: true })
         .click();
       for (const width of [1440, 1000, 800, 600, 390]) {
         await page.setViewportSize({ width, height: 940 });
+        // The app window is never narrower than 1000px with its sidebar open; narrower, hide it.
+        const sidebar = page.getByRole('button', {
+          name:
+            width <= 600
+              ? language === 'en'
+                ? 'Hide sidebar'
+                : '隐藏侧边栏'
+              : language === 'en'
+                ? 'Show sidebar'
+                : '显示侧边栏',
+          exact: true,
+        });
+        if (await sidebar.isVisible()) await sidebar.click();
         check(
           await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
           `${language} ${theme}: no document overflow at ${width}`,
         );
-        const controls = await page.locator('.sf-experiment-actions > *').evaluateAll((elements) =>
+        const controls = await page.locator('.sf-ide-run > *').evaluateAll((elements) =>
           elements.map((element) => {
             const { x, y, width, height } = element.getBoundingClientRect();
             return { x, y, width, height };
