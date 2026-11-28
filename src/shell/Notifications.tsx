@@ -47,6 +47,7 @@ import {
 } from '../features/recommendations/briefs';
 import './notifications.css';
 import { storageKeys } from '../domain/storage-keys';
+import { emit } from '../platform/events';
 
 function readDismissed(): string[] {
   try {
@@ -119,7 +120,7 @@ export function Notifications({
     const share = downloadShare(update);
     const about = () => {
       close();
-      window.dispatchEvent(new CustomEvent('capsio-open-settings', { detail: 'about' }));
+      emit('capsio-open-settings', 'about');
     };
     items.push({
       key: `update:${update.version}`,

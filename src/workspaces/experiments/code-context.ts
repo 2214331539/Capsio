@@ -6,6 +6,7 @@ import { gitApi, type GitSnapshot } from '../../platform/git';
 import type { Project, Experiment } from '../../domain/workspace';
 import { errorMessage } from '../../domain/errors';
 import { storageKeys } from '../../domain/storage-keys';
+import { on } from '../../platform/events';
 // Selection is navigation state. Persisted native conversations own their original cwd.
 function rememberedRoots(key: string = storageKeys.codeWorktrees): Record<string, string> {
   try {
@@ -77,15 +78,14 @@ export function useCodeWorkspace(project: Project, experiment?: Experiment) {
         else unlisten();
       })
       .catch(() => {});
-    const changed = (event: Event) => {
-      if ((event as CustomEvent).detail === project.id) refresh();
-    };
-    window.addEventListener('capsio-project-files-changed', changed);
+    const stopFiles = on('capsio-project-files-changed', (projectId) => {
+      if (projectId === project.id) refresh();
+    });
     window.addEventListener('focus', refresh);
     return () => {
       alive = false;
       stop?.();
-      window.removeEventListener('capsio-project-files-changed', changed);
+      stopFiles();
       window.removeEventListener('focus', refresh);
     };
   }, [project.id, refresh]);

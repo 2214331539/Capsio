@@ -1,4 +1,5 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { emit } from './events';
 
 export type CollaborationState = {
   clientId: string;
@@ -163,16 +164,13 @@ export function canEditProject(
   );
 }
 
-export const collaborationStateEvent = 'capsio-collaboration-state-changed';
-export const projectSyncRequestEvent = 'capsio-project-sync-request';
-
 /**
  * Ask the open window to sync a project soon. Sync finds changes by scanning
  * the project, so saves only need to say that something changed.
  */
 export function requestProjectSync(projectId: string): void {
   if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent(projectSyncRequestEvent, { detail: { projectId } }));
+  emit('capsio-project-sync-request', { projectId });
 }
 
 /** Projects that sync carry the member's role; personal projects have none. */
@@ -192,7 +190,7 @@ function desktop<T>(message: string, command: string, args?: Record<string, unkn
   return invoke<T>(command, args).catch((reason: unknown) => {
     // Every page that shows the account picks up the sign-out at once.
     if (String(reason).includes(sessionEnded) && typeof window !== 'undefined')
-      window.dispatchEvent(new Event(collaborationStateEvent));
+      emit('capsio-collaboration-state-changed');
     throw reason;
   });
 }

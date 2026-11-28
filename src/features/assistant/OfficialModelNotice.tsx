@@ -2,9 +2,9 @@ import { Button } from '../../components/primitives';
 import { t } from '../../i18n';
 import type { OfficialModelProblem } from '../../platform/collaboration';
 import { openUpgrade } from '../account/Upgrade';
+import { emit } from '../../platform/events';
 
-export const openAccountSettings = () =>
-  window.dispatchEvent(new CustomEvent('capsio-open-settings', { detail: 'account' }));
+export const openAccountSettings = () => emit('capsio-open-settings', 'account');
 
 const TEXT: Record<OfficialModelProblem, { title: string; detail: string }> = {
   quota_exhausted: {

@@ -13,7 +13,6 @@ import { getAgentRuntime } from './agent-runtime';
 import type { AgentBackend, AgentEvent } from '../../platform/agent';
 import type { CredentialSlot } from '../../platform/credentials';
 import { asConversation, freezeContext, newConversation, requestMessages } from './model';
-import { connectionKeyEvent } from './connections';
 
 afterEach(cleanup);
 
@@ -1742,7 +1741,7 @@ it('reads a key again when another panel or Settings saved a new one for the end
   stored = 'new-secret';
   act(() => {
     window.dispatchEvent(
-      new CustomEvent(connectionKeyEvent, {
+      new CustomEvent('capsio-connection-key-changed', {
         detail: { provider: 'openai', endpoint: 'https://api.example.com/v1/' },
       }),
     );

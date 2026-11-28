@@ -1,7 +1,6 @@
 import type { Project } from '../../domain/workspace';
 import {
   collaboration,
-  collaborationStateEvent,
   isSyncedProject,
   type CollaborationMember,
   type CollaborationProject,
@@ -9,6 +8,7 @@ import {
 import type { WorkspaceStore } from '../../stores/workspace';
 import type { CloudSnapshot } from './cloud';
 import { COLLABORATION_TEAM_ID, ensureCollaborationTeam } from './model';
+import { emit } from '../../platform/events';
 
 /**
  * Whether anyone besides me is in a cloud project (members or pending invitations), or it is
@@ -163,7 +163,7 @@ export function syncAccount(
       }
     }
     if (reload) await store.getState().refreshSaved();
-    if (ids.length) window.dispatchEvent(new Event(collaborationStateEvent));
+    if (ids.length) emit('capsio-collaboration-state-changed');
   })().finally(() => {
     syncing = null;
   });

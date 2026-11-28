@@ -4,6 +4,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { toast, toastError } from '../../components/feedback';
 import { t, translateError } from '../../i18n';
 import { storageKeys } from '../../domain/storage-keys';
+import { emit } from '../../platform/events';
 
 export type RenamedApp = { path: string; dataInside: boolean };
 
@@ -13,7 +14,7 @@ export function renamedApp(): Promise<RenamedApp | null> {
 }
 
 export function openDataSettings() {
-  window.dispatchEvent(new CustomEvent('capsio-open-settings', { detail: 'data' }));
+  emit('capsio-open-settings', 'data');
 }
 
 /** Windows opens Scientify's own uninstaller, where the user confirms; macOS moves it to the Trash. */

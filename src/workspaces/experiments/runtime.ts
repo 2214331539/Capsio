@@ -6,6 +6,7 @@ import { createStore } from 'zustand/vanilla';
 import type { WorkspaceStore } from '../../stores/workspace';
 import type { FileContent, ResearchFile } from '../../platform/research';
 import { errorMessage } from '../../domain/errors';
+import { emit } from '../../platform/events';
 
 export type RunConfiguration = {
   id: string;
@@ -65,7 +66,7 @@ export const experimentOutput = createStore<{ revisions: Record<string, number> 
   revisions: {},
 }));
 export function openExecution(projectId: string, runId: string) {
-  window.dispatchEvent(new CustomEvent('capsio-open-run', { detail: { projectId, runId } }));
+  emit('capsio-open-run', { projectId, runId });
 }
 export function useExecutions(store: WorkspaceStore, enabled = true) {
   const snapshot = useStore(executionStore);

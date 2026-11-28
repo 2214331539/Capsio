@@ -2,6 +2,7 @@ import { t } from '../i18n';
 import type { EditorState } from '@codemirror/state';
 import type { FileBackend, FileContent } from '../platform/research';
 import { errorMessage } from '../domain/errors';
+import { emit } from '../platform/events';
 
 export type FileSnapshot = {
   content: string;
@@ -238,7 +239,7 @@ export async function reloadDirectorySessions(
       .filter((s) => !s.getSnapshot().dirty)
       .map((s) => s.reloadDiscardingEdits()),
   );
-  window.dispatchEvent(new CustomEvent('capsio-project-files-changed', { detail: projectId }));
+  emit('capsio-project-files-changed', projectId);
 }
 /** Reads a project's open files again where they changed on disk; edits in progress are kept. */
 export async function refreshProjectSessions(backend: FileBackend, projectId: string) {
@@ -257,7 +258,7 @@ export async function refreshProjectSessions(backend: FileBackend, projectId: st
           await session.reloadDiscardingEdits();
       }),
   );
-  window.dispatchEvent(new CustomEvent('capsio-project-files-changed', { detail: projectId }));
+  emit('capsio-project-files-changed', projectId);
 }
 export function hasUnsavedFileChanges(backend: FileBackend) {
   return [...getFileRuntime(backend).sessions.values()].some(

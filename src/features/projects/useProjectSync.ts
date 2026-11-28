@@ -3,13 +3,12 @@ import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import {
   collaboration,
-  collaborationStateEvent,
-  projectSyncRequestEvent,
   type CollaborationState,
   type ProjectSyncState,
 } from '../../platform/collaboration';
 import type { WorkspaceStore } from '../../stores/workspace';
 import { translateError } from '../../i18n';
+import { emit, on } from '../../platform/events';
 
 /** The open workspace owns scheduling; all entry points use the same native sync lock. */
 export function useProjectSync(projectId: string, store: WorkspaceStore, automatic: boolean) {
@@ -72,7 +71,7 @@ export function useProjectSync(projectId: string, store: WorkspaceStore, automat
         setSyncing(false);
         if (reloadPending.current) reloadPending.current = !(await store.getState().refreshSaved());
         await refresh();
-        window.dispatchEvent(new Event(collaborationStateEvent));
+        emit('capsio-collaboration-state-changed');
       }
     }
   }, [projectId, store, refresh]);
@@ -80,8 +79,8 @@ export function useProjectSync(projectId: string, store: WorkspaceStore, automat
     active.current = true;
     void refresh();
     let soon: number | undefined;
-    const request = (event: Event) => {
-      if ((event as CustomEvent<{ projectId: string }>).detail?.projectId !== projectId) return;
+    const request = (detail: { projectId: string }) => {
+      if (detail?.projectId !== projectId) return;
       window.clearTimeout(soon);
       soon = window.setTimeout(() => {
         void refresh();
@@ -120,16 +119,17 @@ export function useProjectSync(projectId: string, store: WorkspaceStore, automat
       : Promise.resolve(() => {});
     if (automatic) void sync();
     const timer = automatic ? window.setInterval(() => void sync(), 30000) : undefined;
-    window.addEventListener(projectSyncRequestEvent, request);
-    window.addEventListener(collaborationStateEvent, changed);
+    const stops = [
+      on('capsio-project-sync-request', request),
+      on('capsio-collaboration-state-changed', changed),
+    ];
     window.addEventListener('online', connection);
     window.addEventListener('offline', connection);
     return () => {
       active.current = false;
       window.clearTimeout(soon);
       window.clearInterval(timer);
-      window.removeEventListener(projectSyncRequestEvent, request);
-      window.removeEventListener(collaborationStateEvent, changed);
+      stops.forEach((stop) => stop());
       window.removeEventListener('online', connection);
       window.removeEventListener('offline', connection);
       void native.then((stop) => stop());

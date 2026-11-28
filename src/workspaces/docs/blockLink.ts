@@ -2,6 +2,8 @@
 // capsio://docs/<project>/<page>#<block>. Opening one goes to the page and
 // brings the block into view.
 
+import { emit } from '../../platform/events';
+
 export type DocTarget = { projectId: string; pageId: string; blockId?: string };
 
 // Pages written before the rename link with scientify://.
@@ -24,16 +26,12 @@ export function openDocTarget(target: DocTarget, open: { projectId: string; page
   if (target.blockId && target.projectId === open.projectId && target.pageId === open.pageId)
     return void revealBlock(target.blockId);
   pending = target.blockId ? { pageId: target.pageId, blockId: target.blockId } : null;
-  window.dispatchEvent(
-    new CustomEvent('capsio-open-source', {
-      detail: {
-        projectId: target.projectId,
-        workspace: 'notes',
-        resourceId: target.pageId,
-        title: '',
-      },
-    }),
-  );
+  emit('capsio-open-source', {
+    projectId: target.projectId,
+    workspace: 'notes',
+    resourceId: target.pageId,
+    title: '',
+  });
 }
 
 /** The block a link asked to show on this page, once. */

@@ -1,6 +1,7 @@
 import { createStore } from 'zustand/vanilla';
 import { toast } from '../../components/feedback';
 import { t } from '../../i18n';
+import { emit } from '../../platform/events';
 
 /** Something the assistant finished while nobody was watching: shown in the notification
  *  centre and once as a toast, inside the app only. */
@@ -21,8 +22,6 @@ export const assistantNotices = createStore<{
   shown: Record<string, string>;
 }>(() => ({ items: [], watching: null, shown: {} }));
 
-export const openConversationEvent = 'capsio-open-conversation';
-
 export function watchAssistant(projectId: string | null) {
   if (assistantNotices.getState().watching !== projectId)
     assistantNotices.setState({ watching: projectId });
@@ -39,9 +38,7 @@ export function showConversation(projectId: string, conversationId: string | nul
 }
 
 export function openConversation(projectId: string, conversationId: string) {
-  window.dispatchEvent(
-    new CustomEvent(openConversationEvent, { detail: { projectId, conversationId } }),
-  );
+  emit('capsio-open-conversation', { projectId, conversationId });
 }
 
 export function noticeText(item: Pick<AssistantNotice, 'kind' | 'title'>) {

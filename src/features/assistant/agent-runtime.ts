@@ -26,6 +26,7 @@ import {
   type ContextSnapshot,
   type Conversation,
 } from './model';
+import { emit } from '../../platform/events';
 
 export interface AgentTask {
   projectId: string;
@@ -45,8 +46,6 @@ export interface AgentTask {
   recovered: ChatMessage[];
 }
 const keyOf = (project: string, id: string) => `${project}:${id}`;
-/** Fired on the window with the project id when an AI turn ends. */
-export const agentFinishedEvent = 'capsio-agent-finished';
 const runtimes = new WeakMap<WorkspaceStore, Map<AgentBackend, AgentRuntime>>();
 export function getAgentRuntime(store: WorkspaceStore, agent: AgentBackend): AgentRuntime {
   let backends = runtimes.get(store);
@@ -608,8 +607,7 @@ export class AgentRuntime {
   private async finish(task: AgentTask) {
     if (task.saving || task.steering || task.saveError || task.finished) return;
     // The turn may have written files: open editors and file trees read them again.
-    if (typeof window !== 'undefined')
-      window.dispatchEvent(new CustomEvent(agentFinishedEvent, { detail: task.projectId }));
+    if (typeof window !== 'undefined') emit('capsio-agent-finished', task.projectId);
     const saved = await this.persist(task, true);
     // A conversation with a goal reports when the goal ends, not after every turn.
     if (saved && task.finished && task.state.outcome === 'completed' && !task.state.goal)

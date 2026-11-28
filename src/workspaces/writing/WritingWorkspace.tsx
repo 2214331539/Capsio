@@ -101,6 +101,7 @@ import {
 import '../experiments/workbench.css';
 import './writing.css';
 import { storageKeys } from '../../domain/storage-keys';
+import { emit, on } from '../../platform/events';
 
 type Build = {
   running: boolean;
@@ -382,16 +383,15 @@ function WritingWorkspaceView({
         running = false;
       }
     };
-    const changed = (event: Event) => {
-      if ((event as CustomEvent).detail === project.id) void look();
-    };
     const focused = () => void look();
     void look();
-    window.addEventListener('capsio-project-files-changed', changed);
+    const stopFiles = on('capsio-project-files-changed', (projectId) => {
+      if (projectId === project.id) void look();
+    });
     window.addEventListener('focus', focused);
     return () => {
       alive = false;
-      window.removeEventListener('capsio-project-files-changed', changed);
+      stopFiles();
       window.removeEventListener('focus', focused);
     };
   }, [backend, project.id, readOnly, store]);
@@ -556,7 +556,7 @@ function WritingWorkspaceView({
   }
   /** Registers a folder that was just unpacked or cloned and opens its main document. */
   async function adopt(imported: Imported, name: string) {
-    window.dispatchEvent(new CustomEvent('capsio-project-files-changed', { detail: project.id }));
+    emit('capsio-project-files-changed', project.id);
     const next = await manuscriptFromImport(backend, project.id, imported, name);
     await saveManuscript(store, project.id, next);
     choose(next.id);
@@ -1462,9 +1462,7 @@ function WritingWorkspaceView({
             );
             const next = await createManuscript(backend, project, name, template, taken);
             await saveManuscript(store, project.id, next);
-            window.dispatchEvent(
-              new CustomEvent('capsio-project-files-changed', { detail: project.id }),
-            );
+            emit('capsio-project-files-changed', project.id);
             choose(next.id);
             setDialog(null);
             onOpen(join(next.folder, next.main));

@@ -5,14 +5,11 @@ import { Button, Input } from '../../components/primitives';
 import { BrandMark } from '../../components/layout/BrandMark';
 import { WindowControls } from '../../components/layout/WindowControls';
 import { t } from '../../i18n';
-import {
-  collaboration,
-  collaborationStateEvent,
-  type SignInMode,
-} from '../../platform/collaboration';
+import { collaboration, type SignInMode } from '../../platform/collaboration';
 import { describeError, isPhone, maskPhone, normalizePhone } from './account';
 import './sign-in.css';
 import { storageKeys } from '../../domain/storage-keys';
+import { emit } from '../../platform/events';
 
 /** The server lets one number ask for a new code once a minute. */
 const RESEND_SECONDS = 60;
@@ -136,7 +133,7 @@ export function SignInPage() {
       setBusy(null);
       return;
     }
-    window.dispatchEvent(new Event(collaborationStateEvent));
+    emit('capsio-collaboration-state-changed');
   }
 
   const title =

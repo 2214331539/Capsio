@@ -56,7 +56,6 @@ import { getChatRuntime } from './chat-runtime';
 import { readAttachment } from './attachments';
 import {
   applyConnection,
-  connectionKeyEvent,
   connectionProfile,
   removeConnection,
   storeConnectionKey,
@@ -77,6 +76,7 @@ import {
   type Conversation,
 } from './model';
 import { PERMISSIONS } from './permissions';
+import { on, type AppEvents } from '../../platform/events';
 
 interface Props {
   store: WorkspaceStore;
@@ -491,9 +491,8 @@ export function AssistantPanel({
   // Settings or another panel saved a different key for an endpoint: read it again instead of
   // keeping the one this panel remembered.
   useEffect(() => {
-    const changed = (event: Event) => {
+    const changed = (detail: AppEvents['capsio-connection-key-changed']) => {
       if (savingKey.current) return;
-      const detail = (event as CustomEvent<{ provider: AIProtocol; endpoint: string }>).detail;
       const slot = credentialSlot(detail.provider, detail.endpoint);
       keyCache.current.delete(slot);
       if (slot !== selectedSlot || settings.serviceId === 'capsio') return;
@@ -506,8 +505,7 @@ export function AssistantPanel({
           /* The key is read again the next time the connection changes. */
         });
     };
-    window.addEventListener(connectionKeyEvent, changed);
-    return () => window.removeEventListener(connectionKeyEvent, changed);
+    return on('capsio-connection-key-changed', changed);
   }, [recallKey, selectedSlot, settings.provider, settings.endpoint, settings.serviceId]);
   useEffect(() => {
     void collaboration
@@ -1298,10 +1296,7 @@ export function AssistantPanel({
   }
 
   useEffect(() => {
-    const open = (event: Event) => {
-      const detail = (
-        event as CustomEvent<{ scope: string; id: string; draft: string; accept(): void }>
-      ).detail;
+    const open = (detail: AppEvents['capsio-assistant-open-session']) => {
       if (detail.scope !== scope || conversationActionsDisabled) return;
       const target = store
         .getState()
@@ -1314,21 +1309,17 @@ export function AssistantPanel({
       detail.accept();
       requestAnimationFrame(() => composerRef.current?.focus());
     };
-    window.addEventListener('capsio-assistant-open-session', open);
-    return () => window.removeEventListener('capsio-assistant-open-session', open);
+    return on('capsio-assistant-open-session', open);
   });
   // "Ask AI" on a passage: the question starts with it, ready to finish and send.
-  useEffect(() => {
-    const ask = (event: Event) => {
-      const detail = (event as CustomEvent<{ scope: string; draft: string }>).detail;
+  useEffect(() =>
+    on('capsio-assistant-ask', (detail) => {
       if (detail?.scope !== scope) return;
       const current = drafts.current.get(activeConversationId.current)?.trim();
       setPrompt([current, detail.draft].filter(Boolean).join('\n\n'));
       requestAnimationFrame(() => composerRef.current?.focus());
-    };
-    window.addEventListener('capsio-assistant-ask', ask);
-    return () => window.removeEventListener('capsio-assistant-ask', ask);
-  });
+    }),
+  );
 
   async function setupWindowsSandbox() {
     if (!agentProject || !domain || !agent.setupSandbox) return;
@@ -1408,14 +1399,14 @@ export function AssistantPanel({
     else if (command === 'stop') void interruptAgent();
   }
 
-  useEffect(() => {
-    const onNewConversation = () => {
-      if (!document.querySelector('.sf-dock-session:not([hidden]) .sf-assistant-panel')) return;
-      if (!conversationActionsDisabled) selectConversation('', '');
-    };
-    window.addEventListener('capsio-new-conversation', onNewConversation);
-    return () => window.removeEventListener('capsio-new-conversation', onNewConversation);
-  }, [conversationActionsDisabled, selectConversation]);
+  useEffect(
+    () =>
+      on('capsio-new-conversation', () => {
+        if (!document.querySelector('.sf-dock-session:not([hidden]) .sf-assistant-panel')) return;
+        if (!conversationActionsDisabled) selectConversation('', '');
+      }),
+    [conversationActionsDisabled, selectConversation],
+  );
 
   // Points a turn on the official models used: the balance before and after it.
   // Turns running at the same time in other conversations are counted together.

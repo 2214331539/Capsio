@@ -70,13 +70,9 @@ import {
   notifyFileRuntime,
   refreshProjectSessions,
 } from '../editor/sessions';
-import {
-  agentFinishedEvent,
-  hasActiveGoal,
-  interruptAgents,
-} from '../features/assistant/agent-runtime';
-import { openConversationEvent, watchAssistant } from '../features/assistant/notices';
-import { followBriefs, openRecommendationsEvent } from '../features/recommendations/briefs';
+import { hasActiveGoal, interruptAgents } from '../features/assistant/agent-runtime';
+import { watchAssistant } from '../features/assistant/notices';
+import { followBriefs } from '../features/recommendations/briefs';
 import { radar } from '../platform/radar';
 import { cancelChats } from '../features/assistant/chat-runtime';
 import type { Project } from '../domain/workspace';
@@ -85,11 +81,7 @@ import { workspaceStore, type WorkspaceStore } from '../stores/workspace';
 import { nativeResearch, type ResearchBackend } from '../platform/research';
 import { ViewTransition } from '../components/workspace/ViewTransition';
 import { bindingFor, enabledKeys, eventToShortcut, isEditableTarget } from '../platform/shortcuts';
-import {
-  canEditProject,
-  collaborationStateEvent,
-  type CollaborationProject,
-} from '../platform/collaboration';
+import { canEditProject, type CollaborationProject } from '../platform/collaboration';
 import { SignInPage } from '../features/account/SignInPage';
 import { UpgradeHost } from '../features/account/Upgrade';
 import { AppFrame } from '../shell/AppFrame';
@@ -109,6 +101,7 @@ import {
 import { ShareProjectDialog } from '../features/projects/ProjectDialogs';
 import { UsersRound } from 'lucide-react';
 import { storageKeys } from '../domain/storage-keys';
+import { emit, on, type AppEvents } from '../platform/events';
 
 type Dialog =
   | { kind: 'project'; project?: Project; mode?: NewProjectMode }
@@ -418,13 +411,12 @@ export function App({
     runtime.active.clear();
     notifyFileRuntime(backend);
   }, [epoch, backend, store]);
-  useEffect(() => {
-    // Files the AI wrote show up in open editors and file trees when its turn ends.
-    const finished = (event: Event) =>
-      void refreshProjectSessions(backend, (event as CustomEvent<string>).detail);
-    window.addEventListener(agentFinishedEvent, finished);
-    return () => window.removeEventListener(agentFinishedEvent, finished);
-  }, [backend]);
+  // Files the AI wrote show up in open editors and file trees when its turn ends.
+  useEffect(
+    () =>
+      on('capsio-agent-finished', (projectId) => void refreshProjectSessions(backend, projectId)),
+    [backend],
+  );
   useEffect(() => {
     void store.getState().load();
   }, [store]);
@@ -464,11 +456,11 @@ export function App({
     const forced = () => refresh(true);
     const focused = () => refresh();
     refresh(true);
-    window.addEventListener(collaborationStateEvent, forced);
+    const stop = on('capsio-collaboration-state-changed', forced);
     window.addEventListener('focus', focused);
     const timer = window.setInterval(forced, 60_000);
     return () => {
-      window.removeEventListener(collaborationStateEvent, forced);
+      stop();
       window.removeEventListener('focus', focused);
       window.clearInterval(timer);
     };
@@ -588,9 +580,7 @@ export function App({
   }, [project?.id, workspace]);
   // Files named in AI answers (absolute paths) open over the current module too.
   useEffect(() => {
-    const open = (event: Event) => {
-      const detail = (event as CustomEvent<{ projectId: string; path: string; root?: string }>)
-        .detail;
+    const open = (detail: AppEvents['capsio-preview-file']) => {
       if (!detail?.projectId || !detail.path) return;
       // Already located (a document attachment): its folder and the path inside it.
       if (detail.root) {
@@ -611,12 +601,10 @@ export function App({
         })
         .catch((error) => store.setState({ error: translateError(String(error)) }));
     };
-    window.addEventListener('capsio-preview-file', open);
-    return () => window.removeEventListener('capsio-preview-file', open);
+    return on('capsio-preview-file', open);
   }, [store]);
   useEffect(() => {
-    const open = (event: Event) => {
-      const detail = (event as CustomEvent<{ projectId: string; url: string }>).detail;
+    const open = (detail: AppEvents['capsio-preview-url']) => {
       if (!detail?.projectId || !detail.url) return;
       if (workspace === 'literature' || detail.projectId !== project?.id) {
         void openBrowserSource(detail.projectId, detail.url).catch((error) =>
@@ -637,8 +625,7 @@ export function App({
         })
         .catch((error) => store.setState({ error: translateError(String(error)) }));
     };
-    window.addEventListener('capsio-preview-url', open);
-    return () => window.removeEventListener('capsio-preview-url', open);
+    return on('capsio-preview-url', open);
   }, [project?.id, workspace, store]);
   const view = secondary[workspace].some((v) => v.id === location.view)
     ? location.view
@@ -735,11 +722,11 @@ export function App({
     setUI((s) => ({ ...s, dock: tool, dockOpen: s.dock !== tool || !s.dockOpen }));
   }
   // A passage sent to the AI opens its panel; the panel itself takes the draft.
-  useEffect(() => {
-    const open = () => setUI((s) => ({ ...s, dock: 'assistant', dockOpen: true }));
-    window.addEventListener('capsio-assistant-ask', open);
-    return () => window.removeEventListener('capsio-assistant-ask', open);
-  }, []);
+  useEffect(
+    () =>
+      on('capsio-assistant-ask', () => setUI((s) => ({ ...s, dock: 'assistant', dockOpen: true }))),
+    [],
+  );
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
@@ -791,7 +778,7 @@ export function App({
         patchLocation({ workspace: 'experiments', view: 'files' });
       } else if (command === 'app.newConversation') {
         openTool('assistant');
-        window.dispatchEvent(new CustomEvent('capsio-new-conversation'));
+        emit('capsio-new-conversation');
       }
     };
     window.addEventListener('keydown', onShortcut);
@@ -849,33 +836,31 @@ export function App({
   }
   function openTarget(id: string, target: SearchTarget | { source: WorkContext }) {
     markOpened(id);
-    if ('source' in target)
-      window.dispatchEvent(new CustomEvent('capsio-open-source', { detail: target.source }));
+    if ('source' in target) emit('capsio-open-source', target.source);
     else goToTarget(target);
   }
   // A chat moved out of the inbox offers to open its project at the assistant.
   const latestOpenTarget = useRef(openTarget);
   latestOpenTarget.current = openTarget;
-  useEffect(() => {
-    const open = (event: Event) => {
-      const projectId = (event as CustomEvent<{ projectId?: string }>).detail?.projectId;
-      if (projectId)
-        latestOpenTarget.current(projectId, {
-          projectId,
-          workspace: 'literature',
-          tool: 'assistant',
-        });
-    };
-    window.addEventListener('capsio-open-project', open);
-    return () => window.removeEventListener('capsio-open-project', open);
-  }, []);
+  useEffect(
+    () =>
+      on('capsio-open-project', (detail) => {
+        const projectId = detail?.projectId;
+        if (projectId)
+          latestOpenTarget.current(projectId, {
+            projectId,
+            workspace: 'literature',
+            tool: 'assistant',
+          });
+      }),
+    [],
+  );
   // A notice about a finished conversation opens it: its project where the user last was, with
   // the assistant showing that conversation.
   const latestUI = useRef(ui);
   latestUI.current = ui;
   useEffect(() => {
-    const open = (event: Event) => {
-      const detail = (event as CustomEvent<{ projectId?: string; conversationId?: string }>).detail;
+    const open = (detail: AppEvents['capsio-open-conversation']) => {
       const projectId = detail?.projectId;
       const conversationId = detail?.conversationId;
       if (!projectId || !conversationId) return;
@@ -895,17 +880,16 @@ export function App({
       let tries = 0;
       const select = () => {
         let accepted = false;
-        window.dispatchEvent(
-          new CustomEvent('capsio-assistant-open-session', {
-            detail: { scope: projectId, id: conversationId, accept: () => (accepted = true) },
-          }),
-        );
+        emit('capsio-assistant-open-session', {
+          scope: projectId,
+          id: conversationId,
+          accept: () => (accepted = true),
+        });
         if (!accepted && ++tries < 20) setTimeout(select, 100);
       };
       setTimeout(select, 0);
     };
-    window.addEventListener(openConversationEvent, open);
-    return () => window.removeEventListener(openConversationEvent, open);
+    return on('capsio-open-conversation', open);
   }, [openTool]);
   // Notices are for what finished out of sight: another project, a closed assistant, or a
   // window in the tray.
@@ -917,15 +901,14 @@ export function App({
     return () => document.removeEventListener('visibilitychange', sync);
   }, [project?.id, ui.dockOpen, ui.dock]);
   // The assistant opens "账号与订阅" when the official models refuse a request.
-  useEffect(() => {
-    const open = (event: Event) => {
-      const detail = (event as CustomEvent<string>).detail;
-      if (detail === 'account' || detail === 'about' || detail === 'data')
-        setDialog({ kind: detail });
-    };
-    window.addEventListener('capsio-open-settings', open);
-    return () => window.removeEventListener('capsio-open-settings', open);
-  }, []);
+  useEffect(
+    () =>
+      on('capsio-open-settings', (section) => {
+        if (section === 'account' || section === 'about' || section === 'data')
+          setDialog({ kind: section });
+      }),
+    [],
+  );
   function returnToProjects(page?: CenterPage) {
     setUI((s) => ({ ...s, projectId: null, page: page ?? s.page }));
   }
@@ -985,14 +968,13 @@ export function App({
   useEffect(() => {
     if (!pendingNote) return;
     const frame = requestAnimationFrame(() => {
-      window.dispatchEvent(new CustomEvent('capsio-open-note', { detail: pendingNote }));
+      emit('capsio-open-note', pendingNote);
       setPendingNote(null);
     });
     return () => cancelAnimationFrame(frame);
   }, [pendingNote, ui.projectId]);
   useEffect(() => {
-    const open = (event: Event) => {
-      const source = (event as CustomEvent<WorkContext>).detail;
+    const open = (source: WorkContext) => {
       if (!source?.projectId || !data?.projects.some((p) => p.id === source.projectId)) return;
       const w = source.workspace === 'projects' ? 'literature' : source.workspace;
       if (w === 'experiments' && (source.experimentId || source.workspaceRoot)) {
@@ -1042,28 +1024,22 @@ export function App({
       }));
       if (w === 'notes' && source.resourceId)
         setPendingNote({ scope: source.projectId, id: source.resourceId });
-      if (source.page && source.resourceId) {
-        const paper = data.papers.find((p) => p.id === source.resourceId);
+      const { page, resourceId } = source;
+      if (page && resourceId) {
+        const paper = data.papers.find((p) => p.id === resourceId);
         if (typeof paper?.assetId === 'string' || w === 'literature')
           try {
             localStorage.setItem(
-              storageKeys.readerPage(String(paper?.assetId ?? source.resourceId)),
-              String(source.page),
+              storageKeys.readerPage(String(paper?.assetId ?? resourceId)),
+              String(page),
             );
-            requestAnimationFrame(() =>
-              window.dispatchEvent(
-                new CustomEvent('capsio-pdf-page', {
-                  detail: { paperId: source.resourceId, page: source.page },
-                }),
-              ),
-            );
+            requestAnimationFrame(() => emit('capsio-pdf-page', { paperId: resourceId, page }));
           } catch {
             /* Optional reading position. */
           }
       }
     };
-    const openRun = (event: Event) => {
-      const detail = (event as CustomEvent<{ projectId: string; runId: string }>).detail;
+    const openRun = (detail: AppEvents['capsio-open-run']) => {
       const target = data?.projects.find((p) => p.id === detail?.projectId);
       if (!target || typeof detail?.runId !== 'string') return;
       setUI((s) => ({
@@ -1081,9 +1057,7 @@ export function App({
         },
       }));
     };
-    window.addEventListener('capsio-open-source', open);
-    const openBrowser = (event: Event) => {
-      const detail = (event as CustomEvent<{ projectId: string; tabId: string }>).detail;
+    const openBrowser = (detail: AppEvents['capsio-open-browser']) => {
       const target = data?.projects.find((p) => p.id === detail?.projectId);
       if (!target || typeof detail?.tabId !== 'string') return;
       setUI((s) => ({
@@ -1102,8 +1076,7 @@ export function App({
       }));
     };
     // A brief's notice shows that project's recommendations, in its literature module.
-    const openRecommended = (event: Event) => {
-      const detail = (event as CustomEvent<{ projectId: string; item?: string }>).detail;
+    const openRecommended = (detail: AppEvents['capsio-open-recommendations']) => {
       const target = data?.projects.find((p) => p.id === detail?.projectId);
       if (!target) return;
       setUI((s) => ({
@@ -1121,15 +1094,13 @@ export function App({
       }));
       setRecommendationsRequest({ projectId: target.id, item: detail.item });
     };
-    window.addEventListener('capsio-open-browser', openBrowser);
-    window.addEventListener(openRecommendationsEvent, openRecommended);
-    window.addEventListener('capsio-open-run', openRun);
-    return () => {
-      window.removeEventListener('capsio-open-source', open);
-      window.removeEventListener('capsio-open-browser', openBrowser);
-      window.removeEventListener(openRecommendationsEvent, openRecommended);
-      window.removeEventListener('capsio-open-run', openRun);
-    };
+    const stops = [
+      on('capsio-open-source', open),
+      on('capsio-open-browser', openBrowser),
+      on('capsio-open-recommendations', openRecommended),
+      on('capsio-open-run', openRun),
+    ];
+    return () => stops.forEach((stop) => stop());
   }, [data, windowMode]);
   function openDialog(next: Dialog) {
     store.getState().clearMessage();
@@ -1412,9 +1383,7 @@ export function App({
                 store={store}
                 projectId={project?.id}
                 onOpenRemote={openRemoteProject}
-                onOpenSource={(source) =>
-                  window.dispatchEvent(new CustomEvent('capsio-open-source', { detail: source }))
-                }
+                onOpenSource={(source) => emit('capsio-open-source', source)}
                 onSyncSettings={() => openDialog({ kind: 'collaboration' })}
               />
             ) : null
@@ -1520,7 +1489,7 @@ export function App({
                         keys: enabledKeys(data?.settings.shortcuts, 'app.newConversation'),
                         run: () => {
                           openTool('assistant');
-                          window.dispatchEvent(new CustomEvent('capsio-new-conversation'));
+                          emit('capsio-new-conversation');
                         },
                       },
                     ]

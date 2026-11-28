@@ -105,6 +105,7 @@ import { LibraryTable } from './LibraryTable';
 import { ImportLibrary } from './ImportLibrary';
 import type { LibraryPaper, PaperReference } from '../../platform/library';
 import { storageKeys } from '../../domain/storage-keys';
+import { emit } from '../../platform/events';
 
 const PdfReader = lazy(() => import('../../reader/PdfReader'));
 type RecordStore = import('../../reader/PdfReader').RecordStore;
@@ -707,9 +708,7 @@ export function LocalLiterature({
         .filter(Boolean)
         .join('\n'),
     });
-    window.dispatchEvent(
-      new CustomEvent('capsio-open-project', { detail: { projectId: project.id } }),
-    );
+    emit('capsio-open-project', { projectId: project.id });
   }
   /** Shows a page of a paper, from a page link in its note or translation. */
   function openPaperPage(id: string, page: number) {
@@ -723,13 +722,7 @@ export function LocalLiterature({
       /* Optional location. */
     }
     setSession((s) => openLocalPdf(s, id, filename(bound.path)));
-    requestAnimationFrame(() =>
-      window.dispatchEvent(
-        new CustomEvent('capsio-pdf-page', {
-          detail: { paperId: id, page },
-        }),
-      ),
-    );
+    requestAnimationFrame(() => emit('capsio-pdf-page', { paperId: id, page }));
   }
   /** Opens a paper's full-text translation beside it, as its note opens. */
   function openTranslation(paperId: string) {

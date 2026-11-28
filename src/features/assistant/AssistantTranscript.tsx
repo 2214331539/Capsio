@@ -24,6 +24,7 @@ import { AssistantRuns } from './AssistantRuns';
 import { TurnFiles, TurnProcess } from './TurnDetails';
 import { ConversationRail, messageAnchor } from './ConversationRail';
 import { locateFile, nativeResearch } from '../../platform/research';
+import { emit } from '../../platform/events';
 
 const IMAGE_TYPES: Record<string, string> = {
   png: 'image/png',
@@ -120,19 +121,13 @@ export function AssistantTranscript({
   const agentState = activeTask?.state ?? initialAgentSession;
   // The page opens over the current module (App), so the answer stays in view.
   const openLink = useCallback(
-    (url: string) =>
-      window.dispatchEvent(
-        new CustomEvent('capsio-preview-url', { detail: { projectId: scope, url } }),
-      ),
+    (url: string) => emit('capsio-preview-url', { projectId: scope, url }),
     [scope],
   );
   const onOpenLink = isTauri() && scope !== '__inbox__' ? openLink : undefined;
   const local = isTauri() && scope !== '__inbox__';
   const onOpenFile = useCallback(
-    (path: string) =>
-      window.dispatchEvent(
-        new CustomEvent('capsio-preview-file', { detail: { projectId: scope, path } }),
-      ),
+    (path: string) => emit('capsio-preview-file', { projectId: scope, path }),
     [scope],
   );
   const loadImage = useCallback(

@@ -31,7 +31,7 @@ import { Button, segmentThumb } from '../components/primitives';
 import { Menu, type MenuAnchor } from '../components/primitives/Menu';
 import { confirmAction } from '../components/prompts';
 import { t } from '../i18n';
-import { collaboration, collaborationStateEvent } from '../platform/collaboration';
+import { collaboration } from '../platform/collaboration';
 import { browserCommand } from '../platform/browser-pane';
 import { maskPhone } from '../features/account/account';
 import { accountLabel, forgetProfile, loadProfile, useProfile } from '../features/account/profile';
@@ -40,6 +40,7 @@ import { coverTone, isTeamProject, type CenterPage } from '../features/projects/
 import type { Project } from '../domain/workspace';
 import type { WorkspaceId } from '../domain/context';
 import './sidebar.css';
+import { emit } from '../platform/events';
 
 export type SettingsSection =
   'general' | 'models' | 'shortcuts' | 'collaboration' | 'account' | 'about';
@@ -159,7 +160,7 @@ export function SidebarFooter({ onSettings }: { onSettings(section: SettingsSect
       // The refresh below shows whatever state is left.
     }
     forgetProfile();
-    window.dispatchEvent(new Event(collaborationStateEvent));
+    emit('capsio-collaboration-state-changed');
   }
   return (
     <div className="sf-side-foot">
@@ -212,7 +213,7 @@ export function SidebarFooter({ onSettings }: { onSettings(section: SettingsSect
           variant="ghost"
           onClick={() => {
             setMenu(null);
-            window.dispatchEvent(new Event('capsio-start-tour'));
+            emit('capsio-start-tour');
           }}
         >
           <Compass />

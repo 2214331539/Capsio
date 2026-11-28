@@ -35,6 +35,7 @@ import { listenPdfSpot, takePdfSpot, type PdfSpot } from './pdf-sync';
 import './reader.css';
 import { PdfOutlinePanel } from './PdfOutlinePanel';
 import { storageKeys } from '../domain/storage-keys';
+import { emit, on } from '../platform/events';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 type ReadingMode = 'paged' | 'continuous';
@@ -328,14 +329,13 @@ export default function PdfReader({
     },
     [backend, positionKey],
   );
-  useEffect(() => {
-    const handler = (event: Event) => {
-      const target = (event as CustomEvent<{ paperId: string; page: number }>).detail;
-      if (target?.paperId === paperId) navigate(target.page);
-    };
-    window.addEventListener('capsio-pdf-page', handler);
-    return () => window.removeEventListener('capsio-pdf-page', handler);
-  }, [paperId, document]);
+  useEffect(
+    () =>
+      on('capsio-pdf-page', (target) => {
+        if (target?.paperId === paperId) navigate(target.page);
+      }),
+    [paperId, document],
+  );
   // A place asked for from the other version: scroll to it and mark it for a moment.
   const [spot, setSpot] = useState<(PdfSpot & { at: number }) | null>(null);
   useEffect(() => {
@@ -768,14 +768,10 @@ export default function PdfReader({
               .split('\n')
               .map((line) => `> ${line}`)
               .join('\n');
-            window.dispatchEvent(
-              new CustomEvent('capsio-assistant-ask', {
-                detail: {
-                  scope: projectId,
-                  draft: `${quote}\n> —— ${title}，${t('第 {page} 页', { page: picked.page })}\n\n`,
-                },
-              }),
-            );
+            emit('capsio-assistant-ask', {
+              scope: projectId,
+              draft: `${quote}\n> —— ${title}，${t('第 {page} 页', { page: picked.page })}\n\n`,
+            });
             setPicked(null);
           }}
           onQuote={

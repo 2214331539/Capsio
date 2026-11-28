@@ -2,6 +2,7 @@ import { createStore } from 'zustand/vanilla';
 import { toast } from '../../components/feedback';
 import { t } from '../../i18n';
 import { radar, type AlertEvent, type BriefEvent } from '../../platform/radar';
+import { emit } from '../../platform/events';
 
 /** Daily briefs made in the background and not looked at yet: one per project, for the
  *  notification centre. */
@@ -9,8 +10,6 @@ export const briefNotices = createStore<{ items: BriefEvent[] }>(() => ({ items:
 
 /** Recommendations worth telling at once and not looked at yet, newest first. */
 export const alertNotices = createStore<{ items: AlertEvent[] }>(() => ({ items: [] }));
-
-export const openRecommendationsEvent = 'capsio-open-recommendations';
 
 export function noticeBrief(brief: BriefEvent) {
   const others = briefNotices.getState().items.filter((item) => item.projectId !== brief.projectId);
@@ -40,7 +39,7 @@ export function dismissAlert(workId: string) {
  *  notice. */
 export function openRecommendations(projectId: string, item?: string) {
   dismissBrief(projectId);
-  window.dispatchEvent(new CustomEvent(openRecommendationsEvent, { detail: { projectId, item } }));
+  emit('capsio-open-recommendations', { projectId, item });
 }
 
 /** Collects briefs and alerts as they come; an alert also shows once. Returns the way to stop. */

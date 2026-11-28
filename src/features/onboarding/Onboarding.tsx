@@ -6,6 +6,7 @@ import type { WorkspaceStore } from '../../stores/workspace';
 import { restartApp, useDataLocation } from '../settings/DataLocation';
 import { Tour, type TourStep } from './Tour';
 import { storageKeys } from '../../domain/storage-keys';
+import { on } from '../../platform/events';
 
 // The project tour shows again once when its pages change (v2: five modules, 2026-11).
 const KEYS = { center: storageKeys.tourCenter, project: storageKeys.tourProject };
@@ -150,14 +151,14 @@ export function Onboarding({
     }, 700);
     return () => clearTimeout(timer);
   }, [auto, ready, which, running, store]);
-  useEffect(() => {
-    const replay = () => {
-      setFresh(false);
-      setRunning(which);
-    };
-    window.addEventListener('capsio-start-tour', replay);
-    return () => window.removeEventListener('capsio-start-tour', replay);
-  }, [which]);
+  useEffect(
+    () =>
+      on('capsio-start-tour', () => {
+        setFresh(false);
+        setRunning(which);
+      }),
+    [which],
+  );
   if (!running) return null;
   return (
     <Tour

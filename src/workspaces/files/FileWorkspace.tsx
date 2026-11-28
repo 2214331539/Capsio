@@ -56,6 +56,7 @@ import MarkdownPreview from './MarkdownPreview';
 import { BinaryView, fileKind, NotebookView, TableView } from './viewers';
 import { errorMessage } from '../../domain/errors';
 import './files.css';
+import { emit, on } from '../../platform/events';
 
 const CodeEditor = lazy(() =>
   import('../../editor/CodeEditor').then((module) => ({ default: module.CodeEditor })),
@@ -92,8 +93,6 @@ type FileWorkspaceProps = {
   editorExtensions?: (path: string) => Extension[];
 };
 const fileName = (path: string) => path.split('/').pop() || path;
-const resourceEvent = 'capsio-project-files-changed';
-
 function useRuntime(backend: ResearchBackend) {
   const runtime = getFileRuntime(backend);
   const subscribe = useCallback(
@@ -244,7 +243,7 @@ export function FileWorkspace(props: FileWorkspaceProps) {
         open(path);
         setCopy(null);
       }
-      window.dispatchEvent(new CustomEvent(resourceEvent, { detail: project.id }));
+      emit('capsio-project-files-changed', project.id);
     } catch (error) {
       if (mounted.current && activeScope.current === scope) setCopyError(errorMessage(error));
     } finally {
@@ -383,11 +382,11 @@ export function FileWorkspace(props: FileWorkspaceProps) {
             // HTML runs in the built-in browser (charts and all), over this module.
             workspaceRoot && /\.html?$/i.test(activePath!)
               ? () =>
-                  window.dispatchEvent(
-                    new CustomEvent('capsio-preview-file', {
-                      detail: { projectId: project.id, root: workspaceRoot, path: activePath },
-                    }),
-                  )
+                  emit('capsio-preview-file', {
+                    projectId: project.id,
+                    root: workspaceRoot,
+                    path: activePath!,
+                  })
               : undefined
           }
           extensions={props.editorExtensions?.(activePath!)}
@@ -848,13 +847,13 @@ export function FileResources({
       alive = false;
     };
   }, [backend, project.id, project.path, refresh, workspaceRoot]);
-  useEffect(() => {
-    const changed = (event: Event) => {
-      if ((event as CustomEvent).detail === project.id) setRefresh((value) => value + 1);
-    };
-    window.addEventListener(resourceEvent, changed);
-    return () => window.removeEventListener(resourceEvent, changed);
-  }, [project.id]);
+  useEffect(
+    () =>
+      on('capsio-project-files-changed', (projectId) => {
+        if (projectId === project.id) setRefresh((value) => value + 1);
+      }),
+    [project.id],
+  );
   useEffect(() => {
     setDraft(null);
     setSelected('');
@@ -911,7 +910,7 @@ export function FileResources({
       if (mode === 'experiments') requestProjectSync(project.id);
       setDraft(null);
       setSelected(path);
-      window.dispatchEvent(new CustomEvent(resourceEvent, { detail: project.id }));
+      emit('capsio-project-files-changed', project.id);
       if (draft.kind === 'file') onOpen(path);
     } catch (reason) {
       setDraft({ ...draft, error: translateError(errorMessage(reason)) });

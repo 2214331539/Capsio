@@ -41,6 +41,7 @@ import {
   type Note,
 } from './model';
 import { MarkdownLiveEditor } from './MarkdownLiveEditor';
+import { emit, on } from '../../platform/events';
 
 export interface NotesPanelProps {
   store: WorkspaceStore;
@@ -81,7 +82,6 @@ export function NotesPanel({
   const baseline = useRef('');
   const inFlight = useRef<Promise<boolean> | null>(null);
   const openNote = useRef<(id: string) => void>(() => {});
-  const newNote = useRef<() => void>(() => {});
   const sourceKey = `notes:${scope}`;
   const images = useMemo(() => noteImages(scope), [scope]);
   const imagePending = useRef(false);
@@ -156,22 +156,13 @@ export function NotesPanel({
     },
     [store, sourceKey],
   );
-  useEffect(() => {
-    function handle(event: Event) {
-      const detail = (event as CustomEvent<{ scope?: string; id?: string }>).detail;
-      if (detail?.scope === scope && typeof detail.id === 'string') openNote.current(detail.id);
-    }
-    window.addEventListener('capsio-open-note', handle);
-    return () => window.removeEventListener('capsio-open-note', handle);
-  }, [scope]);
-  // Other surfaces ask the panel that owns the drafts to start a note.
-  useEffect(() => {
-    function handle(event: Event) {
-      if ((event as CustomEvent<{ scope?: string }>).detail?.scope === scope) newNote.current();
-    }
-    window.addEventListener('capsio-new-note', handle);
-    return () => window.removeEventListener('capsio-new-note', handle);
-  }, [scope]);
+  useEffect(
+    () =>
+      on('capsio-open-note', (detail) => {
+        if (detail?.scope === scope && typeof detail.id === 'string') openNote.current(detail.id);
+      }),
+    [scope],
+  );
 
   function edit(value: Note) {
     if (readOnly) return;
@@ -203,7 +194,6 @@ export function NotesPanel({
     void switchNote(createNote(scope), true);
   }
 
-  newNote.current = () => void switchNote(createNote(scope), true);
   openNote.current = (id: string) => {
     const note = store
       .getState()
@@ -543,11 +533,7 @@ export function NotesPanel({
                         title={
                           available ? source.path || source.title : t('来源暂不可定位，摘录仍保留')
                         }
-                        onClick={() =>
-                          window.dispatchEvent(
-                            new CustomEvent('capsio-open-source', { detail: { ...source } }),
-                          )
-                        }
+                        onClick={() => emit('capsio-open-source', { ...source })}
                       >
                         <Link2 size={12} />
                         {source.title}

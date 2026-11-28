@@ -11,6 +11,7 @@ import { translator, type TranslationStatus, type Translator } from '../../platf
 import { isMacOS } from '../../platform/os';
 import type { RecordStore } from '../../reader/PdfReader';
 import { translationAsset, type PdfSpot } from '../../reader/pdf-sync';
+import { emit } from '../../platform/events';
 
 const PdfReader = lazy(() => import('../../reader/PdfReader'));
 /** A translation finished on another device arrives by sync; look again now and then. */
@@ -216,9 +217,7 @@ function TranslationWait({
             <Button
               size="sm"
               variant="primary"
-              onClick={() =>
-                window.dispatchEvent(new CustomEvent('capsio-open-settings', { detail: 'account' }))
-              }
+              onClick={() => emit('capsio-open-settings', 'account')}
             >
               {t('查看用量')}
             </Button>

@@ -77,6 +77,7 @@ import {
 } from './model';
 import { docsRuntime, useDocs, type DocsRuntime } from './runtime';
 import './docs.css';
+import { emit } from '../../platform/events';
 
 type Dialog =
   | { kind: 'templates'; parent: string | null }
@@ -578,25 +579,22 @@ function DocPage({
         void library
           .open(project.id, path)
           .then((paper) =>
-            window.dispatchEvent(
-              new CustomEvent('capsio-open-source', {
-                detail: {
-                  projectId: project.id,
-                  workspace: 'literature',
-                  resourceId: paper.id,
-                  title: path,
-                  paperPath: path,
-                },
-              }),
-            ),
+            emit('capsio-open-source', {
+              projectId: project.id,
+              workspace: 'literature',
+              resourceId: paper.id,
+              title: path,
+              paperPath: path,
+            }),
           )
           .catch(() => {}),
       openFile: (path) =>
-        window.dispatchEvent(
-          new CustomEvent('capsio-open-source', {
-            detail: { projectId: project.id, workspace: 'experiments', path, title: path },
-          }),
-        ),
+        emit('capsio-open-source', {
+          projectId: project.id,
+          workspace: 'experiments',
+          path,
+          title: path,
+        }),
       loadImage: (asset) => {
         let cached = imageCache.current.get(asset);
         if (!cached) imageCache.current.set(asset, (cached = images.read(asset)));
@@ -608,9 +606,7 @@ function DocPage({
       openUrl: (url) => {
         const target = parseBlockLink(url);
         if (target) return openDocTarget(target, { projectId: project.id, pageId: id });
-        window.dispatchEvent(
-          new CustomEvent('capsio-preview-url', { detail: { projectId: project.id, url } }),
-        );
+        emit('capsio-preview-url', { projectId: project.id, url });
       },
       notify: onNotice,
       previewLink: (url) => linkPreview(url),
@@ -626,13 +622,7 @@ function DocPage({
       },
       openAttachment: (asset) =>
         void locateAttachment(project.id, asset)
-          .then((located) =>
-            window.dispatchEvent(
-              new CustomEvent('capsio-preview-file', {
-                detail: { projectId: project.id, ...located },
-              }),
-            ),
-          )
+          .then((located) => emit('capsio-preview-file', { projectId: project.id, ...located }))
           .catch((reason) => onError(errorMessage(reason))),
       paperNote: async (path) => {
         const paper = await library.open(project.id, path);

@@ -25,6 +25,7 @@ import {
 import { slideIn } from '../platform/motion';
 import './auxiliary.css';
 import { translationWindow, watchTranslationWindow } from '../features/translation/window';
+import { emit } from '../platform/events';
 
 export interface GlobalDockProps {
   store: WorkspaceStore;
@@ -147,18 +148,14 @@ export function GlobalDock({
                 (id, draft) => {
                   target.onToolChange('assistant');
                   let accepted = false;
-                  window.dispatchEvent(
-                    new CustomEvent('capsio-assistant-open-session', {
-                      detail: {
-                        scope: target.scope,
-                        id,
-                        draft,
-                        accept: () => {
-                          accepted = true;
-                        },
-                      },
-                    }),
-                  );
+                  emit('capsio-assistant-open-session', {
+                    scope: target.scope,
+                    id,
+                    draft,
+                    accept: () => {
+                      accepted = true;
+                    },
+                  });
                   if (!accepted) throw new Error('请先保存当前草稿或处理附件，再跳转到此会话。');
                 },
               );

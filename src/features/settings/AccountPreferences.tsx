@@ -4,15 +4,12 @@ import { Modal } from '../../components/Modal';
 import { Button, Input } from '../../components/primitives';
 import { confirmAction } from '../../components/prompts';
 import { t } from '../../i18n';
-import {
-  collaboration,
-  collaborationStateEvent,
-  type CollaborationState,
-} from '../../platform/collaboration';
+import { collaboration, type CollaborationState } from '../../platform/collaboration';
 import { describeError, maskPhone } from '../account/account';
 import { loadProfile, saveName, useProfile } from '../account/profile';
 import { passwordProblem } from '../account/SignInPage';
 import { SubscriptionPreferences } from './SubscriptionPreferences';
+import { emit } from '../../platform/events';
 
 /** Settings → 账号与订阅: who is signed in, their name, the password, the plan, and signing out. */
 export function AccountPreferences() {
@@ -42,7 +39,7 @@ export function AccountPreferences() {
     if (!(await confirmAction(t('退出登录？这台电脑上的资料会保留，重新登录后继续同步。')))) return;
     try {
       await collaboration.logout();
-      window.dispatchEvent(new Event(collaborationStateEvent));
+      emit('capsio-collaboration-state-changed');
     } catch (reason) {
       setError(describeError(reason));
     }
@@ -197,7 +194,7 @@ function PasswordDialog({
     setError('');
     try {
       await collaboration.signIn(endpoint, first ? 'register' : 'reset', phone, { code, password });
-      window.dispatchEvent(new Event(collaborationStateEvent));
+      emit('capsio-collaboration-state-changed');
       onDone();
     } catch (reason) {
       setError(describeError(reason));

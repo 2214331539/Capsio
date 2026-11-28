@@ -2,6 +2,7 @@ import { listen } from '@tauri-apps/api/event';
 import { isTauri } from '@tauri-apps/api/core';
 import { localCommand } from './library';
 import { reportError } from './error-reports';
+import { emit } from './events';
 export type BrowserTab = {
   id: string;
   projectId: string;
@@ -34,9 +35,7 @@ export const browserEvents = (event: string, callback: (tab: BrowserTab) => void
 
 export async function openBrowserSource(projectId: string, address: string) {
   const tab = await browserCommand<BrowserTab>({ op: 'openUrl', project_id: projectId, address });
-  window.dispatchEvent(
-    new CustomEvent('capsio-open-browser', { detail: { projectId, tabId: tab.id } }),
-  );
+  emit('capsio-open-browser', { projectId, tabId: tab.id });
 }
 
 // All native layout commands use a single queue so a late show never overrides hide. A command

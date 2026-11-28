@@ -4,6 +4,7 @@ import { collaboration } from '../../platform/collaboration';
 import { nativeCredentials, type CredentialBackend } from '../../platform/credentials';
 import type { ModelProfile, Workspace } from '../../domain/workspace';
 import type { AISettings } from './model';
+import { emit } from '../../platform/events';
 
 /** Shared by the assistant's model dialog and Settings → AI 模型. */
 export function connectionProfile(value: AISettings, id: string, name: string): ModelProfile {
@@ -23,9 +24,6 @@ export async function loadConnectionKey(
     (await credentials.load({ provider: value.provider, endpoint: value.endpoint.trim() })) ?? ''
   );
 }
-
-/** Fired on the window, with the provider and endpoint, once a connection's saved key changed. */
-export const connectionKeyEvent = 'capsio-connection-key-changed';
 
 /** Put the key in its machine-only slot before the connection is persisted. */
 export async function storeConnectionKey(
@@ -55,11 +53,7 @@ export async function storeConnectionKey(
   }
   // Assistant panels keep the key they read; tell them to read it again.
   if (changed && typeof window !== 'undefined')
-    window.dispatchEvent(
-      new CustomEvent(connectionKeyEvent, {
-        detail: { provider: value.provider, endpoint: value.endpoint },
-      }),
-    );
+    emit('capsio-connection-key-changed', { provider: value.provider, endpoint: value.endpoint });
 }
 
 /** Save a connection and make it the default for new chats. */
