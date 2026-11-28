@@ -4,6 +4,7 @@ import { confirmAction } from '../../components/prompts';
 import { Button } from '../../components/primitives';
 import { toast } from '../../components/feedback';
 import type { WorkContext } from '../../domain/context';
+import { errorMessage } from '../../domain/errors';
 import { t } from '../../i18n';
 import type { LibraryPaper } from '../../platform/library';
 import { translator, type TranslationStatus, type Translator } from '../../platform/translator';
@@ -85,7 +86,7 @@ export function PaperTranslation({
     try {
       await action();
     } catch (reason) {
-      setProblem(reason instanceof Error ? reason.message : String(reason));
+      setProblem(errorMessage(reason));
     }
   }
   // For a translation that came out incomplete: translated paragraphs come from this

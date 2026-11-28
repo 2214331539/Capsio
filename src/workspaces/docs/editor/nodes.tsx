@@ -11,6 +11,7 @@ import Mention from '@tiptap/extension-mention';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
 import { BookOpen, Copy, FileText, ImageIcon, NotebookPen, TriangleAlert } from 'lucide-react';
 import { t } from '../../../i18n';
+import { fileSize } from '../../../i18n/format';
 import { useDocEnv } from './env';
 import { fileIcon } from '../../../components/ai/FileChip';
 
@@ -270,13 +271,6 @@ function FileView({ node }: ReactNodeViewProps) {
 }
 export const FileBlock = atomBlock('fileBlock', ['path', 'title'], FileView);
 
-const size = (bytes: number) =>
-  bytes < 1024
-    ? `${bytes} B`
-    : bytes < 1024 * 1024
-      ? `${(bytes / 1024).toFixed(1)} KB`
-      : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-
 /** A file attached to the page: its icon, name and size; click to see it in the center. */
 function AttachmentView({ node }: ReactNodeViewProps) {
   const env = useDocEnv();
@@ -295,7 +289,7 @@ function AttachmentView({ node }: ReactNodeViewProps) {
         <Icon size={18} />
         <span>
           <b>{name}</b>
-          <small>{bytes ? size(bytes) : t('附件')}</small>
+          <small>{bytes ? fileSize(bytes) : t('附件')}</small>
         </span>
       </button>
     </NodeViewWrapper>

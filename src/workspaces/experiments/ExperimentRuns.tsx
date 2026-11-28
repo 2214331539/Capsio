@@ -10,7 +10,7 @@ import { t } from '../../i18n';
 import { confirmAction } from '../../components/prompts';
 import { RunForm, metricsOf } from './RunForm';
 import { statusLabel } from './status';
-import { relativeTime } from '../../features/projects/model';
+import { relativeTime } from '../../i18n/format';
 import { ExecutionPanel } from './ExecutionPanel';
 import type { Execution } from './runtime';
 type Record = Entity & { project: string };

@@ -14,6 +14,7 @@ import {
   Search,
 } from 'lucide-react';
 import { t, translateError } from '../../i18n';
+import { relativeTime } from '../../i18n/format';
 import { Button, Input, segmentThumb } from '../../components/primitives';
 import { toastUndo } from '../../components/feedback';
 import { Menu, menuAnchor, type MenuAnchor } from '../../components/primitives/Menu';
@@ -31,7 +32,6 @@ import {
   lastActive,
   personalProjects,
   readOpened,
-  relativeTime,
   sortProjects,
   type ProjectFilter,
   type ProjectSort,

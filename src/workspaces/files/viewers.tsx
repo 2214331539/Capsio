@@ -4,6 +4,7 @@ import { Button, segmentThumb } from '../../components/primitives';
 import type { WorkContext } from '../../domain/context';
 import type { PdfBackend, ResearchBackend } from '../../platform/research';
 import { t, translateError } from '../../i18n';
+import { fileSize } from '../../i18n/format';
 import { errorMessage } from '../../domain/errors';
 import MarkdownPreview from './MarkdownPreview';
 import { DocxView, PptxView } from '../../shell/OfficeViews';
@@ -37,12 +38,6 @@ export function fileKind(path: string): FileKind {
   if (ext === 'ipynb') return 'notebook';
   return 'text';
 }
-const size = (bytes: number) =>
-  bytes < 1024
-    ? `${bytes} B`
-    : bytes < 1024 * 1024
-      ? `${(bytes / 1024).toFixed(1)} KB`
-      : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 /** Images, PDFs and files that are not text: shown as they are, never edited. */
 export function BinaryView({
@@ -188,7 +183,7 @@ export function BinaryView({
         <div className="sf-file-footer">
           <span>{extension(path).toUpperCase()}</span>
           {dimensions ? <span>{dimensions}</span> : null}
-          <span>{size(bytes.byteLength)}</span>
+          <span>{fileSize(bytes.byteLength)}</span>
         </div>
       ) : null}
     </>

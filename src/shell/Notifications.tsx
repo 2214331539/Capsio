@@ -24,7 +24,7 @@ import {
   markCloudSeen,
   useCloud,
 } from '../features/projects/cloud';
-import { relativeTime } from '../features/projects/model';
+import { relativeTime } from '../i18n/format';
 import {
   dismissUpdate,
   downloadUpdate,

@@ -51,7 +51,8 @@ import {
   ShareProjectDialog,
 } from './ProjectDialogs';
 import { CenterEmpty, CenterHeader, MiniCover } from './ProjectCover';
-import { colorForId, coverColor, relativeTime } from './model';
+import { colorForId, coverColor } from './model';
+import { relativeTime } from '../../i18n/format';
 
 type Filter = 'all' | 'own' | 'shared';
 

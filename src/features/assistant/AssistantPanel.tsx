@@ -23,6 +23,7 @@ import { Panel } from '../../components/layout/Panel';
 import { confirmAction, requestText } from '../../components/prompts';
 import { toastUndo } from '../../components/feedback';
 import type { WorkContext } from '../../domain/context';
+import { errorMessage } from '../../domain/errors';
 import {
   domainForWorkspace,
   engineSupports,
@@ -404,7 +405,7 @@ export function AssistantPanel({
   }, [store, key, dirty, onDirtyChange]);
   const safeError = useCallback(
     (reason: unknown) => {
-      const message = reason instanceof Error ? reason.message : String(reason);
+      const message = errorMessage(reason);
       return apiKey ? message.split(apiKey).join(t('[已隐藏密钥]')) : message;
     },
     [apiKey],

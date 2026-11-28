@@ -9,7 +9,7 @@ import { Modal } from '../../components/Modal';
 import { toastUndo } from '../../components/feedback';
 import { t, translateError } from '../../i18n';
 import { displayPath } from '../../platform/os';
-import { relativeTime } from '../../features/projects/model';
+import { relativeTime } from '../../i18n/format';
 import { statusLabel } from './status';
 import { experimentsFor, experimentCatalog, registerExperiment } from './catalog';
 import { type Execution } from './runtime';

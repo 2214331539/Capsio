@@ -1,6 +1,6 @@
 import type { Workspace, Project } from '../../domain/workspace';
 import { isSyncedProject } from '../../platform/collaboration';
-import { locale, t } from '../../i18n';
+import { locale } from '../../i18n';
 
 /** Local space of projects that are shared with other people. */
 export const COLLABORATION_TEAM_ID = 'capsio-collaboration';
@@ -141,23 +141,4 @@ export function sortProjects(
     created: (a, b) => time(b.createdAt).localeCompare(time(a.createdAt)),
   };
   return [...projects].sort(order[sort]);
-}
-
-/** Short relative time for lists: 刚刚, 5 分钟前, 昨天, 3 天前, then the date. */
-export function relativeTime(value?: string | null) {
-  if (!value) return '';
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return '';
-  const minutes = Math.floor((Date.now() - date.getTime()) / 60000);
-  if (minutes < 1) return t('刚刚');
-  if (minutes < 60) return t('{count} 分钟前', { count: minutes });
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const day = new Date(date);
-  day.setHours(0, 0, 0, 0);
-  const days = Math.round((today.getTime() - day.getTime()) / 86400000);
-  if (days <= 0) return t('{count} 小时前', { count: Math.max(1, Math.floor(minutes / 60)) });
-  if (days === 1) return t('昨天');
-  if (days < 8) return t('{count} 天前', { count: days });
-  return date.toLocaleDateString(locale());
 }

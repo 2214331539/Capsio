@@ -18,7 +18,7 @@ import type { GitChange, ResearchBackend } from '../../platform/research';
 import type { WorkspaceStore } from '../../stores/workspace';
 import { t, translateError } from '../../i18n';
 import { errorMessage } from '../../domain/errors';
-import { relativeTime } from '../../features/projects/model';
+import { relativeTime } from '../../i18n/format';
 import { useFlip } from '../files/flip';
 import type { useCodeWorkspace } from './code-context';
 import { useGitActions } from './git-actions';

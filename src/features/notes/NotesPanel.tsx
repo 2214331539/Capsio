@@ -22,7 +22,7 @@ import { confirmAction } from '../../components/prompts';
 import { ResourceList, ResourceRow } from '../../components/workspace/ResourceList';
 import { Panel } from '../../components/layout/Panel';
 import { SideGroup, SideItem, useSidebarSlot } from '../../shell/Sidebar';
-import { relativeTime } from '../projects/model';
+import { relativeTime } from '../../i18n/format';
 import type { WorkContext } from '../../domain/context';
 import type { WorkspaceStore } from '../../stores/workspace';
 import {
