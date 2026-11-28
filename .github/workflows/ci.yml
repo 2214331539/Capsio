@@ -60,6 +60,9 @@ jobs:
       - name: Type checking
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm check
+      - name: Lint (reports layer and hook problems, does not block yet)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: pnpm lint
       - name: Release platform mapping and development data
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node --test scripts/platform.test.mjs scripts/dev-data.test.mjs scripts/prepare-tectonic.test.mjs scripts/check-secrets.test.mjs
