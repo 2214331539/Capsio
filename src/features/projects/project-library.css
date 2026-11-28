@@ -207,24 +207,6 @@
   font-size: 12px;
   line-height: 1.6;
 }
-.center-empty-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 12px;
-}
-.center-section {
-  margin-top: 36px;
-}
-.center-section > h2 {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin: 0 0 10px;
-  font-size: 13px;
-  font-weight: 600;
-}
 
 /* ---------- Book covers ---------- */
 /* Projects stay books on a shelf, in quiet neutral tones. */
@@ -474,33 +456,6 @@
   height: 3px;
   border-radius: 2px 3px 0 0;
   background: color-mix(in srgb, var(--cover) 80%, #000);
-}
-/* Projects saved on another device: one row each, downloaded on request. */
-.project-elsewhere {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--sf-border-subtle);
-}
-.project-elsewhere li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 48px;
-  padding: 8px 2px;
-  border-bottom: 1px solid var(--sf-border-subtle);
-}
-.project-elsewhere strong {
-  flex: 1;
-  min-width: 0;
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.project-elsewhere small {
-  color: var(--sf-text-muted);
-  font-size: 12px;
 }
 
 /* ---------- Tables ---------- */
@@ -1120,23 +1075,20 @@
 }
 .center-roles label > span,
 .center-pick label > span:last-child,
-.wizard-choice label > span,
-.wizard-check > span {
+.wizard-choice label > span {
   min-width: 0;
   display: grid;
   gap: 1px;
 }
 .center-roles strong,
 .center-pick strong,
-.wizard-choice strong,
-.wizard-check strong {
+.wizard-choice strong {
   font-size: 12px;
   font-weight: 500;
 }
 .center-roles small,
 .center-pick small,
-.wizard-choice small,
-.wizard-check small {
+.wizard-choice small {
   color: var(--sf-text-muted);
   font-size: 12px;
   overflow-wrap: anywhere;
@@ -1298,43 +1250,7 @@
   flex: 1;
   min-width: 0;
 }
-.wizard-check {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--sf-border-subtle);
-  border-radius: 8px;
-  cursor: pointer;
-}
-.wizard-check input {
-  margin: 2px 0 0;
-  accent-color: var(--sf-accent);
-}
-.wizard-check.disabled {
-  cursor: default;
-  background: var(--sf-surface-sunken);
-}
-.wizard-check small .sf-button {
-  min-height: 20px;
-  height: 20px;
-  margin-left: 4px;
-  padding: 0 4px;
-  border: 0;
-  color: var(--sf-status-info);
-}
 /* Menus on project rows and team members. */
-.center-sync-dot {
-  width: 6px;
-  height: 6px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: var(--sf-status-success);
-}
-.center-sync-dot.off {
-  background: var(--sf-text-disabled);
-}
 .center-menu-hint {
   margin-left: auto;
   padding-left: 16px;

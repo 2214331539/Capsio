@@ -184,16 +184,6 @@
     scale: 0.7;
   }
 }
-/* A row or line that should catch the eye once (jumped-to source line, new item). */
-.sf-flash {
-  animation: sf-flash 900ms var(--sf-ease-standard);
-}
-@keyframes sf-flash {
-  0%,
-  30% {
-    background-color: color-mix(in srgb, var(--sf-status-warning) 22%, transparent);
-  }
-}
 
 .sf-skeleton {
   display: grid;

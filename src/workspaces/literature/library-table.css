@@ -154,10 +154,6 @@
   font-size: 11.5px;
   font-weight: 400;
 }
-.library-table-empty-actions {
-  display: flex;
-  gap: 8px;
-}
 .library-table-empty.sf-empty {
   gap: 0;
 }

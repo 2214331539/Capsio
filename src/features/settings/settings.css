@@ -451,8 +451,7 @@ section > .settings-section-heading:first-child {
   }
 }
 .settings-translation .setting-row select,
-.settings-translation .setting-row input[type='text'],
-.settings-shortcut-input {
+.settings-translation .setting-row input[type='text'] {
   min-width: 120px;
   min-height: 28px;
   padding: 3px 7px;

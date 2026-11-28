@@ -566,52 +566,6 @@
   font: 13px/1.8 var(--sf-font-body, system-ui, sans-serif);
   outline-offset: -2px;
 }
-.sf-markdown-live-editor .cm-line.sf-md-heading-1 {
-  margin-top: 12px;
-  font-size: 1.45em;
-  line-height: 1.35;
-}
-.sf-markdown-live-editor .cm-line.sf-md-heading-2 {
-  margin-top: 10px;
-  font-size: 1.25em;
-  line-height: 1.4;
-}
-.sf-markdown-live-editor .cm-line.sf-md-heading-3 {
-  margin-top: 8px;
-  font-size: 1.1em;
-}
-.sf-markdown-live-editor .cm-line.sf-md-list-item {
-  padding-left: 22px;
-  position: relative;
-}
-.sf-markdown-live-editor .cm-line.sf-md-list-item::before {
-  position: absolute;
-  left: 7px;
-  color: var(--sf-text-muted);
-  content: '\2022';
-}
-.sf-markdown-live-editor .cm-line.sf-md-task-done::before {
-  content: '\2611';
-}
-.sf-markdown-live-editor .cm-line.sf-md-task-open::before {
-  content: '\2610';
-}
-.sf-markdown-live-editor .cm-line.sf-md-blockquote {
-  margin-left: 4px;
-  padding-left: 14px;
-  border-left: 2px solid var(--sf-border-subtle);
-  color: var(--sf-text-secondary);
-}
-.sf-markdown-live-editor .sf-md-formula {
-  display: inline-block;
-  vertical-align: middle;
-  padding-inline: 2px;
-}
-.sf-markdown-live-editor .sf-md-formula-display {
-  display: block;
-  overflow-x: auto;
-  padding-block: 5px;
-}
 .sf-markdown-live-editor .katex {
   font-size: 1.08em;
 }

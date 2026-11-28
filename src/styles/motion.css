@@ -8,22 +8,6 @@
     opacity: 1;
   }
 }
-@keyframes sf-panel-enter {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes sf-content-enter {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
 /* Menus, popovers and dialogs open calmly from where they were asked for: a short fade and a
    scale from --sf-pop-from that barely overshoots. They leave faster than they came. The
    `scale` property composes with any transform a surface already has. */
