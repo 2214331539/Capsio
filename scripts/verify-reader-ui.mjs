@@ -439,7 +439,7 @@ createRoot(document.getElementById('root')).render(React.createElement(React.Fra
     'PDF text and page citations plus Markdown reach the request as read-only text',
   );
   const paperChecks = await page.evaluate(async () => {
-    const { PaperService } = await import('/src/platform/paper-service.ts');
+    const { PaperService } = await import('/src/reader/paper-service.ts');
     // Build a valid long document in memory; never use papers from disk.
     function generatedPdf(marker) {
       const objects = [
