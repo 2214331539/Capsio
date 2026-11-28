@@ -639,3 +639,32 @@ mod tests {
         assert_eq!(file_name("  "), "paper.pdf");
     }
 }
+
+#[cfg(test)]
+mod name_rules {
+    use crate::path_cases::name_cases;
+
+    /// What this cleaner makes of each name today, pinned before the cleaners are merged.
+    #[test]
+    fn saved_paper_names_turn_refused_characters_into_spaces() {
+        let made: Vec<String> = name_cases().iter().map(|n| super::file_name(n)).collect();
+        let mut expected: Vec<String> = [
+            "report.pdf.pdf",
+            "a b c .txt.pdf",
+            "spaced name.pdf",
+            "trailing. .pdf",
+            ".hidden.pdf",
+            "CON.txt.pdf",
+            "com1.pdf",
+            "lpt9.log.pdf",
+            "paper.pdf",
+            ".pdf",
+            "tab name.pdf",
+            "数据集 v2.csv.pdf",
+        ]
+        .map(String::from)
+        .to_vec();
+        expected.push(format!("{}.pdf", "x".repeat(120)));
+        assert_eq!(made, expected);
+    }
+}

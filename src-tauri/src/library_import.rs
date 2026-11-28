@@ -725,3 +725,35 @@ mod tests {
         assert_eq!(safe_name("", "未命名"), "未命名");
     }
 }
+
+#[cfg(test)]
+mod name_rules {
+    use crate::path_cases::name_cases;
+
+    /// What this cleaner makes of each name today, pinned before the cleaners are merged.
+    #[test]
+    fn imported_names_suffix_reserved_names() {
+        let made: Vec<String> = name_cases()
+            .iter()
+            .map(|n| super::safe_name(n, "untitled"))
+            .collect();
+        let mut expected: Vec<String> = [
+            "report.pdf",
+            "a_b_c_.txt",
+            "spaced name",
+            "trailing",
+            "_hidden",
+            "CON.txt_",
+            "com1_",
+            "lpt9.log_",
+            "untitled",
+            "untitled",
+            "tab_name",
+            "数据集 v2.csv",
+        ]
+        .map(String::from)
+        .to_vec();
+        expected.push("x".repeat(120));
+        assert_eq!(made, expected);
+    }
+}

@@ -42,3 +42,25 @@ pub(crate) fn outcomes(cases: &[String], accepts: impl Fn(&str) -> bool) -> Stri
         .map(|case| if accepts(case) { '1' } else { '0' })
         .collect()
 }
+
+/// File names for pinning down what each name cleaner makes of them.
+pub(crate) fn name_cases() -> Vec<String> {
+    let mut cases: Vec<String> = [
+        "report.pdf",
+        "a/b:c?.txt",
+        "  spaced   name  ",
+        "trailing. . ",
+        ".hidden",
+        "CON.txt",
+        "com1",
+        "lpt9.log",
+        "",
+        "...",
+        "tab\tname",
+        "数据集 v2.csv",
+    ]
+    .map(String::from)
+    .to_vec();
+    cases.push(format!("{}.pdf", "x".repeat(130)));
+    cases
+}

@@ -1532,3 +1532,32 @@ mod path_rules {
         );
     }
 }
+
+#[cfg(test)]
+mod name_rules {
+    use crate::path_cases::name_cases;
+
+    /// What this cleaner makes of each name today, pinned before the cleaners are merged.
+    #[test]
+    fn manuscript_names_prefix_reserved_names() {
+        let made: Vec<String> = name_cases().iter().map(|n| super::safe_name(n)).collect();
+        let mut expected: Vec<String> = [
+            "report.pdf",
+            "a_b_c_.txt",
+            "  spaced   name",
+            "trailing",
+            ".hidden",
+            "_CON.txt",
+            "_com1",
+            "_lpt9.log",
+            "_",
+            "_",
+            "tab_name",
+            "数据集 v2.csv",
+        ]
+        .map(String::from)
+        .to_vec();
+        expected.push(format!("{}.pdf", "x".repeat(130)));
+        assert_eq!(made, expected);
+    }
+}

@@ -206,3 +206,32 @@ mod tests {
         assert_eq!((copied.name.as_str(), copied.size), ("paper.pdf", 4));
     }
 }
+
+#[cfg(test)]
+mod name_rules {
+    use crate::path_cases::name_cases;
+
+    /// What this cleaner makes of each name today, pinned before the cleaners are merged.
+    #[test]
+    fn attachment_names_keep_the_extension() {
+        let made: Vec<String> = name_cases().iter().map(|n| super::clean_name(n)).collect();
+        let mut expected: Vec<String> = [
+            "report.pdf",
+            "b_c_.txt",
+            "spaced   name",
+            "trailing. ",
+            "hidden",
+            "CON.txt",
+            "com1",
+            "lpt9.log",
+            "file",
+            "file",
+            "tab_name",
+            "数据集 v2.csv",
+        ]
+        .map(String::from)
+        .to_vec();
+        expected.push("x".repeat(120));
+        assert_eq!(made, expected);
+    }
+}
