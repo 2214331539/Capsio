@@ -438,7 +438,7 @@ mod path_rules {
     fn project_file_paths_take_backslashes_and_refuse_absolute_ones() {
         assert_eq!(
             outcomes(&cases(), |p| super::relative(p).is_ok()),
-            "0100000100100000000"
+            "0100000100000000000"
         );
         #[cfg(windows)]
         assert_eq!(

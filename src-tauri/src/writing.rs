@@ -871,7 +871,7 @@ fn safe_name(name: &str) -> String {
     let cleaned = cleaned.trim_end_matches(['.', ' ']);
     if cleaned.is_empty() {
         "_".into()
-    } else if capsio_core::paths::windows_device(cleaned, false) {
+    } else if capsio_core::paths::windows_device(cleaned) {
         format!("_{cleaned}")
     } else {
         cleaned.to_owned()

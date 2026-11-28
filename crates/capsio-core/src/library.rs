@@ -1611,7 +1611,7 @@ mod path_rules {
     fn library_paths_refuse_backslashes_and_the_record_folder() {
         assert_eq!(
             outcomes(&cases(), |p| super::relative(p, false).is_ok()),
-            "0100000000100000000"
+            "0100000000000000000"
         );
         #[cfg(windows)]
         assert_eq!(

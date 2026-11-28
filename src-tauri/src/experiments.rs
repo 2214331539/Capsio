@@ -1132,7 +1132,7 @@ mod path_rules {
     fn experiment_paths_refuse_reserved_names_and_git() {
         assert_eq!(
             outcomes(&cases(), |p| super::relative(p).is_ok()),
-            "0100000100100000010"
+            "0100000100000000010"
         );
         #[cfg(windows)]
         assert_eq!(

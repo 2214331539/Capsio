@@ -235,7 +235,7 @@ fn safe_name(name: &str, fallback: &str) -> String {
     if out.starts_with('.') {
         out.replace_range(0..1, "_");
     }
-    if windows_device(&out, true) {
+    if windows_device(&out) {
         out.push('_');
     }
     if out.is_empty() {

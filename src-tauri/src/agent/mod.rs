@@ -1462,7 +1462,7 @@ fn attachment_name(name: &str) -> Result<String, String> {
     if clean.is_empty()
         || clean.starts_with('.')
         || clean.len() > 200
-        || capsio_core::paths::windows_device(&clean, true)
+        || capsio_core::paths::windows_device(&clean)
     {
         return Err("附件文件名无效。".into());
     }
