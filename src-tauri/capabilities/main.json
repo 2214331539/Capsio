@@ -96,6 +96,7 @@
     "allow-agent-start-turn",
     "allow-agent-steer",
     "allow-agent-interrupt",
+    "allow-agent-goal",
     "allow-agent-revert",
     "allow-agent-events",
     "allow-agent-release",

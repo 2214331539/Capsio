@@ -146,6 +146,7 @@ fn main() {
             "agent_start_turn",
             "agent_steer",
             "agent_interrupt",
+            "agent_goal",
             "agent_revert",
             "agent_events",
             "agent_respond",

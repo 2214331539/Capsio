@@ -28,6 +28,8 @@ mod unix_process;
 pub use experiments::runner::run as run_managed_experiment;
 mod archive;
 #[cfg(test)]
+mod command_registry;
+#[cfg(test)]
 mod ipc_smoke;
 mod library;
 mod library_import;
