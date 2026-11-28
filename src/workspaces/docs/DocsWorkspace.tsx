@@ -30,6 +30,7 @@ import { Button } from '../../components/primitives';
 import { Menu, type MenuAnchor } from '../../components/primitives/Menu';
 import { StateLabel, toast, toastUndo } from '../../components/feedback';
 import { t } from '../../i18n';
+import { relativeTime } from '../../i18n/format';
 import { errorMessage } from '../../domain/errors';
 import type { WorkContext } from '../../domain/context';
 import type { Project } from '../../domain/workspace';
@@ -87,15 +88,6 @@ type Dialog =
   | { kind: 'icon'; page: PageSummary }
   | { kind: 'pick'; pick: 'paper' | 'paperNote' | 'file'; resolve(item: Pick | null): void };
 
-const when = (iso: string | undefined) => {
-  if (!iso) return '';
-  const date = new Date(iso);
-  const minutes = Math.round((Date.now() - date.getTime()) / 60000);
-  if (minutes < 1) return t('刚刚');
-  if (minutes < 60) return t('{count} 分钟前', { count: minutes });
-  if (minutes < 24 * 60) return t('{count} 小时前', { count: Math.round(minutes / 60) });
-  return date.toLocaleDateString();
-};
 const notify = (message: string) => void toast(message);
 const emptyPage = (blocks: Block[]) =>
   blocks.length <= 1 &&
@@ -441,7 +433,7 @@ function DocsHome({
                       .map((item) => item.title || t('无标题'))
                       .join(' / ')}
                   </small>
-                  <small>{when(page.updatedAt)}</small>
+                  <small>{relativeTime(page.updatedAt)}</small>
                 </button>
               ))}
             </div>
@@ -457,7 +449,7 @@ function DocsHome({
                 <button type="button" key={page.id} onClick={() => onOpen(page.id)}>
                   <PageIcon page={page} />
                   <span>{page.title || t('无标题')}</span>
-                  <small>{when(page.updatedAt)}</small>
+                  <small>{relativeTime(page.updatedAt)}</small>
                 </button>
               ))}
             </div>
@@ -741,7 +733,9 @@ function DocPage({
             state={status}
             labels={{
               idle: statusText(
-                [userLabel(page.updatedBy ?? ''), when(page.updatedAt)].filter(Boolean).join(' · '),
+                [userLabel(page.updatedBy ?? ''), relativeTime(page.updatedAt)]
+                  .filter(Boolean)
+                  .join(' · '),
               ),
               dirty: statusText(t('未保存')),
               saving: statusText(t('正在保存…')),
