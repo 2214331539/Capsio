@@ -60,7 +60,7 @@ jobs:
       - name: Type checking
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm check
-      - name: Lint (reports layer and hook problems, does not block yet)
+      - name: Lint (layer and Tauri boundaries block; hooks dependencies only warn)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm lint
       - name: Release platform mapping and development data
