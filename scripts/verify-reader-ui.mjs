@@ -154,7 +154,8 @@ createRoot(document.getElementById('root')).render(React.createElement(React.Fra
     const glass = await outlinePanel.evaluate((panel) => {
       const style = getComputedStyle(panel);
       const alpha = style.backgroundColor.match(/\/\s*([\d.]+)\s*\)$/)?.[1];
-      return Number(alpha) > 0.7 && Number(alpha) < 1 && style.backdropFilter.includes('blur');
+      // The card is a 64% frosted fill: still mostly opaque for legibility, never fully solid.
+      return Number(alpha) > 0.5 && Number(alpha) < 1 && style.backdropFilter.includes('blur');
     });
     check(glass, 'Outline uses a translucent blurred reading surface');
     await page.screenshot({ path: join(directory, `reader-outline-hover-${fraction}.png`) });
@@ -196,7 +197,21 @@ createRoot(document.getElementById('root')).render(React.createElement(React.Fra
   );
   await page.getByRole('textbox', { name: '搜索标题' }).fill('');
   await page.screenshot({ path: join(directory, 'reader-outline-pinned.png') });
-  await page.getByRole('button', { name: '关闭目录', exact: true }).click();
+  // A pinned outline has no close button; pressing the pin again unpins and closes it.
+  await page.getByRole('button', { name: '固定目录', exact: true }).click();
+  await outlinePanel.waitFor({ state: 'hidden' });
+  check(
+    (await page.locator('.pdf-outline-dock.is-pinned').count()) === 0,
+    'Pressing the pin again unpins and closes the outline',
+  );
+  // The floating card has no close button either: Escape closes it, then the pointer leaves the dock.
+  const closeOutline = async () => {
+    await outlineTrigger.focus();
+    await page.keyboard.press('Escape');
+    await outlinePanel.waitFor({ state: 'hidden' });
+    const body = await page.locator('.pdf-reader-body').boundingBox();
+    await page.mouse.move(body.x + body.width - 16, body.y + body.height * 0.8);
+  };
   await page.getByRole('button', { name: '上一页', exact: true }).click();
   for (const width of [280, 355, 480, 820]) {
     await page.locator('#reader').evaluate((node, width) => {
@@ -233,7 +248,7 @@ createRoot(document.getElementById('root')).render(React.createElement(React.Fra
         card.y + card.height <= body.y + body.height + 1,
       `Outline glass card fits the ${width}px workspace`,
     );
-    await page.getByRole('button', { name: '关闭目录', exact: true }).click();
+    await closeOutline();
     for (const button of await page.getByLabel('PDF 阅读工具').locator('button').all()) {
       const box = await button.boundingBox();
       check(
@@ -270,7 +285,7 @@ createRoot(document.getElementById('root')).render(React.createElement(React.Fra
     'Reduced motion disables the outline slide',
   );
   await page.screenshot({ path: join(directory, 'reader-outline-hover-dark.png') });
-  await page.getByRole('button', { name: '关闭目录', exact: true }).click();
+  await closeOutline();
   await page.evaluate(() => document.documentElement.classList.remove('dark'));
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.locator('.pdf-scroll').hover({ position: { x: 160, y: 180 } });
