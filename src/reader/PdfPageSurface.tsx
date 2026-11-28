@@ -102,19 +102,23 @@ export function PdfPageSurface({
   callbacks.current = { onReady, onError, onSelection };
   const text = useRef('');
   const painted = useRef<{ node: HTMLDivElement; scale: number; dispose(): void } | null>(null);
+  // The frame fading out under a sharper one: a zoom during the fade rescales it too, or its
+  // canvas would show for a moment at the old size.
+  const retiring = useRef<{ node: HTMLDivElement; scale: number; dispose(): void } | null>(null);
   const scale = Math.max(0.25, Math.min(3, width / base.width)) * zoom;
   useLayoutEffect(() => {
     return () => {
       painted.current?.dispose();
       painted.current = null;
+      retiring.current = null;
       surface.current?.replaceChildren();
     };
   }, [document, page, visible]);
   useLayoutEffect(() => {
     // Resize the complete painted frame before the next paint, including its
     // selection and link hit areas. A sharper replacement is prepared below.
-    if (painted.current)
-      painted.current.node.style.transform = `scale(${scale / painted.current.scale})`;
+    for (const frame of [painted.current, retiring.current])
+      if (frame) frame.node.style.transform = `scale(${scale / frame.scale})`;
   }, [scale]);
   useEffect(() => {
     const host = surface.current;
@@ -192,9 +196,11 @@ export function PdfPageSurface({
             for (const child of [...host.children]) if (child !== previous?.node) child.remove();
             host.append(frame);
             painted.current = { node: frame, scale, dispose: disposeLinks };
+            retiring.current = previous;
             const retire = () => {
               previous?.dispose();
               previous?.node.remove();
+              if (retiring.current === previous) retiring.current = null;
             };
             if (previous && typeof frame.animate === 'function' && !reducedMotion())
               void frame
