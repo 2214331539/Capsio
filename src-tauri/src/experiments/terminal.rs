@@ -366,7 +366,7 @@ pub fn development_snapshot<R: tauri::Runtime>(
     terminals: State<'_, TerminalState>,
     python: State<'_, python::PythonState>,
 ) -> Result<Value, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     Ok(
         json!({"terminals": terminals.list()?, "tasks": python.list()?, "platform": std::env::consts::OS}),
     )
@@ -380,13 +380,13 @@ pub async fn terminal_command<R: tauri::Runtime>(
     project_id: String,
     request: Action,
 ) -> Result<Value, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     if matches!(&request, Action::Input { .. }) {
         crate::collaboration::permissions::require_write(&state.storage, &project_id, "code")?;
     }
     let storage = state.storage.clone();
     let files = state.files.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         if let Action::Open {
             experiment_id,
             profile,
@@ -477,7 +477,6 @@ pub async fn terminal_command<R: tauri::Runtime>(
         }
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

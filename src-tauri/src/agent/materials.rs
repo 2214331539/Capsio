@@ -198,7 +198,7 @@ pub async fn agent_context<R: tauri::Runtime>(
         path,
         resource_id,
     } = request;
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     valid_domain(&domain)?;
     session_key(&project_id, &conversation_id)?;
     blocking(move || {

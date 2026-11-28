@@ -1,4 +1,5 @@
 use super::AppState;
+use crate::ipc::trusted;
 use capsio_core::library::{Binding, LocalLibrary, Note, Operation, Scan};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use std::{
@@ -21,13 +22,6 @@ impl LibraryState {
             service: Arc::new(LocalLibrary::new(directory)),
             watchers: Mutex::new(HashMap::new()),
         }
-    }
-}
-pub fn trusted<R: tauri::Runtime>(view: &tauri::Webview<R>) -> Result<(), String> {
-    if view.label() == "main" {
-        Ok(())
-    } else {
-        Err("网页不能调用应用接口。".into())
     }
 }
 pub(crate) fn project(state: &AppState, id: &str) -> Result<(), String> {
@@ -77,7 +71,7 @@ pub async fn library_choose(
     let a = app.clone();
     let id = project_id.clone();
     let (storage, files) = (state.storage.clone(), state.files.clone());
-    let result = tauri::async_runtime::spawn_blocking(move || {
+    let result = crate::ipc::blocking(move || {
         let Some(file) = a.dialog().file().blocking_pick_folder() else {
             return Ok(None);
         };
@@ -88,8 +82,7 @@ pub async fn library_choose(
             .protect(None, None, Some(&id))?;
         service.mount(&id, &folder).map(Some)
     })
-    .await
-    .map_err(|e| e.to_string())??;
+    .await?;
     if result.is_some() {
         watch(&app, &project_id)?;
     }
@@ -110,7 +103,7 @@ pub async fn library_command<R: tauri::Runtime>(
     if !matches!(&operation, Operation::Scan | Operation::Open { .. }) {
         crate::collaboration::permissions::require_write(&state.storage, &project_id, "library")?;
     }
-    let result = tauri::async_runtime::spawn_blocking(move || {
+    let result = crate::ipc::blocking(move || {
         let _lease = if matches!(&operation, Operation::Scan | Operation::Open { .. }) {
             None
         } else {
@@ -121,8 +114,7 @@ pub async fn library_command<R: tauri::Runtime>(
         };
         service.operate(&id, operation)
     })
-    .await
-    .map_err(|e| e.to_string())??;
+    .await?;
     if !app
         .state::<LibraryState>()
         .watchers
@@ -144,9 +136,7 @@ pub async fn library_open(
 ) -> Result<Binding, String> {
     trusted(&view)?;
     let service = app.state::<LibraryState>().service.clone();
-    tauri::async_runtime::spawn_blocking(move || service.open(&project_id, &path))
-        .await
-        .map_err(|e| e.to_string())?
+    crate::ipc::blocking(move || service.open(&project_id, &path)).await
 }
 #[tauri::command]
 pub async fn library_pdf(
@@ -157,11 +147,7 @@ pub async fn library_pdf(
 ) -> Result<tauri::ipc::Response, String> {
     trusted(&view)?;
     let service = app.state::<LibraryState>().service.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        service.pdf(&project_id, &id).map(tauri::ipc::Response::new)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    crate::ipc::blocking(move || service.pdf(&project_id, &id).map(tauri::ipc::Response::new)).await
 }
 #[tauri::command]
 pub async fn library_read_file(
@@ -172,9 +158,7 @@ pub async fn library_read_file(
 ) -> Result<capsio_core::research::FileContent, String> {
     trusted(&view)?;
     let service = app.state::<LibraryState>().service.clone();
-    tauri::async_runtime::spawn_blocking(move || service.read_file(&project_id, &path))
-        .await
-        .map_err(|e| e.to_string())?
+    crate::ipc::blocking(move || service.read_file(&project_id, &path)).await
 }
 /// A paper's record (reference and highlights); with `record`, saves it.
 #[tauri::command]
@@ -194,7 +178,7 @@ pub async fn library_record<R: tauri::Runtime>(
         )?;
     }
     let service = app.state::<LibraryState>().service.clone();
-    tauri::async_runtime::spawn_blocking(move || match record {
+    crate::ipc::blocking(move || match record {
         Some(record) => {
             let root = service.root(&project_id)?.ok_or("请先打开文献文件夹。")?;
             let _lease = crate::code::Lease::write(&root)?;
@@ -204,7 +188,6 @@ pub async fn library_record<R: tauri::Runtime>(
         None => service.record(&project_id, &id),
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 /// What the library knows about its papers, by fingerprint, for the table.
 #[tauri::command]
@@ -215,9 +198,7 @@ pub async fn library_references<R: tauri::Runtime>(
 ) -> Result<std::collections::BTreeMap<String, serde_json::Value>, String> {
     trusted(&view)?;
     let service = app.state::<LibraryState>().service.clone();
-    tauri::async_runtime::spawn_blocking(move || service.references(&project_id))
-        .await
-        .map_err(|e| e.to_string())?
+    crate::ipc::blocking(move || service.references(&project_id)).await
 }
 #[tauri::command]
 pub async fn library_note<R: tauri::Runtime>(
@@ -238,7 +219,7 @@ pub async fn library_note<R: tauri::Runtime>(
         )?;
     }
     let service = app.state::<LibraryState>().service.clone();
-    tauri::async_runtime::spawn_blocking(move || match content {
+    crate::ipc::blocking(move || match content {
         Some(content) => {
             let root = service.root(&project_id)?.ok_or("请先打开文献文件夹。")?;
             let _lease = crate::code::Lease::write(&root)?;
@@ -253,7 +234,6 @@ pub async fn library_note<R: tauri::Runtime>(
         None => service.note(&project_id, &id),
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub async fn library_external(

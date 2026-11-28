@@ -2,7 +2,8 @@
 //! BibTeX or RIS. Folders follow the collections; PDFs already in the library
 //! are not copied twice; references and highlights go into each paper's record
 //! and a `references.bib` beside them.
-use crate::library::{project, trusted, LibraryState};
+use crate::ipc::trusted;
+use crate::library::{project, LibraryState};
 use crate::AppState;
 use capsio_core::library::LocalLibrary;
 use capsio_core::paths::{replace_refused, windows_device};
@@ -95,7 +96,7 @@ pub async fn library_import_pick<R: tauri::Runtime>(
     kind: String,
 ) -> Result<Option<String>, String> {
     trusted(&view)?;
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let dialog = app.dialog().file();
         let picked = if kind == "zotero" {
             dialog.blocking_pick_folder()
@@ -113,7 +114,6 @@ pub async fn library_import_pick<R: tauri::Runtime>(
             .transpose()
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 fn read_catalog(kind: &str, path: &str) -> Result<(Catalog, bool, String, String), String> {
@@ -177,9 +177,7 @@ pub async fn library_import_preview<R: tauri::Runtime>(
     };
     let location = path.clone();
     let (catalog, from_backup, kind, folder) =
-        tauri::async_runtime::spawn_blocking(move || read_catalog(&kind, &path))
-            .await
-            .map_err(|e| e.to_string())??;
+        crate::ipc::blocking(move || read_catalog(&kind, &path)).await?;
     let mut direct: HashMap<&str, usize> = HashMap::new();
     let mut unfiled = 0;
     for item in &catalog.items {
@@ -323,7 +321,7 @@ pub async fn library_import_run<R: tauri::Runtime>(
     let service = app.state::<LibraryState>().service.clone();
     let handle = app.clone();
     let id = project_id.clone();
-    let report = tauri::async_runtime::spawn_blocking(move || {
+    let report = crate::ipc::blocking(move || {
         let root = service.root(&id)?.ok_or("请先打开文献文件夹。")?;
         let _lease = crate::code::Lease::mutation(&root)?;
         import(
@@ -341,8 +339,7 @@ pub async fn library_import_run<R: tauri::Runtime>(
             },
         )
     })
-    .await
-    .map_err(|e| e.to_string())??;
+    .await?;
     let _ = app.emit(
         "library-changed",
         serde_json::json!({ "projectId": project_id, "error": null }),

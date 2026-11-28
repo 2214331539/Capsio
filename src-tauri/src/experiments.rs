@@ -671,10 +671,10 @@ pub async fn experiment_start<R: tauri::Runtime>(
     workspace_root: Option<String>,
 ) -> Result<Run, String> {
     crate::collaboration::permissions::require_write(&state.storage, &project_id, "code")?;
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let storage = state.storage.clone();
     let files = state.files.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let root = crate::git::resolve(&storage, &files, &project_id, workspace_root.as_deref())?;
         let copy = app.clone();
         let experiment = catalog::owner(&storage, &files, &project_id, &root)?;
@@ -716,7 +716,6 @@ pub async fn experiment_start<R: tauri::Runtime>(
         )
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub fn experiment_list(state: State<'_, ExperimentState>) -> Result<Vec<Run>, String> {

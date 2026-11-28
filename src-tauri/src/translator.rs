@@ -11,7 +11,8 @@
 //! account share it: each device lists the papers it is about to translate in its own
 //! small claim file beside the translations, and the others leave those alone.
 use crate::ai::TextModel as Model;
-use crate::library::{trusted, LibraryState};
+use crate::ipc::trusted;
+use crate::library::LibraryState;
 use crate::AppState;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -1247,13 +1248,12 @@ pub async fn translation_pdf<R: tauri::Runtime>(
 ) -> Result<tauri::ipc::Response, String> {
     trusted(&view)?;
     let service = app.state::<LibraryState>().service.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         service
             .translation_bytes(&project_id, &paper_id)
             .map(tauri::ipc::Response::new)
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 /// Ends a pause now, after the user fixed what stopped it (a model, a network, quota).
@@ -1309,7 +1309,7 @@ pub async fn translation_save<R: tauri::Runtime>(
     } else {
         stem
     };
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let Some(file) = app
             .dialog()
             .file()
@@ -1324,7 +1324,6 @@ pub async fn translation_save<R: tauri::Runtime>(
         Ok(true)
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 /// Shows the translated PDF in the system file manager.

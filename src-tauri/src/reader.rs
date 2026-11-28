@@ -85,7 +85,7 @@ pub(crate) async fn reader_outline(
     expected_revision: Option<String>,
 ) -> Result<OutlineRecord, String> {
     let storage = state.storage.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         metadata(
             storage.directory(),
             &fingerprint,
@@ -94,7 +94,6 @@ pub(crate) async fn reader_outline(
         )
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

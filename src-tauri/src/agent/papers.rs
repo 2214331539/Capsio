@@ -329,7 +329,7 @@ pub fn agent_paper_ready<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     view: tauri::Webview<R>,
 ) -> Result<String, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let id = uuid::Uuid::new_v4().to_string();
     let state = app.state::<PaperState>();
     let mut inner = state.inner.lock().map_err(|e| e.to_string())?;
@@ -345,7 +345,7 @@ pub fn agent_paper_stop<R: tauri::Runtime>(
     view: tauri::Webview<R>,
     service_id: String,
 ) -> Result<(), String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let state = app.state::<PaperState>();
     let mut inner = state.inner.lock().map_err(|e| e.to_string())?;
     let owner = view.window().label().to_string();
@@ -362,7 +362,7 @@ pub async fn agent_paper_source<R: tauri::Runtime>(
     view: tauri::Webview<R>,
     request_id: String,
 ) -> Result<tauri::ipc::Response, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let owner = view.window().label().to_string();
     blocking(move || {
         let state = app.state::<PaperState>();
@@ -418,7 +418,7 @@ pub async fn agent_paper_complete<R: tauri::Runtime>(
     result: Option<Value>,
     error: Option<String>,
 ) -> Result<(), String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let owner = view.window().label().to_string();
     blocking(move || {
         let state = app.state::<PaperState>();

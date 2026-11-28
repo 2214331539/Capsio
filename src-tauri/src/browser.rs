@@ -999,7 +999,7 @@ pub async fn browser_command(
     view: tauri::Webview,
     request: Request,
 ) -> Result<serde_json::Value, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let owner = view.window().label().to_string();
     match request {
         Request::Open { project_id } => {

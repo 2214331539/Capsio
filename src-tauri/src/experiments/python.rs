@@ -592,10 +592,10 @@ pub async fn python_command<R: tauri::Runtime>(
     experiment_id: String,
     request: Action,
 ) -> Result<Value, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let storage = state.storage.clone();
     let files = state.files.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let tasks = app.state::<PythonState>();
         if let Action::Tasks { all } = request {
             return serde_json::to_value(
@@ -856,7 +856,6 @@ pub async fn python_command<R: tauri::Runtime>(
         }
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 fn start_conda_update<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,

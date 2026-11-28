@@ -19,6 +19,7 @@ mod tools;
 pub(crate) mod web;
 
 use super::AppState;
+use crate::ipc::blocking;
 use process::EngineSession;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -474,13 +475,6 @@ impl AgentState {
     }
 }
 
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(work)
-        .await
-        .map_err(|e| e.to_string())?
-}
 fn codex_home<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     domain: &str,
@@ -658,7 +652,7 @@ pub async fn agent_domains(
     view: tauri::Webview,
     project_id: String,
 ) -> Result<Vec<DomainBinding>, String> {
-    super::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     blocking(move || {
         if !valid_key(&project_id) {
             return Err("项目标识无效。".into());
@@ -697,7 +691,7 @@ pub async fn agent_start_thread(
     workspace_root: Option<String>,
     permission: Option<PermissionMode>,
 ) -> Result<ThreadHandle, String> {
-    super::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     crate::collaboration::permissions::require_write(
         &app.state::<AppState>().storage,
         &project_id,
@@ -1033,7 +1027,7 @@ pub async fn agent_start_turn(
     place: Option<place::TurnPlace>,
     effort: Option<String>,
 ) -> Result<TurnHandle, String> {
-    super::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     // How hard the model thinks, for this turn and the ones after it; null leaves it to the
     // model's default (the composer's "自动").
     let effort = effort.filter(|value| REASONING_EFFORTS.contains(&value.as_str()));
@@ -1116,7 +1110,7 @@ pub async fn agent_steer<R: tauri::Runtime>(
     expected_turn_id: String,
     text: String,
 ) -> Result<Value, String> {
-    super::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let app = view.app_handle().clone();
     blocking(move || {
         with_entry(&app, &project_id, &domain, &conversation_id, |entry| {
@@ -1146,7 +1140,7 @@ pub async fn agent_events(
     conversation_id: String,
     thread_id: String,
 ) -> Result<Vec<Value>, String> {
-    super::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     blocking(move || {
         with_entry(&app, &project_id, &domain, &conversation_id, |entry| {
             entry.validate(&thread_id)?;
@@ -1165,7 +1159,7 @@ pub async fn agent_interrupt(
     thread_id: String,
     turn_id: String,
 ) -> Result<(), String> {
-    super::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     blocking(move || {
         with_entry(&app, &project_id, &domain, &conversation_id, |entry| {
             entry.validate(&thread_id)?;
@@ -1200,7 +1194,7 @@ pub async fn agent_goal(
     status: Option<String>,
     token_budget: Option<i64>,
 ) -> Result<Value, String> {
-    super::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     if objective
         .as_ref()
         .is_some_and(|text| text.trim().is_empty() || text.len() > 4000)
@@ -1255,7 +1249,7 @@ pub async fn agent_revert(
     thread_id: String,
     before_turn_id: String,
 ) -> Result<(), String> {
-    super::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     blocking(move || {
         with_entry(&app, &project_id, &domain, &conversation_id, |entry| {
             entry.validate(&thread_id)?;
@@ -1282,7 +1276,7 @@ pub async fn agent_respond(
     id: Value,
     result: Value,
 ) -> Result<(), String> {
-    super::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     blocking(move || {
         let pending = with_entry(&app, &project_id, &domain, &conversation_id, |entry| {
             if !result.is_object() || !entry.requests.contains_key(&id.to_string()) {
@@ -1324,7 +1318,7 @@ pub async fn agent_release<R: tauri::Runtime>(
     domain: String,
     conversation_id: String,
 ) -> Result<(), String> {
-    super::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     blocking(move || {
         valid_domain(&domain)?;
         let shared = app
@@ -1349,7 +1343,7 @@ pub async fn agent_windows_sandbox_setup(
     domain: String,
     connection: ConnectionInput,
 ) -> Result<SandboxSetupHandle, String> {
-    super::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     blocking(move || {
         let domain = valid_domain(&domain)?;
         let root = resolve_root(&app, &app.state::<AppState>(), &project_id, domain)?;
@@ -1388,7 +1382,7 @@ pub async fn agent_attachment_save(
     view: tauri::Webview,
     request: tauri::ipc::Request<'_>,
 ) -> Result<SavedAttachment, String> {
-    super::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Target {

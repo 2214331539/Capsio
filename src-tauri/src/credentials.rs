@@ -116,7 +116,7 @@ pub async fn secret_save<R: tauri::Runtime>(
     endpoint: String,
     api_key: String,
 ) -> Result<(), String> {
-    super::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let key = api_key.trim();
     if key.is_empty() || key.len() > MAX_KEY || key.chars().any(char::is_control) {
         return Err("API 密钥无效。".into());
@@ -139,7 +139,7 @@ pub async fn secret_load<R: tauri::Runtime>(
     provider: String,
     endpoint: String,
 ) -> Result<Option<String>, String> {
-    super::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let slot = slot(&provider, &endpoint)?;
     Ok(read(&store(&state)?)?.credentials.remove(&slot))
 }
@@ -151,7 +151,7 @@ pub async fn secret_clear(
     provider: String,
     endpoint: String,
 ) -> Result<(), String> {
-    super::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let slot = slot(&provider, &endpoint)?;
     let directory = store(&state)?;
     update(&directory, |data| {

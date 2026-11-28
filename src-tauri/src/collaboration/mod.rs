@@ -6,7 +6,7 @@
 pub(crate) mod permissions;
 mod sync;
 
-use crate::{library::trusted, AppState};
+use crate::{ipc::trusted, AppState};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -1109,7 +1109,7 @@ pub async fn collaboration_sync_state<R: tauri::Runtime>(
     if !valid_token(&project_id, 80) {
         return Err("协作项目标识无效。".into());
     }
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         with_device(&app, |device| {
             let current = sync::load_state(device.storage.directory(), &project_id)?;
             let pending = sync::resolution::pending(device, &project_id, &current);
@@ -1126,9 +1126,7 @@ pub async fn collaboration_sync_state<R: tauri::Runtime>(
                 "libraryRoot": device.library.root(&project_id).ok().flatten().map(|p| p.display().to_string()),
             }))
         })
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    }).await
 }
 
 #[tauri::command]
@@ -1142,7 +1140,7 @@ pub async fn collaboration_set_project_sync<R: tauri::Runtime>(
     if !valid_token(&project_id, 80) {
         return Err("协作项目标识无效。".into());
     }
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let _running = sync::Running::start(&project_id)?;
         sync::resolution::set_paused(
             app.state::<AppState>().storage.directory(),
@@ -1154,7 +1152,6 @@ pub async fn collaboration_set_project_sync<R: tauri::Runtime>(
         Ok(())
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1168,14 +1165,13 @@ pub async fn collaboration_conflict_preview<R: tauri::Runtime>(
     if !valid_token(&project_id, 80) {
         return Err("协作项目标识无效。".into());
     }
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let _running = sync::Running::start(&project_id)?;
         with_device(&app, |device| {
             sync::resolution::preview(device, &project_id, &conflict)
         })
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1191,7 +1187,7 @@ pub async fn collaboration_resolve_conflict<R: tauri::Runtime>(
     if !valid_token(&project_id, 80) {
         return Err("协作项目标识无效。".into());
     }
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let _running = sync::Running::start(&project_id)?;
         with_device(&app, |device| {
             sync::resolution::resolve(device, &project_id, &conflict, &token, choice)
@@ -1206,7 +1202,6 @@ pub async fn collaboration_resolve_conflict<R: tauri::Runtime>(
         Ok(())
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

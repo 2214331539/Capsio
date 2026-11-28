@@ -290,11 +290,10 @@ pub async fn research_locate(
     path: String,
 ) -> Result<Option<LocatedFile>, String> {
     let (storage, files) = (state.storage.clone(), state.files.clone());
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         Ok(locate(&storage, &files, &project_id, &path)?.map(|(_, located)| located))
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 /// Opens a project file with the system's program for it (an HTML report in the
@@ -308,13 +307,12 @@ pub async fn research_open_system(
 ) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let (storage, files) = (state.storage.clone(), state.files.clone());
-    let file = tauri::async_runtime::spawn_blocking(move || {
+    let file = crate::ipc::blocking(move || {
         locate(&storage, &files, &project_id, &path)?
             .map(|(file, _)| file)
             .ok_or_else(|| "只能打开项目文件夹里的文件。".to_string())
     })
-    .await
-    .map_err(|e| e.to_string())??;
+    .await?;
     let shown = crate::local_process::process_path(&file)
         .display()
         .to_string();
@@ -334,7 +332,7 @@ pub async fn research_restore_file(
     content: Option<String>,
 ) -> Result<(), String> {
     let (storage, files) = (state.storage.clone(), state.files.clone());
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let target = PathBuf::from(path.trim());
         let name = target.file_name().ok_or("文件路径无效。")?.to_owned();
         // A deleted file may have taken its folder with it: check the nearest
@@ -365,7 +363,6 @@ pub async fn research_restore_file(
         }
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 /// The project's four places, for the writing page and project settings.
@@ -381,7 +378,7 @@ pub async fn project_folders(
         .root(&project_id)
         .ok()
         .flatten();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let show = |path: PathBuf| {
             crate::local_process::process_path(&path)
                 .display()
@@ -395,7 +392,6 @@ pub async fn project_folders(
         })
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -405,7 +401,7 @@ pub async fn research_list_files(
     workspace_root: Option<String>,
 ) -> Result<Vec<ResearchFile>, String> {
     let (storage, files) = (state.storage.clone(), state.files.clone());
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         files.list(&crate::git::resolve(
             &storage,
             &files,
@@ -414,7 +410,6 @@ pub async fn research_list_files(
         )?)
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -425,14 +420,13 @@ pub async fn research_read_file(
     workspace_root: Option<String>,
 ) -> Result<FileContent, String> {
     let (storage, files) = (state.storage.clone(), state.files.clone());
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         files.read(
             &crate::git::resolve(&storage, &files, &project_id, workspace_root.as_deref())?,
             &path,
         )
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -445,14 +439,13 @@ pub async fn research_write_file(
     workspace_root: Option<String>,
 ) -> Result<FileContent, String> {
     let (storage, files) = (state.storage.clone(), state.files.clone());
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let root = crate::git::resolve(&storage, &files, &project_id, workspace_root.as_deref())?;
         crate::collaboration::permissions::require_write(&storage, &project_id, "code")?;
         let _lease = crate::code::Lease::write(&root)?;
         files.write(&root, &path, &content, expected_version.as_deref())
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -463,14 +456,13 @@ pub async fn research_read_binary(
     workspace_root: Option<String>,
 ) -> Result<tauri::ipc::Response, String> {
     let (storage, files) = (state.storage.clone(), state.files.clone());
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let root = crate::git::resolve(&storage, &files, &project_id, workspace_root.as_deref())?;
         files
             .read_bytes(&root, &path)
             .map(tauri::ipc::Response::new)
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 /// Shows a project file in the system file manager; nothing is opened or run.
@@ -484,12 +476,11 @@ pub async fn research_reveal(
 ) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let (storage, files) = (state.storage.clone(), state.files.clone());
-    let file = tauri::async_runtime::spawn_blocking(move || {
+    let file = crate::ipc::blocking(move || {
         let root = crate::git::resolve(&storage, &files, &project_id, workspace_root.as_deref())?;
         files.locate(&root, &path)
     })
-    .await
-    .map_err(|e| e.to_string())??;
+    .await?;
     app.opener()
         .reveal_item_in_dir(file)
         .map_err(|e| e.to_string())
@@ -503,14 +494,13 @@ pub async fn research_create_directory(
     workspace_root: Option<String>,
 ) -> Result<String, String> {
     let (storage, files) = (state.storage.clone(), state.files.clone());
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let root = crate::git::resolve(&storage, &files, &project_id, workspace_root.as_deref())?;
         crate::collaboration::permissions::require_write(&storage, &project_id, "code")?;
         let _lease = crate::code::Lease::write(&root)?;
         files.create_directory(&root, &path)
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -519,7 +509,7 @@ pub async fn research_import_pdf(
     state: State<'_, AppState>,
 ) -> Result<Option<ImportedPdf>, String> {
     let files = state.files.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let Some(file) = app
             .dialog()
             .file()
@@ -533,7 +523,6 @@ pub async fn research_import_pdf(
             .map(Some)
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -542,11 +531,7 @@ pub async fn research_read_pdf(
     asset_id: String,
 ) -> Result<tauri::ipc::Response, String> {
     let files = state.files.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        files.read_pdf(&asset_id).map(tauri::ipc::Response::new)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    crate::ipc::blocking(move || files.read_pdf(&asset_id).map(tauri::ipc::Response::new)).await
 }
 
 #[derive(Serialize)]
@@ -599,13 +584,12 @@ pub async fn research_git_status(
     project_id: String,
 ) -> Result<Vec<GitChange>, String> {
     let (storage, files) = (state.storage.clone(), state.files.clone());
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let root =
             crate::git::repository_for(&storage, &project_root(&storage, &files, &project_id)?)?;
         git_status(&root)
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 fn git_executable() -> Result<PathBuf, String> {
@@ -827,7 +811,7 @@ pub async fn research_git_diff(
     path: String,
 ) -> Result<String, String> {
     let (storage, files) = (state.storage.clone(), state.files.clone());
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let root =
             crate::git::repository_for(&storage, &project_root(&storage, &files, &project_id)?)?;
         let changes = git_status(&root)?;
@@ -874,7 +858,6 @@ pub async fn research_git_diff(
         String::from_utf8(bytes).map_err(|_| "二进制或非 UTF-8 文件无法显示文本差异。".into())
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

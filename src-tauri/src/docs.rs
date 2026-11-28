@@ -2,6 +2,7 @@
 //! format belongs to the frontend (`src/workspaces/docs/model.ts`); this side stores pages with a
 //! version check, keeps a local history, searches them, and passes the AI's document tools to
 //! the window, which reads and writes pages in their own format.
+use crate::ipc::blocking;
 use crate::AppState;
 use capsio_core::{storage::Storage, workspace::valid_id};
 use serde_json::{json, Value};
@@ -395,13 +396,6 @@ pub(crate) fn merge(base: Option<&Value>, local: &Value, remote: &Value) -> (Val
 }
 
 // ---------- Commands ----------
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(work)
-        .await
-        .map_err(|e| e.to_string())?
-}
 fn data_of(state: &State<'_, AppState>) -> PathBuf {
     state.storage.directory().to_path_buf()
 }
@@ -415,7 +409,7 @@ pub async fn docs_list(
     state: State<'_, AppState>,
     project_id: String,
 ) -> Result<Vec<Value>, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let data = data_of(&state);
     blocking(move || list(&data, &project_id)).await
 }
@@ -427,7 +421,7 @@ pub async fn docs_read(
     project_id: String,
     id: String,
 ) -> Result<Value, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let data = data_of(&state);
     blocking(move || {
         let (page, version) = read(&data, &project_id, &id)?;
@@ -445,7 +439,7 @@ pub async fn docs_write(
     page: Value,
     expected_version: Option<String>,
 ) -> Result<String, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let data = data_of(&state);
     let storage = state.storage.clone();
     blocking(move || {
@@ -468,7 +462,7 @@ pub async fn docs_purge(
     project_id: String,
     id: String,
 ) -> Result<(), String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let data = data_of(&state);
     let storage = state.storage.clone();
     blocking(move || {
@@ -487,7 +481,7 @@ pub async fn docs_search(
     project_id: String,
     query: String,
 ) -> Result<Vec<Value>, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let data = data_of(&state);
     blocking(move || search(&data, &project_id, &query)).await
 }
@@ -500,7 +494,7 @@ pub async fn docs_history(
     id: String,
     at: Option<String>,
 ) -> Result<Value, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let data = data_of(&state);
     blocking(move || match at {
         Some(at) => snapshot_read(&data, &project_id, &id, &at),
@@ -544,7 +538,7 @@ pub async fn docs_save_file(
 ) -> Result<bool, String> {
     use base64::Engine;
     use tauri_plugin_dialog::DialogExt;
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let (filter, extension) = match extension.as_str() {
         "docx" => ("Word", "docx"),
         _ => return Err("不支持的导出格式。".into()),
@@ -581,7 +575,7 @@ pub async fn docs_export(
     images: Vec<String>,
 ) -> Result<bool, String> {
     use tauri_plugin_dialog::DialogExt;
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let assets = state
         .storage
         .directory()
@@ -628,7 +622,7 @@ pub async fn docs_import(
     view: tauri::Webview,
 ) -> Result<Vec<Value>, String> {
     use tauri_plugin_dialog::DialogExt;
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     blocking(move || {
         let Some(files) = app
             .dialog()
@@ -663,7 +657,7 @@ pub async fn docs_merge(
     local: Value,
     remote: Value,
 ) -> Result<Value, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let (page, conflicts) = merge(base.as_ref(), &local, &remote);
     Ok(json!({"page": page, "conflicts": conflicts}))
 }
@@ -707,7 +701,7 @@ pub async fn docs_agent_respond(
     ok: bool,
     value: Value,
 ) -> Result<(), String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let sender = waiting().lock().map_err(|e| e.to_string())?.remove(&id);
     if let Some(sender) = sender {
         let _ = sender.send(if ok {

@@ -100,7 +100,7 @@ pub async fn agent_skills<R: tauri::Runtime>(
     view: tauri::Webview<R>,
     request: Request,
 ) -> Result<Listing, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     valid_domain(&request.domain)?;
     blocking(move || {
         let root = conversation_root(

@@ -228,7 +228,7 @@ pub async fn research_chat_stream<R: Runtime>(
     request: AIRequest,
     channel: Channel<ChatEvent>,
 ) -> Result<ChatResult, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     if uuid::Uuid::parse_str(&request_id).is_err() {
         return Err("对话请求标识无效。".into());
     }
@@ -273,7 +273,7 @@ pub fn research_chat_cancel<R: Runtime>(
     state: State<'_, ChatState>,
     request_id: String,
 ) -> Result<(), String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let active = state.0.lock().map_err(|_| "对话状态不可用。")?;
     if let Some((owner, sender)) = active.get(&request_id) {
         if owner != view.label() {

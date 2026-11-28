@@ -636,7 +636,7 @@ async fn with<T: Send + 'static>(
 
 #[tauri::command]
 pub fn remote_hosts<R: tauri::Runtime>(view: tauri::Webview<R>) -> Result<Vec<HostEntry>, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let Some(home) = home_dir() else {
         return Ok(vec![]);
     };
@@ -660,12 +660,10 @@ pub async fn remote_connect<R: tauri::Runtime>(
     target: String,
     password: Option<String>,
 ) -> Result<Connection, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let named = target.trim().to_string();
     let (session, home) =
-        tauri::async_runtime::spawn_blocking(move || connect(&named, password.as_deref()))
-            .await
-            .map_err(|e| e.to_string())??;
+        crate::ipc::blocking(move || connect(&named, password.as_deref())).await?;
     let id = uuid::Uuid::new_v4().to_string();
     let target = session.target.clone();
     app.state::<RemoteState>()
@@ -682,7 +680,7 @@ pub fn remote_disconnect<R: tauri::Runtime>(
     state: State<'_, RemoteState>,
     id: String,
 ) -> Result<(), String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     state
         .sessions
         .lock()
@@ -698,7 +696,7 @@ pub async fn remote_list<R: tauri::Runtime>(
     id: String,
     path: String,
 ) -> Result<Vec<RemoteEntry>, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     with(&app, id, move |s| list(s, &path)).await
 }
 
@@ -709,7 +707,7 @@ pub async fn remote_resolve<R: tauri::Runtime>(
     id: String,
     path: String,
 ) -> Result<String, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     with(&app, id, move |s| resolve(s, &path)).await
 }
 
@@ -720,7 +718,7 @@ pub async fn remote_read<R: tauri::Runtime>(
     id: String,
     path: String,
 ) -> Result<RemoteFile, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     with(&app, id, move |s| read(s, &path)).await
 }
 
@@ -733,7 +731,7 @@ pub async fn remote_write<R: tauri::Runtime>(
     content: String,
     expected_version: Option<String>,
 ) -> Result<RemoteFile, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     if content.len() as u64 > READ_LIMIT {
         return Err("文件超过 5 MiB，请在终端里编辑。".into());
     }
@@ -751,7 +749,7 @@ pub async fn remote_create<R: tauri::Runtime>(
     path: String,
     directory: bool,
 ) -> Result<(), String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     with(&app, id, move |s| create(s, &path, directory)).await
 }
 
@@ -763,7 +761,7 @@ pub async fn remote_rename<R: tauri::Runtime>(
     from: String,
     to: String,
 ) -> Result<(), String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     with(&app, id, move |s| rename(s, &from, &to)).await
 }
 
@@ -774,7 +772,7 @@ pub async fn remote_delete<R: tauri::Runtime>(
     id: String,
     path: String,
 ) -> Result<(), String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     with(&app, id, move |s| delete(s, &path)).await
 }
 
@@ -788,7 +786,7 @@ pub async fn remote_terminal<R: tauri::Runtime>(
     id: String,
     path: String,
 ) -> Result<crate::experiments::terminal::TerminalInfo, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let current = session(&app.state::<RemoteState>(), &id)?;
     let mut args = options(false);
     // A terminal can ask for a password itself.
@@ -805,7 +803,7 @@ pub async fn remote_terminal<R: tauri::Runtime>(
     let local = home_dir().unwrap_or_else(std::env::temp_dir);
     let host = current.target.clone();
     let copy = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         app.state::<crate::experiments::terminal::TerminalState>()
             .open(
                 crate::experiments::terminal::TerminalInfo {
@@ -828,7 +826,6 @@ pub async fn remote_terminal<R: tauri::Runtime>(
             )
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

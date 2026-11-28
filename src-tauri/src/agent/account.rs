@@ -161,7 +161,7 @@ fn waiting(app: &tauri::AppHandle) -> bool {
 
 #[tauri::command]
 pub async fn chatgpt_account(app: tauri::AppHandle, view: tauri::Webview) -> Result<Value, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     blocking(move || {
         let response = call(&app, "account/read", json!({"refreshToken": false}), false)?;
         let account = &response["account"];
@@ -179,7 +179,7 @@ pub async fn chatgpt_account(app: tauri::AppHandle, view: tauri::Webview) -> Res
 #[tauri::command]
 pub async fn chatgpt_login(app: tauri::AppHandle, view: tauri::Webview) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     blocking(move || {
         let state = app.state::<AccountState>();
         // A second click starts over with a fresh page.
@@ -210,7 +210,7 @@ pub async fn chatgpt_login_cancel(
     app: tauri::AppHandle,
     view: tauri::Webview,
 ) -> Result<(), String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     blocking(move || {
         let state = app.state::<AccountState>();
         *state.login.lock().map_err(|e| e.to_string())? = None;
@@ -223,7 +223,7 @@ pub async fn chatgpt_login_cancel(
 
 #[tauri::command]
 pub async fn chatgpt_logout(app: tauri::AppHandle, view: tauri::Webview) -> Result<(), String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     blocking(move || {
         let result = call(&app, "account/logout", json!({}), false);
         forget(app.state::<AppState>().storage.directory());
@@ -235,7 +235,7 @@ pub async fn chatgpt_logout(app: tauri::AppHandle, view: tauri::Webview) -> Resu
 /// How much of the plan's usage windows has been used.
 #[tauri::command]
 pub async fn chatgpt_usage(app: tauri::AppHandle, view: tauri::Webview) -> Result<Value, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     blocking(move || {
         let response = call(
             &app,
@@ -254,7 +254,7 @@ pub async fn chatgpt_usage(app: tauri::AppHandle, view: tauri::Webview) -> Resul
 /// them), with the picker's models first. Special-purpose models such as code review are left out.
 #[tauri::command]
 pub async fn chatgpt_models(app: tauri::AppHandle, view: tauri::Webview) -> Result<Value, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     blocking(move || {
         let mut listed = Vec::new();
         let mut cursor: Option<String> = None;

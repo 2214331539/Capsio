@@ -8,21 +8,13 @@ use super::worker::{self, enabled, folder, open, wake};
 use super::{account, highlights};
 use super::{judge, Outside};
 use super::{Clock, State};
-use crate::library::{trusted, LibraryState};
+use crate::ipc::{blocking, trusted};
+use crate::library::LibraryState;
 use crate::scholar::Work;
 use crate::AppState;
 use serde::Serialize;
 use std::time::Duration;
 use tauri::Manager;
-
-/// Runs work that touches files off the async runtime.
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(work)
-        .await
-        .map_err(|e| e.to_string())?
-}
 
 fn valid_project(project: &str) -> Result<(), String> {
     if capsio_core::workspace::valid_id(project) {

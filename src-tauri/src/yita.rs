@@ -522,7 +522,7 @@ pub async fn translation_service<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     action: Value,
 ) -> Result<Value, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     if !matches!(
         action["type"].as_str(),
         Some("status" | "settings" | "enabled" | "translate" | "clipboard" | "appearance")

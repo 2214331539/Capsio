@@ -981,14 +981,13 @@ pub async fn code_git_inspect(
     // A folder the page remembered may since have gone (a data move, a removed worktree).
     // Reading falls back to the default folder; the page then remembers the root returned.
     let workspace_root = workspace_root.filter(|root| Path::new(root).exists());
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         read_project(
             &storage,
             &resolve(&storage, &files, &project_id, workspace_root.as_deref())?,
         )
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub async fn code_git_diff(
@@ -1000,7 +999,7 @@ pub async fn code_git_diff(
     commit: Option<String>,
 ) -> Result<String, String> {
     let (storage, files) = (state.storage.clone(), state.files.clone());
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         diff(
             &repository_for(
                 &storage,
@@ -1012,7 +1011,6 @@ pub async fn code_git_diff(
         )
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub async fn code_git_action(
@@ -1023,7 +1021,7 @@ pub async fn code_git_action(
 ) -> Result<String, String> {
     crate::collaboration::permissions::require_write(&state.storage, &project_id, "code")?;
     let (storage, files) = (state.storage.clone(), state.files.clone());
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         project_action(
             &storage,
             &resolve(&storage, &files, &project_id, workspace_root.as_deref())?,
@@ -1032,5 +1030,4 @@ pub async fn code_git_action(
         )
     })
     .await
-    .map_err(|e| e.to_string())?
 }

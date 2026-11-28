@@ -136,12 +136,12 @@ pub async fn doc_attachment(
     project_id: String,
     operation: Operation,
 ) -> Result<serde_json::Value, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     if !matches!(operation, Operation::Locate { .. }) {
         crate::collaboration::permissions::require_write(&state.storage, &project_id, "asset")?;
     }
     let storage = state.storage.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let root = root(&storage, &project_id)?;
         match operation {
             Operation::Pick => {
@@ -171,7 +171,6 @@ pub async fn doc_attachment(
         }
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

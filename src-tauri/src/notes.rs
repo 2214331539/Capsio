@@ -122,7 +122,7 @@ pub async fn note_image<R: tauri::Runtime>(
     paper_id: Option<String>,
     operation: ImageOperation,
 ) -> Result<String, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     if matches!(&operation, ImageOperation::Save { .. }) {
         crate::collaboration::permissions::require_write(
             &state.storage,
@@ -136,7 +136,7 @@ pub async fn note_image<R: tauri::Runtime>(
     }
     let storage = state.storage.clone();
     let library = app.state::<LibraryState>().service.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let workspace = storage.load()?.ok_or("工作区尚未载入。")?;
         if project_id != "__inbox__"
             && !workspace["projects"]
@@ -171,7 +171,6 @@ pub async fn note_image<R: tauri::Runtime>(
         image_operation(&root, &parent, &assets, operation)
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

@@ -60,10 +60,10 @@ pub async fn experiment_trust<R: tauri::Runtime>(
     experiment_id: String,
     allow: Option<bool>,
 ) -> Result<bool, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     let storage = state.storage.clone();
     let files = state.files.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let (root, _) = context(&storage, &files, &project_id, &experiment_id)?;
         if let Some(allow) = allow {
             let _guard = WRITES.lock().map_err(|e| e.to_string())?;
@@ -86,5 +86,4 @@ pub async fn experiment_trust<R: tauri::Runtime>(
         trusted(&storage, &root)
     })
     .await
-    .map_err(|e| e.to_string())?
 }

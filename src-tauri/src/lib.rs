@@ -22,6 +22,7 @@ pub use data_location::migrate_offline as migrate_storage_offline;
 mod code;
 mod experiments;
 mod git;
+mod ipc;
 mod local_process;
 #[cfg(unix)]
 mod unix_process;
@@ -65,7 +66,7 @@ struct LoadResult {
 async fn workspace_load(state: State<'_, AppState>) -> Result<LoadResult, String> {
     let storage = state.storage.clone();
     let legacy = state.legacy.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let workspace = storage.load()?;
         network::update(workspace.as_ref());
         Ok(LoadResult {
@@ -75,7 +76,6 @@ async fn workspace_load(state: State<'_, AppState>) -> Result<LoadResult, String
         })
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -87,7 +87,7 @@ async fn workspace_save<R: tauri::Runtime>(
 ) -> Result<Value, String> {
     let storage = state.storage.clone();
     let files = state.files.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let workspace = capsio_core::workspace::validate(workspace)?;
         let current = storage.load()?;
         // A stale window must hear "reload", not a permission error about changes it never made.
@@ -125,7 +125,6 @@ async fn workspace_save<R: tauri::Runtime>(
         Ok(saved)
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -134,7 +133,7 @@ async fn workspace_restore(
     state: State<'_, AppState>,
 ) -> Result<Value, String> {
     let storage = state.storage.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         app.state::<agent::AgentState>().protect(None, None, None)?;
         app.state::<experiments::ExperimentState>()
             .protect(None, None)?;
@@ -147,16 +146,13 @@ async fn workspace_restore(
         storage.restore()
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 async fn workspace_migrate_legacy(state: State<'_, AppState>) -> Result<Value, String> {
     let storage = state.storage.clone();
     let legacy = state.legacy.clone();
-    tauri::async_runtime::spawn_blocking(move || storage.migrate_legacy(&legacy))
-        .await
-        .map_err(|e| e.to_string())?
+    crate::ipc::blocking(move || storage.migrate_legacy(&legacy)).await
 }
 
 #[tauri::command]
@@ -165,7 +161,7 @@ async fn workspace_import(
     state: State<'_, AppState>,
 ) -> Result<Option<Value>, String> {
     let storage = state.storage.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let Some(file) = app
             .dialog()
             .file()
@@ -187,7 +183,6 @@ async fn workspace_import(
         storage.import(read_workspace(&path)?).map(Some)
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -196,7 +191,7 @@ async fn workspace_export(
     state: State<'_, AppState>,
 ) -> Result<bool, String> {
     let storage = state.storage.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let Some(file) = app
             .dialog()
             .file()
@@ -210,7 +205,6 @@ async fn workspace_export(
         Ok(true)
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -218,7 +212,7 @@ async fn choose_directory(
     app: tauri::AppHandle,
     start: Option<String>,
 ) -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let mut dialog = app.dialog().file();
         if let Some(start) = start.filter(|s| std::path::Path::new(s).is_dir()) {
             dialog = dialog.set_directory(start);
@@ -233,7 +227,6 @@ async fn choose_directory(
             .transpose()
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 // Generate native application metadata once, shared by production and IPC tests.

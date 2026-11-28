@@ -618,7 +618,7 @@ pub async fn writing_compile<R: tauri::Runtime>(
     project_id: String,
     request: CompileRequest,
 ) -> Result<CompileResult, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     if request.write_pdf {
         crate::collaboration::permissions::require_write(&state.storage, &project_id, "code")?;
     }
@@ -802,7 +802,7 @@ pub async fn writing_synctex(
     main: String,
 ) -> Result<String, String> {
     let m = locate(&state, &project_id, &folder, &main)?;
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let plain = m.cache.join(format!("{}.synctex", m.stem));
         let packed = m.cache.join(format!("{}.synctex.gz", m.stem));
         let mut text = String::new();
@@ -820,7 +820,6 @@ pub async fn writing_synctex(
         Ok(text)
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 /// Saves the compiled PDF where the person chooses.
@@ -839,7 +838,7 @@ pub async fn writing_export_pdf<R: tauri::Runtime>(
         return Err("还没有编译出 PDF。".into());
     }
     let name = format!("{}.pdf", m.stem);
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let Some(target) = app
             .dialog()
             .file()
@@ -854,7 +853,6 @@ pub async fn writing_export_pdf<R: tauri::Runtime>(
         Ok(Some(target.display().to_string()))
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 /// A manuscript folder that was just created from a zip or a Git repository.
@@ -1004,10 +1002,10 @@ pub async fn writing_import_zip<R: tauri::Runtime>(
     project_id: String,
 ) -> Result<Option<Imported>, String> {
     use tauri_plugin_dialog::DialogExt;
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     crate::collaboration::permissions::require_write(&state.storage, &project_id, "code")?;
     let root = writing_folder(&state, &project_id)?;
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let Some(picked) = app
             .dialog()
             .file()
@@ -1028,7 +1026,6 @@ pub async fn writing_import_zip<R: tauri::Runtime>(
         unpack(&bytes, &root, &hint).map(Some)
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 /// An address with a password in it would end up in `.git/config`.
@@ -1068,7 +1065,7 @@ pub async fn writing_clone<R: tauri::Runtime>(
     name: String,
     token: Option<String>,
 ) -> Result<Imported, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     crate::collaboration::permissions::require_write(&state.storage, &project_id, "code")?;
     let url = url.trim().to_owned();
     crate::experiments::catalog::clone_url(&url)?;
@@ -1087,7 +1084,7 @@ pub async fn writing_clone<R: tauri::Runtime>(
         }
     }
     let root = writing_folder(&state, &project_id)?;
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let folder = unique_folder(&root, &safe_name(name.trim()));
         let target = root.join(&folder);
         let mut command = crate::research::git_command(&root)?;
@@ -1127,7 +1124,6 @@ pub async fn writing_clone<R: tauri::Runtime>(
         Ok(Imported { folder, files })
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 /// The chosen files of a manuscript as (name in the zip, path on disk), plus the compiled
@@ -1196,7 +1192,7 @@ pub async fn writing_export_source<R: tauri::Runtime>(
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| m.stem.clone())
     );
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let Some(target) = app
             .dialog()
             .file()
@@ -1222,7 +1218,6 @@ pub async fn writing_export_source<R: tauri::Runtime>(
         Ok(Some(target.display().to_string()))
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

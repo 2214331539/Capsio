@@ -206,10 +206,10 @@ pub async fn experiment_prepare<R: tauri::Runtime>(
     directory: Option<String>,
     url: Option<String>,
 ) -> Result<Prepared, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     crate::collaboration::permissions::require_write(&state.storage, &project_id, "code")?;
     let (storage, files) = (state.storage.clone(), state.files.clone());
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::ipc::blocking(move || {
         let data = storage.load()?.ok_or("请先保存项目。")?;
         if !data["projects"]
             .as_array()
@@ -267,7 +267,6 @@ pub async fn experiment_prepare<R: tauri::Runtime>(
         })
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

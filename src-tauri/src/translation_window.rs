@@ -115,7 +115,7 @@ pub async fn translation_window<R: Runtime>(
     app: tauri::AppHandle<R>,
     action: Action,
 ) -> Result<Value, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     if view.label() != HOST {
         return Ok(Value::Null);
     }

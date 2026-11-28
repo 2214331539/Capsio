@@ -148,7 +148,7 @@ pub async fn research_verify_model<R: tauri::Runtime>(
     view: tauri::Webview<R>,
     request: ModelTest,
 ) -> Result<ModelVerification, String> {
-    crate::library::trusted(&view)?;
+    crate::ipc::trusted(&view)?;
     base(&request.connection)?;
     if !valid_model(&request.model) {
         return Err("请配置有效的模型名称。".into());
