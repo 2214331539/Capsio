@@ -14,12 +14,10 @@ import { reportError } from '../platform/error-reports';
 import { secondaryViews as secondary } from '../components/navigation/workspaces';
 import { WritingWorkspace } from '../workspaces/writing/WritingWorkspace';
 import { ProjectForm } from '../features/projects/ProjectForm';
-import { confirmAction } from '../components/prompts';
 import { ProjectLibrary } from '../features/projects/ProjectLibrary';
 import { TeamProjects } from '../features/projects/TeamProjects';
 import { NewProjectWizard, type NewProjectMode } from '../features/projects/NewProjectWizard';
 import {
-  CENTER_PAGES,
   COLLABORATION_TEAM_ID,
   ensureCollaborationTeam,
   isTeamProject,
@@ -38,8 +36,6 @@ import { purgeExpiredNotes } from '../features/notes/model';
 import { SettingsDialog } from '../features/settings/Settings';
 import { SearchDialog, type SearchTarget } from '../features/search/SearchDialog';
 import { LocalLiterature } from '../workspaces/literature/LocalLiterature';
-import { nativeLibrary, noteFiles } from '../platform/library';
-import { flushPaperNotes, notesDirty, notesPending } from '../workspaces/literature/local-session';
 import {
   browserCommand,
   hideBrowsers,
@@ -52,29 +48,20 @@ import { locateFile } from '../platform/research';
 import { installPaperService } from '../reader/paper-service';
 import { ExperimentWorkspace } from '../workspaces/experiments/ExperimentWorkspace';
 import { useExecutions } from '../workspaces/experiments/runtime';
-import { endBackgroundTasks, useDevelopmentRuntime } from '../workspaces/experiments/development';
-import { clearCodeRoot, selectExperiment } from '../workspaces/experiments/code-context';
+import { useDevelopmentRuntime } from '../workspaces/experiments/development';
+import { selectExperiment } from '../workspaces/experiments/code-context';
 import { sameCodeRoot } from '../workspaces/experiments/catalog';
 import { GlobalDock } from '../shell/GlobalDock';
 import { DocsWorkspace } from '../workspaces/docs/DocsWorkspace';
-import { docsRuntime, flushDocs } from '../workspaces/docs/runtime';
+import { docsRuntime } from '../workspaces/docs/runtime';
 import { migrateNotes } from '../workspaces/docs/migrate';
 import { appDocs } from '../platform/docs';
 import { listenDocsAgent } from '../workspaces/docs/agent';
 import { ResizeHandle } from '../components/layout/ResizeHandle';
-import {
-  getFileRuntime,
-  hasPendingFileOperations,
-  hasUnsavedFileChanges,
-  invalidateProjectFileSessions,
-  notifyFileRuntime,
-  refreshProjectSessions,
-} from '../editor/sessions';
-import { hasActiveGoal, interruptAgents } from '../features/assistant/agent-runtime';
+import { getFileRuntime, notifyFileRuntime, refreshProjectSessions } from '../editor/sessions';
 import { watchAssistant } from '../features/assistant/notices';
 import { followBriefs } from '../features/recommendations/briefs';
 import { radar } from '../platform/radar';
-import { cancelChats } from '../features/assistant/chat-runtime';
 import type { Project } from '../domain/workspace';
 import type { WorkContext, WorkspaceId } from '../domain/context';
 import { workspaceStore, type WorkspaceStore } from '../stores/workspace';
@@ -87,7 +74,7 @@ import { UpgradeHost } from '../features/account/Upgrade';
 import { AppFrame } from '../shell/AppFrame';
 import { TitleBar, type Crumb } from '../shell/TitleBar';
 import { Notifications } from '../shell/Notifications';
-import { setExitGuard, startUpdateChecks } from '../features/update/updater';
+import { startUpdateChecks } from '../features/update/updater';
 import { Onboarding } from '../features/onboarding/Onboarding';
 import { RemoteWorkspace } from '../workspaces/remote/RemoteWorkspace';
 import {
@@ -102,6 +89,15 @@ import { UsersRound } from 'lucide-react';
 import { storageKeys } from '../domain/storage-keys';
 import { emit, on, type AppEvents } from '../platform/events';
 import { translationService } from '../platform/translation-window';
+import {
+  locationDefault,
+  MIN_CENTRAL_WIDTH,
+  MIN_DOCK_WIDTH,
+  readSession,
+  SIDEBAR_WIDTH,
+  type Location,
+} from './session';
+import { useCloseProtection } from './useCloseProtection';
 
 type Dialog =
   | { kind: 'project'; project?: Project; mode?: NewProjectMode }
@@ -126,238 +122,6 @@ const settingsSection = {
   models: 'models',
   account: 'account',
 } as const;
-type Location = {
-  workspace: WorkspaceId;
-  view: string;
-  paperId: string | null;
-  browserId?: string;
-  runId?: string | null;
-  paths: Partial<Record<WorkspaceId, string | null>>;
-  views?: Partial<Record<WorkspaceId, string>>;
-};
-type UISession = {
-  version: 2;
-  projectId: string | null;
-  space: string;
-  page: CenterPage;
-  locations: Record<string, Location>;
-  dock: 'assistant' | 'notes';
-  dockOpen: boolean;
-  leftWidth: number;
-  rightWidth: number;
-  /** Each module keeps its own right panel width; others use `rightWidth`. */
-  rightWidths?: Record<string, number>;
-};
-const defaults: UISession = {
-  version: 2,
-  projectId: null,
-  space: 'personal',
-  page: 'mine',
-  locations: {},
-  dock: 'assistant',
-  dockOpen: false,
-  leftWidth: 240,
-  rightWidth: 340,
-};
-const locationDefault: Location = { workspace: 'literature', view: '', paperId: null, paths: {} };
-const SIDEBAR_WIDTH = 232;
-const MIN_DOCK_WIDTH = 280;
-const MIN_CENTRAL_WIDTH = 320;
-function readSession(storageKey: string = storageKeys.ui): UISession {
-  try {
-    const value = JSON.parse(
-      localStorage.getItem(storageKey) ??
-        localStorage.getItem(storageKeys.ui) ??
-        localStorage.getItem(storageKeys.uiBefore) ??
-        'null',
-    );
-    if ([1, 2].includes(value?.version) && value.locations && typeof value.locations === 'object')
-      return {
-        ...defaults,
-        ...value,
-        version: 2,
-        locations: Object.fromEntries(
-          Object.entries(value.locations)
-            .filter(([, entry]) => entry && typeof entry === 'object')
-            .map(([id, entry]) => {
-              const location = entry as Location;
-              return [
-                id,
-                {
-                  ...location,
-                  paths: location.paths ?? {},
-                  views: { ...location.views, [location.workspace]: location.view },
-                },
-              ];
-            }),
-        ),
-        page: CENTER_PAGES.includes(value.page) ? value.page : 'mine',
-        dock: value.dock === 'notes' ? 'notes' : 'assistant',
-        dockOpen: value.dock === 'notes' && value.dockOpen === true,
-        leftWidth: Math.max(180, Math.min(300, Number(value.leftWidth) || 240)),
-        rightWidth: Math.max(
-          MIN_DOCK_WIDTH,
-          Number.isFinite(Number(value.rightWidth)) ? Number(value.rightWidth) || 340 : 340,
-        ),
-        rightWidths: Object.fromEntries(
-          Object.entries(value.rightWidths ?? {})
-            .map(([module, width]) => [module, Number(width)] as const)
-            .filter(([, width]) => Number.isFinite(width) && width >= MIN_DOCK_WIDTH),
-        ),
-      };
-  } catch {
-    /* UI preferences are optional. */
-  }
-  return structuredClone(defaults);
-}
-
-function useCloseProtection(store: WorkspaceStore, backend: ResearchBackend) {
-  useEffect(() => {
-    const runtime = getFileRuntime(noteFiles(nativeLibrary));
-    const sync = () =>
-      store.getState().setDirtySource('paper-notes', notesDirty() || notesPending());
-    runtime.listeners.add(sync);
-    sync();
-    return () => {
-      runtime.listeners.delete(sync);
-    };
-  }, [store]);
-  useEffect(() => {
-    const runtime = getFileRuntime(backend);
-    const update = () =>
-      store
-        .getState()
-        .setDirtySource(
-          'files',
-          hasUnsavedFileChanges(backend) || hasPendingFileOperations(backend),
-        );
-    runtime.listeners.add(update);
-    update();
-    const unsubscribe = store.subscribe((next, previous) => {
-      if (next.data === previous.data) return;
-      for (const project of next.data?.projects ?? []) {
-        const old = previous.data?.projects.find((value) => value.id === project.id);
-        if (old && (old.path || old.repo || '') !== (project.path || project.repo || '')) {
-          invalidateProjectFileSessions(backend, project.id);
-          clearCodeRoot(project.id);
-        }
-      }
-      for (const project of previous.data?.projects ?? [])
-        if (!next.data?.projects.some((p) => p.id === project.id)) clearCodeRoot(project.id);
-    });
-    return () => {
-      runtime.listeners.delete(update);
-      unsubscribe();
-    };
-  }, [store, backend]);
-  useEffect(() => {
-    function beforeUnload(event: BeforeUnloadEvent) {
-      if (
-        store.getState().dirty ||
-        store.getState().busy ||
-        hasPendingFileOperations(backend) ||
-        // The desktop app stops running tasks itself when it closes.
-        (!isTauri() && Object.keys(store.getState().agentTasks).length)
-      ) {
-        event.preventDefault();
-        event.returnValue = '';
-      }
-    }
-    window.addEventListener('beforeunload', beforeUnload);
-    let disposed = false;
-    let closing = false;
-    const cleanups: (() => void)[] = [];
-    if (isTauri()) {
-      // A save under way gets a few seconds to finish rather than keeping the window open.
-      const settled = async () => {
-        const deadline = Date.now() + 5000;
-        while (
-          (store.getState().busy || hasPendingFileOperations(backend)) &&
-          Date.now() < deadline
-        )
-          await new Promise((resolve) => setTimeout(resolve, 100));
-        return !store.getState().busy && !hasPendingFileOperations(backend);
-      };
-      // Saves what can be saved and asks only about unsaved edits; true when the app may quit.
-      // Like ChatGPT, running AI turns are stopped and kept, ready for "继续" next time, and
-      // terminals, environment tasks and runs end without asking. Installing an update goes
-      // through it too.
-      const readyToExit = async (): Promise<boolean> => {
-        if (closing) return false;
-        closing = true;
-        try {
-          if (!(await settled())) {
-            store.setState({ error: t('还有内容正在保存，请稍候再关闭。') });
-            return false;
-          }
-          if (!(await flushPaperNotes())) {
-            store.setState({ error: t('论文笔记尚未保存，请重试或处理冲突后退出。') });
-            return false;
-          }
-          if (!(await flushDocs())) {
-            store.setState({ error: t('文档尚未保存，请重试后退出。') });
-            return false;
-          }
-          if (
-            store.getState().dirty &&
-            !(await confirmAction(t('仍有未保存的内容。确认放弃这些修改并退出？')))
-          )
-            return false;
-          await Promise.all([interruptAgents(store), cancelChats(store)]);
-          await endBackgroundTasks(store);
-          // Interrupted turns save their state; let that land before the window goes.
-          await settled();
-          return true;
-        } catch (error) {
-          store.setState({ error: translateError(String(error)) });
-          return false;
-        } finally {
-          closing = false;
-        }
-      };
-      const requestClose = async () => {
-        if (!(await readyToExit())) return;
-        try {
-          await getCurrentWindow().destroy();
-        } catch (error) {
-          store.setState({ error: translateError(String(error)) });
-        }
-      };
-      setExitGuard(readyToExit);
-      cleanups.push(() => setExitGuard(null));
-      const register = (ready: Promise<() => void>) =>
-        void ready
-          .then((unlisten) => {
-            if (disposed) unlisten();
-            else cleanups.push(unlisten);
-          })
-          .catch((error) => store.setState({ error: translateError(String(error)) }));
-      register(
-        getCurrentWindow().onCloseRequested(async (event) => {
-          event.preventDefault();
-          // A background goal keeps working: the window goes to the tray, whose 退出 quits.
-          if (hasActiveGoal(store)) {
-            await getCurrentWindow().hide();
-            return;
-          }
-          await requestClose();
-        }),
-      );
-      // Only exits addressed to this window: a plain listen also hears ones sent to the other window.
-      register(
-        listen('capsio-exit-requested', () => void requestClose(), {
-          target: getCurrentWindow().label,
-        }),
-      );
-    }
-    return () => {
-      disposed = true;
-      cleanups.forEach((unlisten) => unlisten());
-      window.removeEventListener('beforeunload', beforeUnload);
-    };
-  }, [store, backend]);
-}
-
 export function App({
   store = workspaceStore,
   backend = nativeResearch,

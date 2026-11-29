@@ -6,9 +6,9 @@ import { launchUiBrowser } from './ui-test-browser.mjs';
 const directory = resolve('.test-artifacts/assistant-ui');
 // The right dock cannot be dragged narrower than this, so it is the narrowest the composer must fit.
 const minDockWidth = Number(
-  /const MIN_DOCK_WIDTH = (\d+);/.exec(await readFile(resolve('src/app/App.tsx'), 'utf8'))?.[1],
+  /const MIN_DOCK_WIDTH = (\d+);/.exec(await readFile(resolve('src/app/session.ts'), 'utf8'))?.[1],
 );
-assert.ok(minDockWidth > 0, 'MIN_DOCK_WIDTH is readable from src/app/App.tsx');
+assert.ok(minDockWidth > 0, 'MIN_DOCK_WIDTH is readable from src/app/session.ts');
 await mkdir(directory, { recursive: true });
 const fixtureName = `assistant-fixture-${process.pid}.html`;
 const fixturePath = join(directory, fixtureName);
