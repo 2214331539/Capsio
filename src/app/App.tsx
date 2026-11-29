@@ -54,7 +54,7 @@ import type { WorkContext, WorkspaceId } from '../domain/context';
 import { workspaceStore, type WorkspaceStore } from '../stores/workspace';
 import { nativeResearch, type ResearchBackend } from '../platform/research';
 import { ViewTransition } from '../components/workspace/ViewTransition';
-import { bindingFor, enabledKeys, eventToShortcut, isEditableTarget } from '../platform/shortcuts';
+import { enabledKeys } from '../platform/shortcuts';
 import { canEditProject, type CollaborationProject } from '../platform/collaboration';
 import { SignInPage } from '../features/account/SignInPage';
 import { UpgradeHost } from '../features/account/Upgrade';
@@ -88,6 +88,7 @@ import { useCloseProtection } from './useCloseProtection';
 import { useCloudSync } from './useCloudSync';
 import { usePreviews } from './usePreviews';
 import { useTrail } from './useTrail';
+import { useAppShortcuts } from './useAppShortcuts';
 
 type Dialog =
   | { kind: 'project'; project?: Project; mode?: NewProjectMode }
@@ -340,63 +341,17 @@ export function App({
       on('capsio-assistant-ask', () => setUI((s) => ({ ...s, dock: 'assistant', dockOpen: true }))),
     [],
   );
-  useEffect(() => {
-    const onShortcut = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing) return;
-      if ((event.ctrlKey || event.metaKey) && event.key === '\\' && !event.shiftKey) {
-        event.preventDefault();
-        setSidebarOpen((open) => !open);
-        return;
-      }
-      // "?" lists every shortcut, as in Gmail, GitHub and Linear.
-      if (
-        event.key === '?' &&
-        !event.ctrlKey &&
-        !event.metaKey &&
-        !event.altKey &&
-        !isEditableTarget(event.target) &&
-        !document.querySelector('dialog[open], [role="menu"]')
-      ) {
-        event.preventDefault();
-        setDialog({ kind: 'shortcuts' });
-        return;
-      }
-      const shortcut = eventToShortcut(event);
-      if (!shortcut) return;
-      const settings = data?.settings.shortcuts;
-      const command = [
-        'app.openAssistant',
-        'app.openNotes',
-        'app.openLiterature',
-        'app.openExperiments',
-        'app.openCode',
-        'app.focusSearch',
-        'app.newConversation',
-      ].find((value) => {
-        const binding = bindingFor(settings, value as Parameters<typeof bindingFor>[1]);
-        return binding?.enabled !== false && binding?.keys === shortcut;
-      });
-      if (!command || (isEditableTarget(event.target) && command !== 'app.focusSearch')) return;
-      if (document.querySelector('dialog[open]') && command !== 'app.focusSearch') return;
-      event.preventDefault();
-      if (command === 'app.focusSearch') {
-        if (!document.querySelector('dialog[open]')) setDialog({ kind: 'search' });
-      } else if (command === 'app.openAssistant') {
-        // The assistant lives inside projects only.
-        if (activeLocation.current.projectId) toggleTool('assistant');
-      } else if (command === 'app.openNotes') navigate('notes');
-      else if (command === 'app.openLiterature') navigate('literature');
-      else if (command === 'app.openExperiments') navigate('experiments');
-      else if (command === 'app.openCode') {
-        patchLocation({ workspace: 'experiments', view: 'files' });
-      } else if (command === 'app.newConversation') {
-        openTool('assistant');
-        emit('capsio-new-conversation');
-      }
-    };
-    window.addEventListener('keydown', onShortcut);
-    return () => window.removeEventListener('keydown', onShortcut);
-  }, [data?.settings.shortcuts, navigate, openTool, patchLocation, workspace]);
+  useAppShortcuts({
+    shortcuts: data?.settings.shortcuts,
+    workspace,
+    activeLocation,
+    setSidebarOpen,
+    setDialog,
+    toggleTool,
+    navigate,
+    openTool,
+    patchLocation,
+  });
   function openProject(id: string) {
     markOpened(id);
     // A project created a moment ago may not be in this render's data yet.
