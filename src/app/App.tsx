@@ -24,27 +24,14 @@ import {
   markOpened,
   type CenterPage,
 } from '../features/projects/model';
-import {
-  classifyCloud,
-  cloudStore,
-  isNewCloudProject,
-  refreshCloud,
-  useCloud,
-} from '../features/projects/cloud';
-import { changedProjects, reconcileAccount, syncAccount } from '../features/projects/accountSync';
+import { classifyCloud, isNewCloudProject } from '../features/projects/cloud';
 import { purgeExpiredNotes } from '../features/notes/model';
 import { SettingsDialog } from '../features/settings/Settings';
 import { SearchDialog, type SearchTarget } from '../features/search/SearchDialog';
 import { LocalLiterature } from '../workspaces/literature/LocalLiterature';
-import {
-  browserCommand,
-  hideBrowsers,
-  openBrowserSource,
-  type BrowserTab,
-} from '../platform/browser-pane';
-import { WebPreview, type WebPreviewTarget } from '../shell/WebPreview';
-import { FilePreview, type FilePreviewTarget } from '../shell/FilePreview';
-import { locateFile } from '../platform/research';
+import { hideBrowsers, openBrowserSource } from '../platform/browser-pane';
+import { WebPreview } from '../shell/WebPreview';
+import { FilePreview } from '../shell/FilePreview';
 import { installPaperService } from '../reader/paper-service';
 import { ExperimentWorkspace } from '../workspaces/experiments/ExperimentWorkspace';
 import { useExecutions } from '../workspaces/experiments/runtime';
@@ -98,6 +85,9 @@ import {
   type Location,
 } from './session';
 import { useCloseProtection } from './useCloseProtection';
+import { useCloudSync } from './useCloudSync';
+import { usePreviews } from './usePreviews';
+import { useTrail } from './useTrail';
 
 type Dialog =
   | { kind: 'project'; project?: Project; mode?: NewProjectMode }
@@ -205,58 +195,8 @@ export function App({
   useEffect(() => {
     if (phase === 'ready') void purgeExpiredNotes(store);
   }, [phase, store]);
-  // The project center keeps the cloud list fresh: on open, after sign-in changes,
-  // when the window comes back into focus, and every minute.
-  const cloud = useCloud();
   const cloudWatched = phase === 'ready';
-  useEffect(() => {
-    if (!cloudWatched) return;
-    let last = 0;
-    const refresh = (force = false) => {
-      if (!force && Date.now() - last < 20_000) return;
-      last = Date.now();
-      void refreshCloud(store.getState().data?.projects ?? []);
-    };
-    const forced = () => refresh(true);
-    const focused = () => refresh();
-    refresh(true);
-    const stop = on('capsio-collaboration-state-changed', forced);
-    window.addEventListener('focus', focused);
-    const timer = window.setInterval(forced, 60_000);
-    return () => {
-      stop();
-      window.removeEventListener('focus', focused);
-      window.clearInterval(timer);
-    };
-  }, [cloudWatched, store]);
-  // One account, the same projects on every computer: after each refresh this computer's
-  // projects are linked to the account and mine from elsewhere added. A project changed on
-  // another computer syncs at the next refresh; every five minutes (and right after linking)
-  // all of them sync, which also sends what changed here in projects that are not open.
-  const openProjectId = useRef<string | null>(null);
-  openProjectId.current = ui.projectId;
-  const accountSyncedAt = useRef(0);
-  useEffect(() => {
-    if (!cloudWatched || !cloud.fetchedAt || !cloud.state?.authenticated || !cloud.reachable)
-      return;
-    let alive = true;
-    const snapshot = cloudStore.getState();
-    void reconcileAccount(store, snapshot).then((linked) => {
-      if (!alive) return;
-      const full = linked.length > 0 || Date.now() - accountSyncedAt.current >= 300_000;
-      const changed = changedProjects(snapshot, store.getState().data?.projects ?? []);
-      if (!full && !changed.length) return;
-      if (full) accountSyncedAt.current = Date.now();
-      void syncAccount(store, {
-        skip: openProjectId.current,
-        only: full ? undefined : changed,
-        snapshot,
-      });
-    });
-    return () => {
-      alive = false;
-    };
-  }, [cloud.fetchedAt, cloud.reachable, cloud.state?.authenticated, cloudWatched, store]);
+  const cloud = useCloudSync(store, cloudWatched, ui.projectId);
   useEffect(() => {
     const onResize = () => setWindowWidth(window.innerWidth);
     window.addEventListener('resize', onResize);
@@ -331,108 +271,19 @@ export function App({
   const workspace = projectModules.some((w) => w.id === location.workspace)
     ? location.workspace
     : 'literature';
-  // Links in AI answers open over the current module; in literature, as its own tab.
-  const [preview, setPreview] = useState<WebPreviewTarget | null>(null);
-  const [filePreview, setFilePreview] = useState<FilePreviewTarget | null>(null);
   // The title bar's globe: the project whose literature module should open a new browser tab.
   const [browserRequest, setBrowserRequest] = useState<string | null>(null);
-  useEffect(() => {
-    setPreview(null);
-    setFilePreview(null);
-  }, [project?.id, workspace]);
-  // Files named in AI answers (absolute paths) open over the current module too.
-  useEffect(() => {
-    const open = (detail: AppEvents['capsio-preview-file']) => {
-      if (!detail?.projectId || !detail.path) return;
-      // Already located (a document attachment): its folder and the path inside it.
-      if (detail.root) {
-        setPreview(null);
-        setFilePreview({ projectId: detail.projectId, root: detail.root, path: detail.path });
-        return;
-      }
-      void locateFile(detail.projectId, detail.path)
-        .then((located) => {
-          if (!located) {
-            store.setState({
-              error: t('只能预览项目文件夹里的文件：{path}', { path: detail.path }),
-            });
-            return;
-          }
-          setPreview(null);
-          setFilePreview({ projectId: detail.projectId, ...located });
-        })
-        .catch((error) => store.setState({ error: translateError(String(error)) }));
-    };
-    return on('capsio-preview-file', open);
-  }, [store]);
-  useEffect(() => {
-    const open = (detail: AppEvents['capsio-preview-url']) => {
-      if (!detail?.projectId || !detail.url) return;
-      if (workspace === 'literature' || detail.projectId !== project?.id) {
-        void openBrowserSource(detail.projectId, detail.url).catch((error) =>
-          store.setState({ error: translateError(String(error)) }),
-        );
-        return;
-      }
-      void browserCommand<BrowserTab>({
-        op: 'openUrl',
-        project_id: detail.projectId,
-        address: detail.url,
-        // No tab strip over the center: links asking for a new window open in place.
-        preview: true,
-      })
-        .then((tab) => {
-          setFilePreview(null);
-          setPreview({ projectId: detail.projectId, tabId: tab.id, url: detail.url });
-        })
-        .catch((error) => store.setState({ error: translateError(String(error)) }));
-    };
-    return on('capsio-preview-url', open);
-  }, [project?.id, workspace, store]);
+  const { preview, setPreview, filePreview, setFilePreview } = usePreviews(
+    store,
+    project?.id,
+    workspace,
+  );
   const view = secondary[workspace].some((v) => v.id === location.view)
     ? location.view
     : (secondary[workspace][0]?.id ?? '');
   // Back and forward walk the places the user visited: center pages and project modules.
   const place = project ? `p:${project.id}:${workspace}` : `c:${ui.page}`;
-  const [trail, setTrail] = useState<{ places: string[]; index: number }>({
-    places: [],
-    index: -1,
-  });
-  const stepping = useRef(false);
-  useEffect(() => {
-    if (phase !== 'ready') return;
-    setTrail((current) => {
-      if (stepping.current) {
-        stepping.current = false;
-        return current;
-      }
-      if (current.places[current.index] === place) return current;
-      const places = [...current.places.slice(0, current.index + 1), place].slice(-50);
-      return { places, index: places.length - 1 };
-    });
-  }, [place, phase]);
-  function visit(index: number) {
-    const target = trail.places[index];
-    if (!target || target === place) return;
-    const [kind, id, module] = target.split(':');
-    if (kind === 'p' && !store.getState().data?.projects.some((p) => p.id === id)) return;
-    stepping.current = true;
-    setTrail((current) => ({ ...current, index }));
-    if (kind === 'c') setUI((s) => ({ ...s, projectId: null, page: id as CenterPage }));
-    else
-      setUI((s) => {
-        const previous = s.locations[id] ?? locationDefault;
-        const next = module as WorkspaceId;
-        return {
-          ...s,
-          projectId: id,
-          locations: {
-            ...s.locations,
-            [id]: { ...previous, workspace: next, view: previous.views?.[next] ?? '' },
-          },
-        };
-      });
-  }
+  const { trail, visit } = useTrail(store, phase, place, setUI);
   const effectiveContext: WorkContext =
     context.projectId === project?.id && context.workspace === (project ? workspace : 'projects')
       ? context
