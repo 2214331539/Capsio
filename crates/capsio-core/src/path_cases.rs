@@ -30,6 +30,7 @@ pub(crate) fn cases() -> Vec<String> {
 }
 
 /// Cases whose meaning differs between Windows and Unix paths.
+#[cfg(windows)]
 pub(crate) fn windows_cases() -> Vec<String> {
     ["a\\b.txt", "C:/x", "\\\\server\\share\\x"]
         .map(String::from)

@@ -1125,7 +1125,7 @@ mod tests {
 
 #[cfg(test)]
 mod path_rules {
-    use crate::path_cases::{cases, outcomes, windows_cases};
+    use crate::path_cases::{cases, outcomes};
 
     /// What this check accepts today, pinned before the path checks are merged.
     #[test]
@@ -1136,7 +1136,8 @@ mod path_rules {
         );
         #[cfg(windows)]
         assert_eq!(
-            outcomes(&windows_cases(), |p| super::relative(p).is_ok()),
+            outcomes(&crate::path_cases::windows_cases(), |p| super::relative(p)
+                .is_ok()),
             "100"
         );
     }
