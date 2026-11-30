@@ -4,6 +4,7 @@ pub mod stream;
 pub mod verification;
 pub(crate) use connections::*;
 mod format;
+use crate::error::AppError;
 use format::*;
 use reqwest::{Client, RequestBuilder, Url};
 use serde::{Deserialize, Serialize};
@@ -218,12 +219,35 @@ const UNREACHABLE: &str = "无法连接模型服务，请检查地址、网络�
 const LIMITED: &str = "请求受限（429），请检查服务额度或稍后重试。";
 const SERVICE_ERROR: &str = "模型服务返回 HTTP";
 
-/// Whether a model call failed for a reason that may pass: the network, a timeout, a rate
-/// limit or an error of the service itself, rather than a key or an address that is wrong.
-pub(crate) fn transient(error: &str) -> bool {
-    [TIMED_OUT, UNREACHABLE, LIMITED].contains(&error)
-        || error.ends_with("（rate_limited）")
-        || error.starts_with(&format!("{SERVICE_ERROR} 5"))
+/// A model call that never got an answer: a timeout or no connection, both of which may pass.
+fn unanswered(timed_out: bool) -> AppError {
+    AppError::transient(if timed_out { TIMED_OUT } else { UNREACHABLE })
+}
+
+/// A refused call, by its status. A rate limit and the service's own errors may pass; a key
+/// the service turns down needs a new one; a wrong address or protocol needs other settings.
+fn status_error(status: u16) -> AppError {
+    // Remote error bodies/URLs can echo credentials. Never send them to the UI or logs.
+    match status {
+        401 | 403 => {
+            AppError::refused("服务拒绝访问（401/403），请检查 API 密钥、服务区域及模型权限。")
+        }
+        404 | 405 => AppError::from(
+            "接口不可用（404/405），请检查服务地址及接口协议；服务需要支持模型列表和聊天接口。",
+        ),
+        429 => AppError::transient(LIMITED),
+        500..=599 => AppError::transient(format!("{SERVICE_ERROR} {status}，请检查服务状态。")),
+        status => AppError::from(format!("{SERVICE_ERROR} {status}，请检查服务状态。")),
+    }
+}
+
+/// The official gateway's refusal: only its rate limit passes by itself.
+fn refusal_error(refusal: Refusal) -> AppError {
+    if refusal.code == "rate_limited" {
+        AppError::transient(refusal.message)
+    } else {
+        AppError::from(refusal.message)
+    }
 }
 
 /// The refusals of Capsio's official model gateway (server/src/billing), with our words for
@@ -272,28 +296,13 @@ pub(crate) async fn gateway_refusal(mut response: reqwest::Response) -> Option<R
     })
 }
 
-async fn response(call: RequestBuilder, limit: usize) -> Result<Value, String> {
-    let mut response = call.send().await.map_err(|e| {
-        if e.is_timeout() {
-            TIMED_OUT
-        } else {
-            UNREACHABLE
-        }
-    })?;
+async fn response(call: RequestBuilder, limit: usize) -> Result<Value, AppError> {
+    let mut response = call.send().await.map_err(|e| unanswered(e.is_timeout()))?;
     if !response.status().is_success() {
         let status = response.status().as_u16();
-        if let Some(refusal) = gateway_refusal(response).await {
-            return Err(refusal.message);
-        }
-        // Remote error bodies/URLs can echo credentials. Never send them to the UI or logs.
-        return Err(match status {
-            401 | 403 => "服务拒绝访问（401/403），请检查 API 密钥、服务区域及模型权限。".into(),
-            404 | 405 => {
-                "接口不可用（404/405），请检查服务地址及接口协议；服务需要支持模型列表和聊天接口。"
-                    .into()
-            }
-            429 => LIMITED.into(),
-            status => format!("{SERVICE_ERROR} {status}，请检查服务状态。"),
+        return Err(match gateway_refusal(response).await {
+            Some(refusal) => refusal_error(refusal),
+            None => status_error(status),
         });
     }
     if response
@@ -579,7 +588,9 @@ fn completion_call(
     })
 }
 async fn completion(request: &AIRequest, probe: bool) -> Result<Value, String> {
-    response(completion_call(request, probe, false)?, 1024 * 1024).await
+    response(completion_call(request, probe, false)?, 1024 * 1024)
+        .await
+        .map_err(String::from)
 }
 fn output(value: &Value, provider: Provider) -> String {
     match provider {
@@ -735,7 +746,7 @@ pub(crate) async fn ask(
     system: &str,
     user: &str,
     max_tokens: u32,
-) -> Result<Answer, String> {
+) -> Result<Answer, AppError> {
     let provider: Provider =
         serde_json::from_value(json!(model.provider)).map_err(|_| "模型服务类型无效。")?;
     let request = AIRequest {
@@ -926,7 +937,12 @@ pub(crate) mod tests {
         let error = tauri::async_runtime::block_on(stream::send(call(&base))).unwrap_err();
         assert!(!error.message.contains("sk-"));
         assert_eq!(handle.join().unwrap().len(), 1);
-        assert!(transient("请求太频繁，请稍后再试。（rate_limited）"));
+        let limited = Refusal {
+            code: "rate_limited",
+            message: "请求太频繁，请稍后再试。（rate_limited）".into(),
+            retry_after: None,
+        };
+        assert!(refusal_error(limited).is_transient());
     }
 
     #[test]
@@ -1193,21 +1209,37 @@ pub(crate) mod tests {
 
     #[test]
     fn passing_failures_are_told_from_wrong_settings() {
-        for error in [
-            TIMED_OUT,
-            UNREACHABLE,
-            LIMITED,
-            "模型服务返回 HTTP 503，请检查服务状态。",
-        ] {
-            assert!(transient(error), "{error}");
+        use crate::error::ErrorKind;
+        assert_eq!(unanswered(true).to_string(), TIMED_OUT);
+        assert_eq!(unanswered(false).to_string(), UNREACHABLE);
+        assert!(unanswered(true).is_transient() && unanswered(false).is_transient());
+        for status in [429, 500, 503] {
+            assert!(status_error(status).is_transient(), "{status}");
         }
-        for error in [
-            "服务拒绝访问（401/403），请检查 API 密钥、服务区域及模型权限。",
-            "模型服务返回 HTTP 400，请检查服务状态。",
-            "模型没有返回文本回答，请检查模型是否支持对话。",
-        ] {
-            assert!(!transient(error), "{error}");
+        assert_eq!(status_error(429).to_string(), LIMITED);
+        assert_eq!(
+            status_error(503).to_string(),
+            "模型服务返回 HTTP 503，请检查服务状态。"
+        );
+        let refused = status_error(401);
+        assert_eq!(refused.kind(), ErrorKind::Refused);
+        assert_eq!(
+            refused.to_string(),
+            "服务拒绝访问（401/403），请检查 API 密钥、服务区域及模型权限。"
+        );
+        for status in [400, 404] {
+            assert_eq!(status_error(status).kind(), ErrorKind::Failed, "{status}");
         }
+        assert_eq!(
+            status_error(400).to_string(),
+            "模型服务返回 HTTP 400，请检查服务状态。"
+        );
+        let quota = Refusal {
+            code: "quota_exhausted",
+            message: "官方模型额度已用完。（quota_exhausted）".into(),
+            retry_after: None,
+        };
+        assert_eq!(refusal_error(quota).kind(), ErrorKind::Failed);
     }
 
     #[test]

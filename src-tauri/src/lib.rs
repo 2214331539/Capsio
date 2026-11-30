@@ -11,6 +11,7 @@ mod collaboration;
 mod credentials;
 mod data_location;
 mod documents;
+mod error;
 mod literature;
 mod translation;
 mod tray;

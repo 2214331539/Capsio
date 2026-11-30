@@ -140,19 +140,21 @@ impl Outside for Live {
             let answer =
                 tauri::async_runtime::block_on(crate::ai::ask(model, system, user, max_tokens));
             match (&answer, waits.next()) {
-                (Err(error), Some(wait)) if crate::ai::transient(error) => {
-                    std::thread::sleep(*wait)
-                }
+                (Err(error), Some(wait)) if error.is_transient() => std::thread::sleep(*wait),
                 _ => break answer,
             }
         };
-        if model.official && answer.as_ref().is_err_and(|error| error.contains("401")) {
+        if model.official
+            && answer
+                .as_ref()
+                .is_err_and(|error| error.kind() == crate::error::ErrorKind::Refused)
+        {
             *self
                 .refused
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(model.api_key.clone());
         }
-        answer
+        answer.map_err(String::from)
     }
 
     fn feed(&self, url: &str) -> Result<String, String> {
