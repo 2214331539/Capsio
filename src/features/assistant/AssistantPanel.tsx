@@ -3,7 +3,6 @@ import { t, translateError } from '../../i18n';
 import { isTauri } from '../../platform/native';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useStore } from 'zustand';
-import { Settings2, Paperclip } from 'lucide-react';
 import { ContextPanel } from '../../components/ai/ContextPanel';
 import { AssistantComposer, type ComposerCommand } from './AssistantComposer';
 import '../../components/ai/ai-panel.css';
@@ -50,7 +49,7 @@ import { OfficialModelNotice, openAccountSettings } from './OfficialModelNotice'
 import { startersFor } from './starters';
 import type { WorkspaceStore } from '../../stores/workspace';
 import type { AIProtocol } from '../../domain/workspace';
-import { hasPendingWork, initialAgentSession, type AgentGoal } from './agent-session';
+import { hasPendingWork, initialAgentSession } from './agent-session';
 import { getAgentRuntime } from './agent-runtime';
 import { getChatRuntime } from './chat-runtime';
 import { readAttachment } from './attachments';
@@ -75,7 +74,7 @@ import {
   type ChatMessage,
   type Conversation,
 } from './model';
-import { PERMISSIONS } from './permissions';
+import { ChatOptionsMenu, GoalBar, ModelMenu, PermissionMenu } from './AssistantMenus';
 import { on, type AppEvents } from '../../platform/events';
 
 interface Props {
@@ -89,18 +88,6 @@ interface Props {
   /** Injected so tests can drive key storage without a desktop backend. */
   credentials?: CredentialBackend;
 }
-
-/** What a background goal is doing, in the words of its status bar. */
-const goalStatus: Record<AgentGoal['status'], string> = {
-  active: '后台目标进行中',
-  paused: '后台目标已暂停',
-  blocked: '后台目标需要你处理',
-  usageLimited: '额度用完，后台目标已停',
-  budgetLimited: '预算用完，后台目标已停',
-  complete: '后台目标已完成',
-};
-const tokens = (value: number) =>
-  value >= 1000 ? `${(value / 1000).toFixed(value >= 10_000 ? 0 : 1)}k` : String(value);
 
 export function AssistantPanel({
   store,
@@ -1492,127 +1479,44 @@ export function AssistantPanel({
         onClose={() => setMenu(null)}
       >
         {menu?.kind === 'permissions' ? (
-          <>
-            <div className="sf-ai-permission-note">{t('只影响这个对话，从下一个任务起生效。')}</div>
-            {PERMISSIONS.map((item) => (
-              <Button
-                key={item.id}
-                role="menuitemradio"
-                aria-checked={permission === item.id}
-                variant="ghost"
-                disabled={permissionDisabled}
-                className="sf-ai-permission-option"
-                data-permission={item.id}
-                onClick={() => void choosePermission(item.id)}
-              >
-                <strong>{t(item.name)}</strong>
-                <span>{t(item.detail)}</span>
-              </Button>
-            ))}
-          </>
+          <PermissionMenu
+            permission={permission}
+            disabled={permissionDisabled}
+            onChoose={(value) => void choosePermission(value)}
+          />
         ) : menu?.kind === 'models' ? (
-          <>
-            {verification ? (
-              <div className="sf-ai-model-verification" role="status">
-                {verification.agent ? t('Agent 工具验证通过') : t('Agent 连接验证未通过')}
-              </div>
-            ) : null}
-            {/* Choosing a source only changes the list below; the menu stays open. */}
-            {sources.length > 1 ? (
-              <div className="sf-ai-model-sources" role="radiogroup" aria-label={t('模型来源')}>
-                {sources.map((source) => (
-                  <button
-                    key={source.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={source.id === listed.id}
-                    className="sf-ai-model-source"
-                    onClick={() => setBrowsing(source.id)}
-                  >
-                    {source.label}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-            {listed.models.map((name) => (
-              <Button
-                key={name}
-                role="menuitemradio"
-                aria-checked={listed.id === currentSource && name === settings.model}
-                variant="ghost"
-                disabled={settingsBusy || busy}
-                onClick={() => {
-                  setMenu(null);
-                  void chooseModel(listed.id, {
-                    ...listed.settings,
-                    model: name,
-                    verification:
-                      listed.settings.verification?.model === name
-                        ? listed.settings.verification
-                        : undefined,
-                  });
-                }}
-              >
-                <span className="sf-ai-model-option">{name}</span>
-              </Button>
-            ))}
-            {routesToAgent ? (
-              <div className="sf-ai-model-effort" role="radiogroup" aria-label={t('思考深度')}>
-                <span>{t('思考深度')}</span>
-                {([undefined, 'low', 'medium', 'high'] as const).map((value) => (
-                  <button
-                    key={value ?? 'auto'}
-                    type="button"
-                    role="radio"
-                    aria-checked={effort === value}
-                    disabled={settingsBusy || busy}
-                    onClick={() => void chooseEffort(value)}
-                  >
-                    {value ? { low: t('低'), medium: t('中'), high: t('高') }[value] : t('自动')}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-            <Button role="menuitem" variant="ghost" onClick={openSettings}>
-              <Settings2 size={14} />
-              {t('配置其他模型')}
-            </Button>
-          </>
+          <ModelMenu
+            verification={verification}
+            sources={sources}
+            listed={listed}
+            currentSource={currentSource}
+            model={settings.model}
+            disabled={settingsBusy || busy}
+            showEffort={routesToAgent}
+            effort={effort}
+            onBrowse={setBrowsing}
+            onChoose={(source, value) => {
+              setMenu(null);
+              void chooseModel(source, value);
+            }}
+            onEffort={(value) => void chooseEffort(value)}
+            onSettings={openSettings}
+          />
         ) : (
-          <>
-            {agentProject && agentProject !== PERSONAL_SCOPE
-              ? (['literature', 'code'] as const).map((option) => (
-                  <Button
-                    key={option}
-                    role="menuitemradio"
-                    aria-checked={domain === option}
-                    variant="ghost"
-                    disabled={!!conversation.agentDomain || agentPending}
-                    onClick={() => {
-                      setNewDomain(option);
-                      setMenu(null);
-                    }}
-                  >
-                    {option === 'literature' ? t('文献任务') : t('实验代码任务')}
-                  </Button>
-                ))
-              : null}
-            <Button
-              role="menuitem"
-              variant="ghost"
-              onClick={() => {
-                setMenu(null);
-                setShowContext(true);
-              }}
-            >
-              <Paperclip size={14} />
-              {t('查看当前材料')}
-            </Button>
-            <Button role="menuitem" variant="ghost" onClick={openSettings}>
-              <Settings2 size={14} />
-              {t('模型设置')}
-            </Button>
-          </>
+          <ChatOptionsMenu
+            domains={!!agentProject && agentProject !== PERSONAL_SCOPE}
+            domain={domain}
+            domainLocked={!!conversation.agentDomain || agentPending}
+            onDomain={(option) => {
+              setNewDomain(option);
+              setMenu(null);
+            }}
+            onShowContext={() => {
+              setMenu(null);
+              setShowContext(true);
+            }}
+            onSettings={openSettings}
+          />
         )}
       </Menu>
       {showContext && (
@@ -1759,44 +1663,7 @@ export function AssistantPanel({
           </Button>
         </div>
       ) : null}
-      {goal ? (
-        <div className="sf-agent-goal" role="status" data-status={goal.status}>
-          <span className="sf-agent-goal-dot" aria-hidden="true" />
-          <span className="sf-agent-goal-text">
-            <strong>{t(goalStatus[goal.status])}</strong>
-            <span title={goal.objective}>{goal.objective}</span>
-          </span>
-          <span className="sf-agent-goal-meta">
-            {t('已用 {tokens} token · {minutes} 分钟', {
-              tokens:
-                goal.tokenBudget !== null
-                  ? `${tokens(goal.tokensUsed)} / ${tokens(goal.tokenBudget)}`
-                  : tokens(goal.tokensUsed),
-              minutes: Math.max(1, Math.round(goal.timeUsedSeconds / 60)),
-            })}
-          </span>
-          {goal.status === 'active' ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => void activeTask?.session.goal('set', { status: 'paused' })}
-            >
-              {t('暂停')}
-            </Button>
-          ) : goal.status === 'paused' ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => void activeTask?.session.goal('set', { status: 'active' })}
-            >
-              {t('继续')}
-            </Button>
-          ) : null}
-          <Button variant="ghost" size="sm" onClick={() => void activeTask?.session.goal('clear')}>
-            {goal.status === 'active' || goal.status === 'paused' ? t('结束') : t('关闭')}
-          </Button>
-        </div>
-      ) : null}
+      {goal ? <GoalBar goal={goal} session={activeTask?.session} /> : null}
       {conversation.agentStatus === 'interrupted' && !agentPending && !needsReconnect ? (
         <div className="sf-agent-sandbox-notice" role="status">
           <span>{t('任务已中止。')}</span>
