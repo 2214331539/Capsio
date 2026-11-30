@@ -9,7 +9,7 @@ import type { ResearchBackend } from '../platform/research';
 import { createWorkspaceStore } from '../stores/workspace';
 import { App } from './App';
 import { resetBrowserDocs } from '../platform/docs';
-import { resetDocsRuntimes } from '../workspaces/docs/runtime';
+import { resetDocsRuntimes } from '../features/docs/runtime';
 
 vi.mock('../platform/library', async (original) => {
   const actual = await original<typeof import('../platform/library')>();

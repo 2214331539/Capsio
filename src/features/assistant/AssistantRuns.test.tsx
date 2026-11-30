@@ -2,13 +2,13 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AssistantRuns } from './AssistantRuns';
-import { ExecutionPanel } from '../../workspaces/experiments/ExecutionPanel';
+import { ExecutionPanel } from '../experiments/ExecutionPanel';
 import {
   executionStore,
   experimentApi,
   experimentOutput,
   type Execution,
-} from '../../workspaces/experiments/runtime';
+} from '../experiments/runtime';
 
 afterEach(() => {
   cleanup();

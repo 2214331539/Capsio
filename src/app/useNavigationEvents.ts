@@ -4,8 +4,8 @@ import { locationDefault, type UISession } from './session';
 import { type AppEvents, emit, on } from '../platform/events';
 import type { WorkContext } from '../domain/context';
 import type { WorkspaceStore } from '../stores/workspace';
-import { sameCodeRoot } from '../workspaces/experiments/catalog';
-import { selectExperiment } from '../workspaces/experiments/code-context';
+import { sameCodeRoot } from '../features/experiments/catalog';
+import { selectExperiment } from '../features/experiments/code-context';
 import { storageKeys } from '../domain/storage-keys';
 import { t } from '../i18n';
 

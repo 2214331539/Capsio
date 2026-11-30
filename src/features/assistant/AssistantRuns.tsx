@@ -4,11 +4,11 @@ import { ArrowUpRight, FileText, LoaderCircle, Square } from 'lucide-react';
 import { Button, Dropdown } from '../../components/primitives';
 import { Modal } from '../../components/Modal';
 import { t, translateError } from '../../i18n';
-import { ExecutionPanel } from '../../workspaces/experiments/ExecutionPanel';
-import { statusLabel } from '../../workspaces/experiments/status';
-import { executionStore, experimentApi, openExecution } from '../../workspaces/experiments/runtime';
+import { ExecutionPanel } from '../experiments/ExecutionPanel';
+import { statusLabel } from '../experiments/status';
+import { executionStore, experimentApi, openExecution } from '../experiments/runtime';
 import { errorMessage } from '../../domain/errors';
-import '../../workspaces/experiments/experiments.css';
+import '../experiments/experiments.css';
 
 export function AssistantRuns({
   projectId,

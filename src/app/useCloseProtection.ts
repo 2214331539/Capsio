@@ -1,11 +1,11 @@
 import type { ResearchBackend } from '../platform/research';
 import type { WorkspaceStore } from '../stores/workspace';
 import { cancelChats } from '../features/assistant/chat-runtime';
-import { clearCodeRoot } from '../workspaces/experiments/code-context';
+import { clearCodeRoot } from '../features/experiments/code-context';
 import { confirmAction } from '../components/prompts';
-import { endBackgroundTasks } from '../workspaces/experiments/development';
-import { flushDocs } from '../workspaces/docs/runtime';
-import { flushPaperNotes, notesDirty, notesPending } from '../workspaces/literature/local-session';
+import { endBackgroundTasks } from '../features/experiments/development';
+import { flushDocs } from '../features/docs/runtime';
+import { flushPaperNotes, notesDirty, notesPending } from '../features/literature/local-session';
 import { getCurrentWindow, isTauri, listen } from '../platform/native';
 import {
   getFileRuntime,

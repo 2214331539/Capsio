@@ -19,7 +19,7 @@ import type { WorkspaceStore } from '../../stores/workspace';
 import { Modal } from '../../components/Modal';
 import { nativeLibrary, type LibraryBackend, type LibraryEntry } from '../../platform/library';
 import { appDocs, type DocHit, type DocsBackend } from '../../platform/docs';
-import type { PageSummary } from '../../workspaces/docs/model';
+import type { PageSummary } from '../docs/model';
 import { relativeTime } from '../../i18n/format';
 import { formatShortcut } from '../../platform/shortcuts';
 import './search.css';

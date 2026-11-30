@@ -86,7 +86,7 @@ try {
     const { gitApi } = await import(window.__gitModuleUrl('/src/platform/git.ts'));
     const { browserResearch } = await import(window.__gitModuleUrl('/src/platform/browser.ts'));
     const { experimentCatalog } = await import(
-      window.__gitModuleUrl('/src/workspaces/experiments/catalog.ts')
+      window.__gitModuleUrl('/src/features/experiments/catalog.ts')
     );
     const root = 'F:/fixture/main';
     const other = 'F:/fixture/new-loss';

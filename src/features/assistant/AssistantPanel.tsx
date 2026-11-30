@@ -12,9 +12,9 @@ import { AssistantConversations, type AssistantMenu } from './AssistantConversat
 import { AssistantTranscript } from './AssistantTranscript';
 import { undoTurn } from './undo';
 import { getFileRuntime, reloadDirectorySessions } from '../../editor/sessions';
-import { codeContext } from '../../workspaces/experiments/code-context';
-import { experimentsFor } from '../../workspaces/experiments/catalog';
-import { currentManuscript } from '../../workspaces/writing/manuscripts';
+import { codeContext } from '../experiments/code-context';
+import { experimentsFor } from '../experiments/catalog';
+import { currentManuscript } from '../writing/manuscripts';
 import { Menu } from '../../components/primitives/Menu';
 import { PERSONAL_SCOPE } from '../notes/model';
 import { Modal } from '../../components/Modal';

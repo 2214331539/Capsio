@@ -7,11 +7,11 @@ import { errorMessage } from '../domain/errors';
 import { nativeResearch, openWithSystem } from '../platform/research';
 import { browserCommand, type BrowserTab } from '../platform/browser-pane';
 import { displayPath } from '../platform/os';
-import { BinaryView, NotebookView, TableView, fileKind } from '../workspaces/files/viewers';
-import MarkdownPreview from '../workspaces/files/MarkdownPreview';
-import { BrowserPane } from '../workspaces/literature/BrowserPane';
-import { DocxView, PptxView } from '../workspaces/files/OfficeViews';
-import '../workspaces/files/files.css';
+import { BinaryView, NotebookView, TableView, fileKind } from '../features/files/viewers';
+import MarkdownPreview from '../features/files/MarkdownPreview';
+import { BrowserPane } from '../features/literature/BrowserPane';
+import { DocxView, PptxView } from '../features/files/OfficeViews';
+import '../features/files/files.css';
 import './web-preview.css';
 
 /** A file in one of the project's folders: `root` is the folder, `path` inside it. */

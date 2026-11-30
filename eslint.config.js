@@ -7,8 +7,8 @@ import { defineConfig } from 'eslint/config';
 
 /**
  * The layers, lowest first. domain/ and i18n/ are the base, then platform/ (the only one that
- * talks to Tauri), state, generic components and editors, the reader, the features (workspaces/
- * joins features/ in phase 4), the shell around them, and app/ that wires it all up.
+ * talks to Tauri), state, generic components and editors, the reader, the features, the shell
+ * around them, and app/ that wires it all up.
  */
 const order = [
   ['domain', 'i18n'],
@@ -16,7 +16,7 @@ const order = [
   ['stores'],
   ['components', 'editor'],
   ['reader'],
-  ['features', 'workspaces'],
+  ['features'],
   ['shell'],
   ['app'],
 ];

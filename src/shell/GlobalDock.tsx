@@ -10,7 +10,7 @@ import {
 import { FileText, X } from 'lucide-react';
 import { Mascot } from '../components/ai/Mascot';
 import { useStore } from 'zustand';
-import { DocsWorkspace } from '../workspaces/docs/DocsWorkspace';
+import { DocsWorkspace } from '../features/docs/DocsWorkspace';
 import { Button, segmentThumb } from '../components/primitives';
 import type { WorkContext } from '../domain/context';
 import type { ResearchBackend } from '../platform/research';

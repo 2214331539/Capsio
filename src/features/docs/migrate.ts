@@ -6,7 +6,7 @@ import { useEffect } from 'react';
 import { t } from '../../i18n';
 import type { WorkspaceStore } from '../../stores/workspace';
 import type { DocsBackend } from '../../platform/docs';
-import { isTrashed } from '../../features/notes/model';
+import { isTrashed } from '../notes/model';
 import { markdownToBlocks } from './markdown';
 import { blockId, childrenOf, orderBetween, type Block, type Page } from './model';
 import type { DocsRuntime } from './runtime';

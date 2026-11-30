@@ -28,7 +28,7 @@ import {
   type EnvironmentTask,
   type Interpreter,
 } from './development';
-import '../../features/search/search.css';
+import '../search/search.css';
 
 type Step = 'pick' | 'path' | 'kind' | 'venv' | 'conda';
 type Item = {

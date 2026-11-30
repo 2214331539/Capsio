@@ -7,7 +7,7 @@ import { createWorkspaceStore } from '../stores/workspace';
 import type { WorkspaceBackend } from '../platform/desktop';
 import { browserResearch } from '../platform/browser';
 import { resetBrowserDocs } from '../platform/docs';
-import { resetDocsRuntimes } from '../workspaces/docs/runtime';
+import { resetDocsRuntimes } from '../features/docs/runtime';
 import { preferenceKey, getPreferences, setPreferences } from './preferences';
 import { t, translateError } from './index';
 import catalog from './messages.json';

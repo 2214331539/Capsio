@@ -168,7 +168,7 @@ async function fixture(requestedPaper?: string) {
 }
 it('keeps the sidebar bounded and mounts the PDF in a separate flexible reading area', async () => {
   const style = document.createElement('style');
-  style.textContent = readFileSync('src/workspaces/literature/local-literature.css', 'utf8');
+  style.textContent = readFileSync('src/features/literature/local-literature.css', 'utf8');
   document.head.append(style);
   try {
     const { Host, user } = await fixture();

@@ -6,7 +6,7 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import type { Nodes, PhrasingContent, Root, RootContent } from 'mdast';
-import { mathRemarkPlugins, normalizeMathDelimiters } from '../../features/notes/math';
+import { mathRemarkPlugins, normalizeMathDelimiters } from '../notes/math';
 import { blockId, type Block, type Inline, type Marks } from './model';
 
 // ---------- To Markdown ----------

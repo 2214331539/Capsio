@@ -41,7 +41,7 @@ components/
 - 页面控制业务状态，布局和 primitive 不读写 store、磁盘或模型服务。
 - 桌面只保留主 Topbar；空白区域通过 Tauri 拖动属性操作窗口，关闭按钮发起 close 请求，由 App 的未保存保护决定是否退出。浏览器不显示窗口控制。
 - 窗口外壳在 `src/shell/`：`AppFrame` 排版，`TitleBar` 是标题栏，`Sidebar` 里的 `CenterNavigation` / `ProjectNavigation` / `SidebarFooter` 是两级侧边栏。项目里四个模块（文献、笔记、实验、写作）用带文字的导航项。模块自己的资源（目录树、笔记分组、实验列表、代码和稿件文件树）通过 `useSidebarSlot()` 放进侧边栏下半部分，只在模块可见时放入；分组列表用 `SideGroup` / `SideItem`。模块里的表格页用共享样式 `sf-page`、`sf-table`、`sf-search-field`、`sf-segmented`、`sf-state`（`workspace-primitives.css`）。
-- Files 入口及独立 All files 页面直接移除，不作为隐藏页面保留。`src/workspaces/files/` 是实验 Code 与论文 Manuscript 复用的文件编辑模块，不能据此新增独立文件入口；文件会话、草稿与保存保护继续沿用。
+- Files 入口及独立 All files 页面直接移除，不作为隐藏页面保留。`src/features/files/` 是实验 Code 与论文 Manuscript 复用的文件编辑模块，不能据此新增独立文件入口；文件会话、草稿与保存保护继续沿用。
 - Panel 是无外阴影、无圆角外框的连续工作区域；Section 分组内容；List 表达对象集合；Tree 表达层级关系。表格保留其列语义。
 - Button 接收原生属性与 ref。主要提交用 `primary`，普通操作用 `secondary`，工具栏与导航用 `ghost`。表单内明确指定 `type="submit"` 或 `type="button"`。
 - 图标按钮使用 `iconOnly` 并提供 `aria-label`；`tooltip` 可补充快捷键或不可用原因。提示同时支持悬停、键盘焦点和 Escape，不使用额外布局包装。

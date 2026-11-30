@@ -1,7 +1,7 @@
 import { t } from '../../i18n';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { mathRemarkPlugins, mathRehypePlugins } from '../../features/notes/math';
+import { mathRemarkPlugins, mathRehypePlugins } from '../notes/math';
 
 const remarkPlugins = [remarkGfm, ...mathRemarkPlugins];
 

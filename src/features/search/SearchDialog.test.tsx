@@ -8,7 +8,7 @@ import { createWorkspaceStore } from '../../stores/workspace';
 import { createNote } from '../notes/model';
 import { SearchDialog, searchWorkspace } from './SearchDialog';
 import { memoryDocs } from '../../platform/docs';
-import { newPage } from '../../workspaces/docs/model';
+import { newPage } from '../docs/model';
 import { Keyboard } from 'lucide-react';
 
 const conclusion = () => {

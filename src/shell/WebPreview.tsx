@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { BookOpen, Globe, X } from 'lucide-react';
 import { Button } from '../components/primitives';
 import { t } from '../i18n';
-import { BrowserPane } from '../workspaces/literature/BrowserPane';
+import { BrowserPane } from '../features/literature/BrowserPane';
 import './web-preview.css';
 
 export type WebPreviewTarget = { projectId: string; tabId: string; url: string };

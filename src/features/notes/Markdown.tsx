@@ -20,7 +20,7 @@ function plainText(node: ReactNode): string {
     .join('');
 }
 import { mathRemarkPlugins, mathRehypePlugins, normalizeMathDelimiters } from './math';
-import { openDocTarget, parseBlockLink } from '../../workspaces/docs/blockLink';
+import { openDocTarget, parseBlockLink } from '../docs/blockLink';
 
 const remarkPlugins = [remarkGfm, ...mathRemarkPlugins];
 

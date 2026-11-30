@@ -6,7 +6,7 @@ import { getFileRuntime, notifyFileRuntime } from '../../editor/sessions';
 import { Link2, Save } from 'lucide-react';
 import { Button } from '../../components/primitives';
 import { confirmAction, requestText } from '../../components/prompts';
-import { MarkdownLiveEditor } from '../../features/notes/MarkdownLiveEditor';
+import { MarkdownLiveEditor } from '../notes/MarkdownLiveEditor';
 import { paperNote } from './local-session';
 import type { LibraryBackend, LibraryPaper } from '../../platform/library';
 import type { WorkContext } from '../../domain/context';

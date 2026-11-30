@@ -67,12 +67,8 @@ import {
 } from './local-session';
 import { PaperNotes } from './PaperNotes';
 import { PaperTranslation } from './PaperTranslation';
-import {
-  isTranslationTab,
-  paperOfTab,
-  translationTab,
-} from '../../features/translation/paper-translation';
-import { TranslationIcon, useTranslationStatus } from '../../features/translation/ProgressRing';
+import { isTranslationTab, paperOfTab, translationTab } from '../translation/paper-translation';
+import { TranslationIcon, useTranslationStatus } from '../translation/ProgressRing';
 import { translator } from '../../platform/translator';
 import { skipResumeHint } from '../../reader/resume';
 import { sharedRecord } from '../../reader/shared-record';
