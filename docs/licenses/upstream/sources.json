@@ -144,5 +144,23 @@
   "npm:isarray@1.0.0": {
     "file": "isarray-1.0.0.txt",
     "source": "https://github.com/juliangruber/isarray/blob/v1.0.0/README.md"
+  },
+  "npm:imurmurhash@0.1.4": {
+    "file": "imurmurhash-0.1.4.txt",
+    "source": "https://www.npmjs.com/package/imurmurhash/v/0.1.4"
+  },
+  "npm:natural-compare@1.4.0": {
+    "file": "natural-compare-1.4.0.txt",
+    "source": "https://www.npmjs.com/package/natural-compare/v/1.4.0",
+    "licenseSource": "http://lauri.rooden.ee/mit-license.txt"
+  },
+  "npm:esrecurse@4.3.0": {
+    "file": "esrecurse-4.3.0.txt",
+    "source": "https://www.npmjs.com/package/esrecurse/v/4.3.0"
+  },
+  "npm:@humanfs/types@0.15.0": {
+    "file": "Apache-2.0.txt",
+    "source": "https://www.npmjs.com/package/@humanfs/types/v/0.15.0",
+    "licenseSource": "https://www.apache.org/licenses/LICENSE-2.0.txt"
   }
 }

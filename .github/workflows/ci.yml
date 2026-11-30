@@ -128,7 +128,8 @@ jobs:
           cache: pnpm
           cache-dependency-path: server/pnpm-lock.yaml
       - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile
+        # The app's pnpm workspace sits above server/; without this pnpm installs that instead.
+        run: pnpm install --frozen-lockfile --ignore-workspace
       - name: Server tests
         run: node --test
         env:

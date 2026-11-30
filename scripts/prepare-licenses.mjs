@@ -72,7 +72,9 @@ function collect(ecosystem, name, version, license, directory, source, declared)
           ? '@napi-rs/canvas'
           : name.startsWith('@tauri-apps/cli-')
             ? '@tauri-apps/cli'
-            : null;
+            : name.startsWith('@unrs/resolver-binding-')
+              ? 'unrs-resolver'
+              : null;
     const parent = npmPackages.find((item) => item.name === parentName && item.version === version);
     if (parent)
       notices.push(
