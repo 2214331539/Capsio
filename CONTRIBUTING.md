@@ -55,9 +55,10 @@ pnpm start
 
 ## 代码边界
 
-- 先读 [AGENTS.md](AGENTS.md)、[文档索引](docs/README.md)和相关目录内的说明。
-- React 组件通过 `src/platform/` 的类型化接口调用本机能力，不直接访问磁盘或进程。
-- 原生权限与 IPC 变更同时检查 Rust 命令、`build.rs`、capabilities 和调用端。
+- 先读 [AGENTS.md](AGENTS.md)、[ARCHITECTURE.md](ARCHITECTURE.md)（代码分层、命令注册、错误约定）、[文档索引](docs/README.md)和相关目录内的说明。
+- 前端按层组织，只能引用下层；只有 `src/platform/` 接触 Tauri。`pnpm lint` 会拦下越层引用和平台层以外的 Tauri 引用。
+- 组件用 `useWorkspaceStore()` 取工作区 store，不通过参数往下传；跨组件通知用 `platform/events.ts` 的事件表；localStorage 的键名登记在 `domain/storage-keys.ts`。
+- 原生权限与 IPC 变更同时检查 Rust 命令、`build.rs`、capabilities 和调用端；`command_registry` 测试会检查三处是否一致。需要按种类判断的 Rust 错误用 `AppError`（`src-tauri/src/error.rs`）。
 - 文件保存、PDF 与笔记配对、冲突检查、运行身份及进程终止属于数据保护契约，不得绕过。
 - UI 复用现有 primitives、语义变量与 [UI/UX 规范](docs/UI-UX/README.md)。主题或页面切换不能清空草稿、会话或运行状态。
 - 错误、未实现功能和权限拒绝必须如实显示；不得用模拟成功、假数据或静默降级替代真实行为。
@@ -69,18 +70,19 @@ pnpm start
 
 ```powershell
 pnpm check
+pnpm lint
 pnpm format:check
 pnpm test --maxWorkers=2
 pnpm test:ui
 cargo fmt --all --check
-cargo test --workspace --locked
+cargo test --workspace --locked -- --test-threads=1
 cargo clippy --workspace --all-targets --locked -- -D warnings
 git diff --check
 ```
 
 前端格式遵循 Prettier；可以对修改的文件运行 `pnpm exec prettier --write <files>`。不要为小修复重排无关文件。
 
-`pnpm test:ui` 会启动一个临时 Vite 服务，依次检查实验、Git、PDF 和图片输入夹具，完成或失败后关闭它自己创建的服务。可用 `pnpm test:ui reader`、`pnpm test:ui experiments` 或 `pnpm test:ui git` 单独运行。已有预览服务可通过 `CAPSIO_UI_URL` 复用，脚本不会关闭该服务。报告和截图写入已忽略的 `.test-artifacts/`。
+`pnpm test:ui` 会启动一个临时 Vite 服务，依次运行协作、实验、Git、阅读器、AI 助手、笔记六组夹具检查，完成或失败后关闭它自己创建的服务。可用 `pnpm test:ui reader` 这样的写法单独运行一组（`collaboration`、`experiments`、`git`、`reader`、`assistant`、`notes`）。已有预览服务可通过 `CAPSIO_UI_URL` 复用，脚本不会关闭该服务。报告和截图写入已忽略的 `.test-artifacts/`。
 
 浏览器验证使用受 pnpm lockfile 管理的 Playwright（Apache-2.0，仅开发依赖，不打包进应用）。Windows 默认使用已安装的 Edge；其他平台先执行 `pnpm exec playwright install chromium`。`CAPSIO_BROWSER_CHANNEL=chromium` 选择 Playwright 浏览器，`CAPSIO_BROWSER_PATH` 可以指定本机浏览器路径。CI 使用 Chromium，不依赖开发者私有的 `.test-tools/` 目录或固定 C 盘路径。上述测试不会请求真实模型服务。
 
