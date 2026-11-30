@@ -7,7 +7,8 @@ import { createWorkspaceStore } from '../../stores/workspace';
 import type { ResearchBackend } from '../../platform/research';
 import type { FileSession } from '../../editor/sessions';
 import { getFileSession } from '../../editor/sessions';
-import { ExperimentWorkspace, ConfigurationForm } from './ExperimentWorkspace';
+import { ExperimentWorkspace } from './ExperimentWorkspace';
+import { ConfigurationForm } from './ConfigurationForm';
 import { ExperimentRuns } from './ExperimentRuns';
 import { ViewTransition } from '../../components/workspace/ViewTransition';
 import {

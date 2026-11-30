@@ -6,7 +6,7 @@ import { createWorkspaceStore } from '../../stores/workspace';
 import { ExperimentManager } from './ExperimentManager';
 import { experimentCatalog, sameCodeRoot } from './catalog';
 import { codeContext, selectExperiment } from './code-context';
-import { ConfigurationForm } from './ExperimentWorkspace';
+import { ConfigurationForm } from './ConfigurationForm';
 import { developmentStore } from './development';
 import { clearToasts } from '../../components/feedback';
 vi.mock('../../components/prompts', () => ({
