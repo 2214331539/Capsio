@@ -218,7 +218,7 @@ pub async fn agent_context<R: tauri::Runtime>(
         let mut snapshot = collect(&state.files, &root, &private_data, path.as_deref())?;
         if domain == "literature" {
             if let Some(id) = resource_id {
-                let library = app.state::<crate::library::LibraryState>();
+                let library = app.state::<crate::literature::library::LibraryState>();
                 if let Some(binding) = library.service.binding(&project_id, &id)? {
                     match library.service.note(&project_id, &id) {
                         Ok(note) => {

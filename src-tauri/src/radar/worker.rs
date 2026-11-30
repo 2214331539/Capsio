@@ -6,8 +6,8 @@ use super::sources::{Query, Source};
 use super::store::Store;
 use super::{account, highlights, run_project, Clock, Outside, State, NO_MODEL};
 use crate::ai::TextModel;
-use crate::library::LibraryState;
-use crate::scholar::{OpenAlex, Work};
+use crate::literature::library::LibraryState;
+use crate::literature::scholar::{OpenAlex, Work};
 use crate::AppState;
 use serde_json::json;
 use std::path::PathBuf;
@@ -101,7 +101,10 @@ impl Outside for Live {
         match query.source {
             Source::Arxiv => {
                 self.arxiv_turn();
-                tauri::async_runtime::block_on(crate::scholar::arxiv_newest(&query.text, 50))
+                tauri::async_runtime::block_on(crate::literature::scholar::arxiv_newest(
+                    &query.text,
+                    50,
+                ))
             }
             Source::OpenAlex => {
                 self.openalex(self.scholar.search(&query.text, Some(&query.since), 25))
@@ -112,7 +115,7 @@ impl Outside for Live {
     fn identify(&self, hint: &Hint) -> Result<Option<Work>, String> {
         if let Some(id) = &hint.arxiv {
             self.arxiv_turn();
-            return tauri::async_runtime::block_on(crate::scholar::arxiv_ids(&[id]))
+            return tauri::async_runtime::block_on(crate::literature::scholar::arxiv_ids(&[id]))
                 .map(|works| works.into_iter().next());
         }
         if let Some(doi) = &hint.doi {

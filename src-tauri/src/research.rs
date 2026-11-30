@@ -224,7 +224,7 @@ fn project_places(
     places.push(writing_root(storage, files, project)?);
     places.push(ai_root(storage, project)?);
     places.push(project_root(storage, files, project)?);
-    places.push(crate::attachments::root(storage, project)?);
+    places.push(crate::documents::attachments::root(storage, project)?);
     Ok(places
         .into_iter()
         .filter_map(|place| place.canonicalize().ok())
@@ -373,7 +373,7 @@ pub async fn project_folders(
     project_id: String,
 ) -> Result<ProjectFolders, String> {
     let (storage, files) = (state.storage.clone(), state.files.clone());
-    let literature = tauri::Manager::state::<crate::library::LibraryState>(&app)
+    let literature = tauri::Manager::state::<crate::literature::library::LibraryState>(&app)
         .service
         .root(&project_id)
         .ok()

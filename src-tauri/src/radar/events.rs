@@ -186,7 +186,7 @@ mod tests {
     use super::super::judge::Budget;
     use super::super::tests::{clock, Fake};
     use super::*;
-    use crate::scholar::{Kind, Work};
+    use crate::literature::scholar::{Kind, Work};
 
     fn post(id: &str, source: &str, score: i64, day: &str) -> Pick {
         Pick {

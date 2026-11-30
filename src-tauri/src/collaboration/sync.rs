@@ -216,7 +216,10 @@ pub(crate) async fn sync(
         Domain::Asset,
         device.data().join("note-assets").join(project),
     );
-    roots.insert(Domain::Doc, crate::docs::folder(device.data(), project)?);
+    roots.insert(
+        Domain::Doc,
+        crate::documents::docs::folder(device.data(), project)?,
+    );
     // Older servers know neither; until they do, these folders stay on this device.
     if remote.supports("writing").await? {
         roots.insert(
@@ -529,7 +532,7 @@ pub(crate) async fn sync(
                 (Ok(local_page), Ok(remote_page)) => {
                     let base = doc_base(device.data(), project, path);
                     let (page, conflicts) =
-                        crate::docs::merge(base.as_ref(), &local_page, &remote_page);
+                        crate::documents::docs::merge(base.as_ref(), &local_page, &remote_page);
                     serde_json::to_vec(&page)
                         .ok()
                         .map(|bytes| (bytes, conflicts))
@@ -1475,8 +1478,8 @@ mod tests {
                 .map(|block| block["content"][0]["text"].as_str().unwrap().to_owned())
                 .collect()
         };
-        let docs_a = crate::docs::folder(a.storage.directory(), PROJECT).unwrap();
-        let docs_b = crate::docs::folder(b.storage.directory(), PROJECT).unwrap();
+        let docs_a = crate::documents::docs::folder(a.storage.directory(), PROJECT).unwrap();
+        let docs_b = crate::documents::docs::folder(b.storage.directory(), PROJECT).unwrap();
         a.sync(&server).await;
         write(
             docs_a.join("page-1.json"),

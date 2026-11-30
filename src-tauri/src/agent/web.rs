@@ -385,24 +385,26 @@ async fn papers(query: &str, source: Option<&str>, limit: usize) -> Result<Value
     if query.is_empty() || query.chars().count() > 500 {
         return Err("检索词为空或过长。".into());
     }
-    let by_id = crate::scholar::arxiv_id(query).filter(|_| !query.contains(' '));
+    let by_id = crate::literature::scholar::arxiv_id(query).filter(|_| !query.contains(' '));
     let doi = query
         .trim_start_matches("https://doi.org/")
         .trim_start_matches("doi:")
         .trim();
     let from_arxiv = source == Some("arxiv") || by_id.is_some();
     let works = match (&by_id, from_arxiv) {
-        (Some(id), _) => crate::scholar::arxiv_ids(&[id]).await?,
-        (None, true) => crate::scholar::arxiv_search(&format!("all:{query}"), limit).await?,
+        (Some(id), _) => crate::literature::scholar::arxiv_ids(&[id]).await?,
+        (None, true) => {
+            crate::literature::scholar::arxiv_search(&format!("all:{query}"), limit).await?
+        }
         (None, false) if doi.starts_with("10.") && doi.contains('/') => {
-            crate::scholar::OpenAlex::direct()
+            crate::literature::scholar::OpenAlex::direct()
                 .doi(doi)
                 .await?
                 .into_iter()
                 .collect()
         }
         (None, false) => {
-            crate::scholar::OpenAlex::direct()
+            crate::literature::scholar::OpenAlex::direct()
                 .search(query, None, limit)
                 .await?
         }
@@ -412,7 +414,7 @@ async fn papers(query: &str, source: Option<&str>, limit: usize) -> Result<Value
 }
 
 /// What the Agent is shown of a paper.
-fn paper_view(work: &crate::scholar::Work) -> Value {
+fn paper_view(work: &crate::literature::scholar::Work) -> Value {
     json!({
         "title": work.title,
         "authors": work.authors.iter().take(8).collect::<Vec<_>>(),
@@ -462,7 +464,7 @@ mod tests {
 
     #[test]
     fn papers_show_the_agent_who_when_where_and_a_bounded_abstract() {
-        let work = crate::scholar::Work {
+        let work = crate::literature::scholar::Work {
             title: "Attention Is All You Need".into(),
             authors: (0..10).map(|i| format!("Author {i}")).collect(),
             summary: "x".repeat(2000),

@@ -8,7 +8,7 @@ use super::events;
 use super::judge::{threshold, Budget};
 use super::store::{Action, Entry, Pick, Stage, Store};
 use super::{Clock, Outside};
-use crate::scholar::Kind;
+use crate::literature::scholar::Kind;
 use std::collections::HashMap;
 
 pub(crate) const SIZE: usize = 15;
@@ -94,7 +94,7 @@ pub(crate) fn make(
 mod tests {
     use super::super::tests::{clock, project_store, Fake};
     use super::*;
-    use crate::scholar::Work;
+    use crate::literature::scholar::Work;
 
     fn made(store: &Store, outside: &Fake, day: &str, hour: u32) -> Option<usize> {
         let mut budget = Budget::today(store, "p", day).unwrap();

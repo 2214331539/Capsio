@@ -78,7 +78,7 @@ pub(super) fn unique_folder(root: &Path, base: &str) -> String {
 /// Unpacks a zip into a new folder of the project. A single top folder that holds
 /// everything (what zipping a folder produces) is not kept.
 pub(super) fn unpack(zip: &[u8], root: &Path, hint: &str) -> Result<Imported, String> {
-    let items = crate::archive::list(zip, ZIP_ENTRIES)?;
+    let items = crate::documents::archive::list(zip, ZIP_ENTRIES)?;
     let mut files = Vec::new();
     let mut total = 0u64;
     for item in &items {
@@ -118,7 +118,7 @@ pub(super) fn unpack(zip: &[u8], root: &Path, hint: &str) -> Result<Imported, St
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
-            std::fs::write(&path, crate::archive::extract(zip, item)?)
+            std::fs::write(&path, crate::documents::archive::extract(zip, item)?)
                 .map_err(|e| e.to_string())?;
         }
         std::fs::rename(&staging, root.join(&folder)).map_err(|e| e.to_string())

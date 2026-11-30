@@ -12,7 +12,7 @@
 //! small claim file beside the translations, and the others leave those alone.
 use crate::ai::TextModel as Model;
 use crate::ipc::trusted;
-use crate::library::LibraryState;
+use crate::literature::library::LibraryState;
 use crate::AppState;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};

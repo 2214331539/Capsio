@@ -75,7 +75,7 @@ fn launchable<R: tauri::Runtime>(
         .state::<crate::data_location::DataLocation>()
         .container
         .join("yita");
-    let dir = crate::translator::runnable(dir, Path::new(name), &stamp, &copies)?;
+    let dir = crate::translation::translator::runnable(dir, Path::new(name), &stamp, &copies)?;
     Ok(dir.join(name))
 }
 
@@ -171,12 +171,12 @@ async fn ensure_started<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<
                                     let _ = responses.send(json!({"type":"conversationResult", "id":id, "error":"并行请求过多，请稍后重试。"}));
                                     continue;
                                 }
-                                let request = serde_json::from_value::<crate::translation_window::ConversationRequest>(message["request"].clone());
+                                let request = serde_json::from_value::<crate::translation::translation_window::ConversationRequest>(message["request"].clone());
                                 let app = host.clone();
                                 let output = responses.clone();
                                 tasks.spawn(async move {
                                     let result = match request {
-                                        Ok(request) => crate::translation_window::conversation(&app, request).await,
+                                        Ok(request) => crate::translation::translation_window::conversation(&app, request).await,
                                         Err(error) => Err(format!("翻译问答协议错误：{error}")),
                                     };
                                     let reply = match result {

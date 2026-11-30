@@ -80,7 +80,7 @@ pub(crate) fn seeds(
             (title, _) => {
                 let hint = Hint {
                     title: title.unwrap_or_else(|| title_from_path(&paper.path)),
-                    arxiv: crate::scholar::arxiv_id(stem(&paper.path)),
+                    arxiv: crate::literature::scholar::arxiv_id(stem(&paper.path)),
                     doi: field("doi"),
                 };
                 match store.seed(&paper.fingerprint)? {
@@ -111,7 +111,7 @@ pub(crate) fn seeds(
             }
         };
         if !title.is_empty() {
-            let arxiv = crate::scholar::arxiv_id(stem(&paper.path));
+            let arxiv = crate::literature::scholar::arxiv_id(stem(&paper.path));
             seeds.push(Seed {
                 fingerprint: paper.fingerprint.clone(),
                 title,
@@ -135,7 +135,7 @@ fn stem(path: &str) -> &str {
 /// Memory`. A name that is only an arXiv id says nothing until it is looked up.
 fn title_from_path(path: &str) -> String {
     let stem = stem(path);
-    if crate::scholar::arxiv_id(stem).is_some() {
+    if crate::literature::scholar::arxiv_id(stem).is_some() {
         return String::new();
     }
     let stem = match stem.rsplit_once(" (") {
@@ -188,7 +188,7 @@ mod tests {
         let outside = Fake::default();
         outside.found.borrow_mut().insert(
             "Graph RAG".into(),
-            crate::scholar::Work {
+            crate::literature::scholar::Work {
                 title: "Graph RAG: Retrieval".into(),
                 summary: "About graphs.".into(),
                 ..Default::default()

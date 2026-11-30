@@ -6,18 +6,16 @@ use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
 mod agent;
 mod ai;
-mod attachments;
 mod browser;
 mod collaboration;
 mod credentials;
 mod data_location;
-mod docs;
-mod translation_window;
+mod documents;
+mod literature;
+mod translation;
 mod tray;
 mod updates;
-mod weblink;
 mod webview_profile;
-mod yita;
 pub use data_location::migrate_offline as migrate_storage_offline;
 mod code;
 mod experiments;
@@ -27,26 +25,18 @@ mod local_process;
 #[cfg(unix)]
 mod unix_process;
 pub use experiments::runner::run as run_managed_experiment;
-mod archive;
 #[cfg(test)]
 mod command_registry;
 #[cfg(test)]
 mod ipc_smoke;
-mod library;
-mod library_import;
 #[cfg(debug_assertions)]
 mod literature_smoke;
 mod network;
-mod notes;
 #[cfg(test)]
 mod path_cases;
 mod radar;
-mod reader;
 mod remote;
 mod research;
-mod scholar;
-mod translator;
-mod writing;
 
 struct AppState {
     storage: Arc<Storage>,
@@ -120,7 +110,7 @@ async fn workspace_save<R: tauri::Runtime>(
         if ["model", "translation"].iter().any(|key| {
             current.as_ref().map(|data| &data["settings"][key]) != Some(&saved["settings"][key])
         }) {
-            yita::refresh(&app);
+            translation::yita::refresh(&app);
         }
         Ok(saved)
     })
@@ -262,12 +252,12 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(browser::BrowserState::default())
-        .manage(translation_window::WindowState::default())
-        .manage(yita::YitaState::default())
+        .manage(translation::translation_window::WindowState::default())
+        .manage(translation::yita::YitaState::default())
         .manage(agent::papers::PaperState::default())
-        .manage(library_import::ImportState::default())
+        .manage(literature::library_import::ImportState::default())
         .manage(remote::RemoteState::default())
-        .manage(translator::TranslatorState::default())
+        .manage(translation::translator::TranslatorState::default())
         .manage(radar::worker::RadarState::default())
         .manage(agent::account::AccountState::default())
         .on_window_event(|window, event| {
@@ -281,7 +271,7 @@ pub fn run() {
                     .close_owner(window.label());
             }
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
-                yita::stop(window.app_handle());
+                translation::yita::stop(window.app_handle());
             }
             // Projects open inside the main window; closing it takes its browser tabs,
             // terminals, Python checks and AI engines with it.
@@ -324,7 +314,7 @@ pub fn run() {
                 .path()
                 .data_dir()?
                 .join("capsio-desktop-sample/workspace");
-            app.manage(library::LibraryState::new(directory.clone()));
+            app.manage(literature::library::LibraryState::new(directory.clone()));
             app.manage(agent::AgentState::default());
             app.manage(ai::stream::ChatState::default());
             app.manage(experiments::ExperimentState::new(
@@ -363,10 +353,10 @@ pub fn run() {
                 .build()?;
             if !isolated_smoke {
                 tray::install(app.handle())?;
-                translator::start(app.handle());
+                translation::translator::start(app.handle());
                 radar::worker::start(app.handle());
             }
-            yita::refresh(app.handle());
+            translation::yita::refresh(app.handle());
             #[cfg(debug_assertions)]
             if isolated_smoke && std::env::var_os("CAPSIO_NATIVE_UI").is_none() {
                 literature_smoke::start(app.handle().clone());
@@ -376,19 +366,19 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             updates::updates_configured,
             updates::updates_prepare,
-            library::library_choose,
-            library::library_command,
-            library::library_open,
-            library::library_pdf,
-            library::library_read_file,
-            library::library_note,
-            library::library_record,
-            library::library_references,
-            library_import::library_import_sources,
-            library_import::library_import_pick,
-            library_import::library_import_preview,
-            library_import::library_import_run,
-            library_import::library_import_cancel,
+            literature::library::library_choose,
+            literature::library::library_command,
+            literature::library::library_open,
+            literature::library::library_pdf,
+            literature::library::library_read_file,
+            literature::library::library_note,
+            literature::library::library_record,
+            literature::library::library_references,
+            literature::library_import::library_import_sources,
+            literature::library_import::library_import_pick,
+            literature::library_import::library_import_preview,
+            literature::library_import::library_import_run,
+            literature::library_import::library_import_cancel,
             remote::remote_hosts,
             remote::remote_connect,
             remote::remote_disconnect,
@@ -400,13 +390,13 @@ pub fn run() {
             remote::remote_rename,
             remote::remote_delete,
             remote::remote_terminal,
-            translator::translation_status,
-            translator::translation_open,
-            translator::translation_pdf,
-            translator::translation_retranslate,
-            translator::translation_resume,
-            translator::translation_save,
-            translator::translation_reveal,
+            translation::translator::translation_status,
+            translation::translator::translation_open,
+            translation::translator::translation_pdf,
+            translation::translator::translation_retranslate,
+            translation::translator::translation_resume,
+            translation::translator::translation_save,
+            translation::translator::translation_reveal,
             radar::commands::radar_visit,
             radar::commands::radar_view,
             radar::commands::radar_feedback,
@@ -415,12 +405,12 @@ pub fn run() {
             radar::commands::radar_note,
             radar::commands::radar_context,
             radar::commands::radar_digest,
-            notes::note_image,
-            library::library_external,
-            library::library_import_bytes,
+            documents::notes::note_image,
+            literature::library::library_external,
+            literature::library::library_import_bytes,
             browser::browser_command,
-            translation_window::translation_window,
-            yita::translation_service,
+            translation::translation_window::translation_window,
+            translation::yita::translation_service,
             workspace_load,
             workspace_save,
             workspace_restore,
@@ -441,35 +431,35 @@ pub fn run() {
             research::research_read_binary,
             research::research_reveal,
             research::project_folders,
-            attachments::doc_attachment,
-            weblink::web_link_preview,
-            weblink::web_link_import,
+            documents::attachments::doc_attachment,
+            literature::weblink::web_link_preview,
+            literature::weblink::web_link_import,
             research::research_locate,
             research::research_open_system,
             research::research_restore_file,
-            writing::writing_tex_status,
-            writing::writing_compile,
-            writing::writing_cancel,
-            writing::writing_pdf,
-            writing::writing_synctex,
-            writing::writing_export_pdf,
-            writing::writing_import_zip,
-            writing::writing_clone,
-            writing::writing_export_source,
-            docs::docs_list,
-            docs::docs_read,
-            docs::docs_write,
-            docs::docs_purge,
-            docs::docs_search,
-            docs::docs_history,
-            docs::docs_merge,
-            docs::docs_export,
-            docs::docs_save_file,
-            docs::docs_import,
-            docs::docs_agent_respond,
+            documents::writing::writing_tex_status,
+            documents::writing::writing_compile,
+            documents::writing::writing_cancel,
+            documents::writing::writing_pdf,
+            documents::writing::writing_synctex,
+            documents::writing::writing_export_pdf,
+            documents::writing::writing_import_zip,
+            documents::writing::writing_clone,
+            documents::writing::writing_export_source,
+            documents::docs::docs_list,
+            documents::docs::docs_read,
+            documents::docs::docs_write,
+            documents::docs::docs_purge,
+            documents::docs::docs_search,
+            documents::docs::docs_history,
+            documents::docs::docs_merge,
+            documents::docs::docs_export,
+            documents::docs::docs_save_file,
+            documents::docs::docs_import,
+            documents::docs::docs_agent_respond,
             research::research_import_pdf,
             research::research_read_pdf,
-            reader::reader_outline,
+            literature::reader::reader_outline,
             research::research_git_status,
             research::research_git_diff,
             git::code_git_inspect,

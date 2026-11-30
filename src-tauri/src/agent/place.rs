@@ -91,7 +91,7 @@ pub fn surroundings<R: tauri::Runtime>(
         .canonicalize()
         .map_err(|e| e.to_string())?;
     let literature = app
-        .state::<crate::library::LibraryState>()
+        .state::<crate::literature::library::LibraryState>()
         .service
         .root(project_id)
         .ok()

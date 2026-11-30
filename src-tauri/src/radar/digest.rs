@@ -5,7 +5,7 @@
 use super::judge::{json_in, Budget, SPENT};
 use super::store::{Pick, Store};
 use super::{Clock, Outside};
-use crate::scholar::Kind;
+use crate::literature::scholar::Kind;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 

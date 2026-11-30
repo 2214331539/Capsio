@@ -26,7 +26,7 @@ pub fn seed_ui(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>>
     data["revision"] = 1.into();
     data["projects"] = serde_json::json!([{"id":"smoke-project","name":"Capsio v0.4 验收","question":"Isolated fixture","createdAt":"2026-09-26","space":"personal"}]);
     storage.save(data, 0).map_err(std::io::Error::other)?;
-    app.state::<crate::library::LibraryState>()
+    app.state::<crate::literature::library::LibraryState>()
         .service
         .mount("smoke-project", &root)
         .map_err(std::io::Error::other)?;
@@ -73,7 +73,10 @@ fn run(app: &tauri::AppHandle) -> Result<Vec<crate::browser::BrowserTab>, String
         include_bytes!("../tests/fixtures/mvp.pdf"),
     )
     .map_err(|e| e.to_string())?;
-    let service = app.state::<crate::library::LibraryState>().service.clone();
+    let service = app
+        .state::<crate::literature::library::LibraryState>()
+        .service
+        .clone();
     service.mount("smoke-project", &root)?;
     let paper = service.open("smoke-project", "smoke.pdf")?;
     service.save_note("smoke-project", &paper.id, "# Native test note", None, None)?;

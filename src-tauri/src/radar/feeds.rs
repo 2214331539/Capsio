@@ -7,7 +7,7 @@
 use super::profile::Profile;
 use super::store::Store;
 use super::{Clock, Outside};
-use crate::scholar::{Kind, Work};
+use crate::literature::scholar::{Kind, Work};
 use roxmltree::{Document, Node, ParsingOptions};
 use serde::Deserialize;
 use std::collections::HashMap;

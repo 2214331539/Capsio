@@ -7,7 +7,7 @@ use super::library::Seed;
 use super::profile::Profile;
 use super::store::{Action, Stage, Store};
 use super::Clock;
-use crate::scholar::{Kind, Work};
+use crate::literature::scholar::{Kind, Work};
 use std::collections::{HashMap, HashSet};
 
 /// The closest papers per pass that go on to the model.

@@ -1,5 +1,5 @@
 //! The project's documents for the agent. Pages are read and written by the window, in their own
-//! format (`crate::docs::ask_window`); writes pass through approval in ask mode, like notes did.
+//! format (`crate::documents::docs::ask_window`); writes pass through approval in ask mode, like notes did.
 use super::*;
 
 pub fn specifications() -> Vec<Value> {
@@ -47,7 +47,7 @@ pub fn operate<R: tauri::Runtime>(
             "doc",
         )?;
     }
-    crate::docs::ask_window(app, project, tool, args)
+    crate::documents::docs::ask_window(app, project, tool, args)
 }
 
 /// What the approval card shows: the page title and the Markdown that will be written.

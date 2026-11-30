@@ -55,10 +55,10 @@ pub fn install<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> {
                     }
                     // Read authoritative Yita settings; native check menus toggle before this callback.
                     let action = if id == "selection" {
-                        let status = crate::yita::command(&host, json!({"type":"status"})).await?;
+                        let status = crate::translation::yita::command(&host, json!({"type":"status"})).await?;
                         json!({"type":"enabled", "enabled": !status["enabled"].as_bool().ok_or("翻译状态无效。")?})
                     } else { json!({"type":id}) };
-                    crate::yita::command(&host, action).await.map(|_| ())
+                    crate::translation::yita::command(&host, action).await.map(|_| ())
                 }.await;
                 if let Err(error) = result {
                     rfd::AsyncMessageDialog::new().set_title("Capsio 翻译").set_description(error).set_level(rfd::MessageLevel::Error).show().await;

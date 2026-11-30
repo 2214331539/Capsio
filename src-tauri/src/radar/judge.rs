@@ -9,7 +9,7 @@ use super::library::Seed;
 use super::profile::Profile;
 use super::store::{Pick, Stage, Store};
 use super::Outside;
-use crate::scholar::Kind;
+use crate::literature::scholar::Kind;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::json;
@@ -443,7 +443,7 @@ mod tests {
         let (_dir, store) = project_store(&["paper", "post"]);
         store
             .add_works(
-                &[crate::scholar::Work {
+                &[crate::literature::scholar::Work {
                     id: "news".into(),
                     kind: Kind::News,
                     ..Default::default()

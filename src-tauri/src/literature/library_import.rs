@@ -3,7 +3,7 @@
 //! are not copied twice; references and highlights go into each paper's record
 //! and a `references.bib` beside them.
 use crate::ipc::trusted;
-use crate::library::{project, LibraryState};
+use crate::literature::library::{project, LibraryState};
 use crate::AppState;
 use capsio_core::library::LocalLibrary;
 use capsio_core::paths::{replace_refused, windows_device};

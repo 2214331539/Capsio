@@ -510,7 +510,7 @@ pub(crate) fn navigate(
                             .to_string_lossy(),
                     );
                 if let Ok(Some(root)) = app
-                    .state::<crate::library::LibraryState>()
+                    .state::<crate::literature::library::LibraryState>()
                     .service
                     .root(&tab.project_id)
                 {

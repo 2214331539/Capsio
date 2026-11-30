@@ -1,4 +1,4 @@
-use crate::{library::LibraryState, AppState};
+use crate::{literature::library::LibraryState, AppState};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use capsio_core::research::reject_links;
 use serde::Deserialize;

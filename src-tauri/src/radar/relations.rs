@@ -9,7 +9,7 @@ use super::library::{Hint, Seed};
 use super::sources::WINDOW_DAYS;
 use super::store::Store;
 use super::{Clock, Outside};
-use crate::scholar::{normalized_title, Work};
+use crate::literature::scholar::{normalized_title, Work};
 
 /// Library papers matched to OpenAlex per pass, so a large library fills in over a few passes.
 const LOOKUPS: usize = 10;
@@ -117,7 +117,7 @@ mod tests {
     use super::super::store::Stage;
     use super::super::tests::{clock, Fake};
     use super::*;
-    use crate::scholar::Work;
+    use crate::literature::scholar::Work;
 
     fn seed(title: &str, doi: Option<&str>) -> Seed {
         Seed {

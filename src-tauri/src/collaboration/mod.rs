@@ -448,7 +448,7 @@ pub async fn collaboration_login<R: tauri::Runtime>(
     .await?;
     let current = signed_in(&state, endpoint, &result)?;
     // Translation runs on the official model once signed in.
-    crate::yita::refresh(view.app_handle());
+    crate::translation::yita::refresh(view.app_handle());
     Ok(current)
 }
 
@@ -487,7 +487,7 @@ pub async fn collaboration_sign_in<R: tauri::Runtime>(
     };
     let result = request_json(&endpoint, path, reqwest::Method::POST, None, Some(body)).await?;
     let current = signed_in(&state, endpoint, &result)?;
-    crate::yita::refresh(view.app_handle());
+    crate::translation::yita::refresh(view.app_handle());
     Ok(current)
 }
 
@@ -592,7 +592,7 @@ pub async fn collaboration_logout<R: tauri::Runtime>(
         .await;
     }
     clear_auth(&state)?;
-    crate::yita::refresh(view.app_handle());
+    crate::translation::yita::refresh(view.app_handle());
     snapshot(&state)
 }
 
@@ -1018,7 +1018,7 @@ pub async fn collaboration_sync_project<R: tauri::Runtime>(
         return Err("此设备上的项目同步已关闭。".into());
     }
     let _ = app.emit("collaboration-updated", json!({"projectId": project_id}));
-    let library = app.state::<crate::library::LibraryState>();
+    let library = app.state::<crate::literature::library::LibraryState>();
     // New literature folders stay with the rest of the data, on the disk the user chose.
     let documents = app
         .state::<crate::data_location::DataLocation>()
@@ -1088,7 +1088,7 @@ fn with_device<R: tauri::Runtime, T>(
     action: impl FnOnce(&sync::Device<'_>) -> Result<T, String>,
 ) -> Result<T, String> {
     let state = app.state::<AppState>();
-    let library = app.state::<crate::library::LibraryState>();
+    let library = app.state::<crate::literature::library::LibraryState>();
     let device = sync::Device {
         storage: &state.storage,
         files: &state.files,

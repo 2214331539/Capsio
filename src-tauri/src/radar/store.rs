@@ -2,7 +2,7 @@
 //! syncs; clearing the recommendation data deletes the file.
 
 use super::digest::Digest;
-use crate::scholar::Work;
+use crate::literature::scholar::Work;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -837,7 +837,7 @@ impl Store {
         Ok(rows
             .filter_map(Result::ok)
             .filter_map(|json| serde_json::from_str::<Work>(&json).ok())
-            .filter(|work| work.kind != crate::scholar::Kind::Paper)
+            .filter(|work| work.kind != crate::literature::scholar::Kind::Paper)
             .collect())
     }
 

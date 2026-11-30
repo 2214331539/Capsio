@@ -2,7 +2,7 @@
 //! `note-assets/<project>/attachments/<id>/<name>`, which syncs with the
 //! project's other note assets, and previewed in the center like project files.
 
-use super::AppState;
+use crate::AppState;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use capsio_core::paths::replace_refused;
 use serde::{Deserialize, Serialize};

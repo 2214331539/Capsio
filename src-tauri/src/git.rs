@@ -230,7 +230,8 @@ pub(crate) fn resolve(
     if let Some(selected) = selected {
         let requested = canonical(selected)?;
         // Document attachments live with the note assets, outside the projects folder.
-        if crate::attachments::root(storage, project).is_ok_and(|root| root == requested) {
+        if crate::documents::attachments::root(storage, project).is_ok_and(|root| root == requested)
+        {
             return Ok(requested);
         }
         protect_internal_data(storage, &requested)?;

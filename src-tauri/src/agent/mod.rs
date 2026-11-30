@@ -534,7 +534,7 @@ fn conversation_root<R: tauri::Runtime>(
     // their turns still work in the AI workspace (place.rs).
     let legacy = domain == "literature"
         && bound.as_ref().is_some_and(|bound| {
-            app.state::<super::library::LibraryState>()
+            app.state::<crate::literature::library::LibraryState>()
                 .service
                 .root(project)
                 .ok()

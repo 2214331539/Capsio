@@ -38,7 +38,7 @@ pub fn release_main_window(app: &tauri::AppHandle) {
     if let Some(papers) = app.try_state::<crate::agent::papers::PaperState>() {
         papers.close_owner("main");
     }
-    crate::yita::stop(app);
+    crate::translation::yita::stop(app);
     crate::browser::close_owner(app, "main");
     if let Some(terminal) = app.try_state::<crate::experiments::terminal::TerminalState>() {
         terminal.close_all();

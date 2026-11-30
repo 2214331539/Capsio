@@ -112,7 +112,7 @@ pub(crate) fn raise(
 mod tests {
     use super::super::tests::{clock, project_store};
     use super::*;
-    use crate::scholar::Work;
+    use crate::literature::scholar::Work;
 
     #[test]
     fn citing_papers_followed_authors_and_outstanding_scores_are_told_twice_a_day_at_most() {

@@ -350,5 +350,5 @@ mod tests {
             .unwrap()
     }
 
-    const FIXTURE: &str = include_str!("../tests/fixtures/manuscript.zip.b64");
+    const FIXTURE: &str = include_str!("../../tests/fixtures/manuscript.zip.b64");
 }

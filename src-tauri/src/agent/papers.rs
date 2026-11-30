@@ -83,7 +83,7 @@ fn root<R: tauri::Runtime>(
         return Err("收集箱没有文献库；只能读这个对话的附件，path 填附件的完整路径。".into());
     }
     let current = app
-        .state::<crate::library::LibraryState>()
+        .state::<crate::literature::library::LibraryState>()
         .service
         .root(&handle.project_id)?
         .ok_or("这个项目还没有关联文献文件夹。")?;
@@ -191,7 +191,7 @@ pub(crate) fn operate<R: tauri::Runtime>(
         None => {
             let directory = root(app, handle)?;
             let source = app
-                .state::<crate::library::LibraryState>()
+                .state::<crate::literature::library::LibraryState>()
                 .service
                 .paper_source(&handle.project_id, &directory, &args.path)?;
             (directory, source)
@@ -278,11 +278,10 @@ fn list<R: tauri::Runtime>(
         )
     } else {
         let directory = args.directory.clone().unwrap_or_else(|| ".".into());
-        let entries = app.state::<crate::library::LibraryState>().service.papers(
-            &handle.project_id,
-            root,
-            &directory,
-        )?;
+        let entries = app
+            .state::<crate::literature::library::LibraryState>()
+            .service
+            .papers(&handle.project_id, root, &directory)?;
         let id = uuid::Uuid::new_v4().to_string();
         let mut inner = state.inner.lock().map_err(|e| e.to_string())?;
         inner
@@ -384,7 +383,7 @@ pub async fn agent_paper_source<R: tauri::Runtime>(
                 bytes
             }
             None => app
-                .state::<crate::library::LibraryState>()
+                .state::<crate::literature::library::LibraryState>()
                 .service
                 .paper_bytes(
                     &handle.project_id,
@@ -435,7 +434,7 @@ pub async fn agent_paper_complete<R: tauri::Runtime>(
             };
             validate_result(&result, &pending.job)?;
             let current = app
-                .state::<crate::library::LibraryState>()
+                .state::<crate::literature::library::LibraryState>()
                 .service
                 .paper_source(
                     &pending.handle.project_id,
@@ -570,7 +569,7 @@ mod tests {
         let root = temp.path().join("papers");
         std::fs::create_dir(&root).unwrap();
         std::fs::write(root.join("a.pdf"), b"%PDF-1.4 fixture text").unwrap();
-        let library = crate::library::LibraryState::new(temp.path().join("data"));
+        let library = crate::literature::library::LibraryState::new(temp.path().join("data"));
         library.service.mount("p1", &root).unwrap();
         let root = root.canonicalize().unwrap();
         let app = tauri::test::mock_builder()

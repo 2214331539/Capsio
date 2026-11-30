@@ -31,7 +31,7 @@ mod sources;
 mod store;
 pub(crate) mod worker;
 
-use crate::scholar::Work;
+use crate::literature::scholar::Work;
 use library::{Hint, Paper};
 use sources::Query;
 use store::Store;
@@ -568,7 +568,10 @@ mod live {
         let found = relations::refresh(&store, &live, &project, &seeds, &clock).unwrap();
         for seed in &seeds {
             let key = seed.doi.clone().unwrap_or_else(|| {
-                format!("title:{}", crate::scholar::normalized_title(&seed.title))
+                format!(
+                    "title:{}",
+                    crate::literature::scholar::normalized_title(&seed.title)
+                )
             });
             let id = store.openalex_id(&key).unwrap().and_then(|(id, _)| id);
             println!("  {:?} <- {}", id, seed.title);
@@ -655,7 +658,7 @@ mod live {
             let picks = store.picks(&project, stage).unwrap();
             let posts = picks
                 .iter()
-                .filter(|pick| pick.work.kind != crate::scholar::Kind::Paper);
+                .filter(|pick| pick.work.kind != crate::literature::scholar::Kind::Paper);
             println!(
                 "{stage:?}: {} papers, {} posts",
                 picks.len() - posts.clone().count(),
@@ -663,7 +666,7 @@ mod live {
             );
         }
         for pick in store.picks(&project, store::Stage::Scored).unwrap() {
-            if pick.work.kind != crate::scholar::Kind::Paper {
+            if pick.work.kind != crate::literature::scholar::Kind::Paper {
                 let venue = pick.work.venue.as_deref().unwrap_or_default();
                 let title = pick.title.as_deref().unwrap_or_default();
                 println!("post {:?} {venue}: {title}", pick.score);

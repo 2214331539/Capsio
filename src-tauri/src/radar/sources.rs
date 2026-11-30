@@ -3,7 +3,7 @@
 use super::profile::Profile;
 use super::store::Store;
 use super::{Clock, Outside};
-use crate::scholar::Work;
+use crate::literature::scholar::Work;
 
 /// A project's sources are asked again after this long.
 const REFRESH: i64 = 6 * 3600;

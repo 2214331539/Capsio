@@ -18,7 +18,9 @@ use tauri::{
 #[test]
 fn translation_service_passes_generated_acl_only_for_local_app_views() {
     let app = mock_builder()
-        .invoke_handler(tauri::generate_handler![yita::translation_service])
+        .invoke_handler(tauri::generate_handler![
+            translation::yita::translation_service
+        ])
         .build(crate::app_context())
         .unwrap();
     let origin = if cfg!(feature = "custom-protocol") {
@@ -62,7 +64,7 @@ fn assistant_context_obeys_generated_acl_and_reads_only_the_bound_library_and_no
     data["projects"] = json!([{"id":"papers-project","name":"fixture","space":"personal","question":"","createdAt":""}]);
     data["revision"] = json!(1);
     storage.save(data, 0).unwrap();
-    let library = library::LibraryState::new(storage.directory().to_path_buf());
+    let library = literature::library::LibraryState::new(storage.directory().to_path_buf());
     library.service.mount("papers-project", &root).unwrap();
     let binding = library.service.open("papers-project", "paper.pdf").unwrap();
     library
@@ -190,7 +192,7 @@ fn literature_mutations_share_directory_leases_with_agent_tasks() {
     data["projects"] = json!([{"id":"papers-project","name":"Papers","space":"personal","createdAt":"now","question":""}]);
     data["revision"] = json!(1);
     storage.save(data, 0).unwrap();
-    let library = library::LibraryState::new(storage.directory().to_path_buf());
+    let library = literature::library::LibraryState::new(storage.directory().to_path_buf());
     library.service.mount("papers-project", &root).unwrap();
     std::fs::write(root.join("a.pdf"), b"%PDF-1.4 test").unwrap();
     let binding = library.service.open("papers-project", "a.pdf").unwrap();
@@ -204,8 +206,8 @@ fn literature_mutations_share_directory_leases_with_agent_tasks() {
         })
         .manage(library)
         .invoke_handler(tauri::generate_handler![
-            library::library_command,
-            library::library_note
+            literature::library::library_command,
+            literature::library::library_note
         ])
         .build(crate::app_context())
         .unwrap();
@@ -241,7 +243,7 @@ fn literature_mutations_share_directory_leases_with_agent_tasks() {
     }
     assert!(!root.join("blocked").exists());
     assert!(app
-        .state::<library::LibraryState>()
+        .state::<literature::library::LibraryState>()
         .service
         .root("papers-project")
         .unwrap()

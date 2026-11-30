@@ -10,7 +10,7 @@ use super::feeds::{self, FRESH_DAYS};
 use super::judge::{json_in, Budget, SPENT};
 use super::store::Store;
 use super::{Clock, Outside};
-use crate::scholar::Work;
+use crate::literature::scholar::Work;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -178,7 +178,7 @@ mod tests {
     use super::super::account::Fact;
     use super::super::tests::{clock, Fake};
     use super::*;
-    use crate::scholar::Kind;
+    use crate::literature::scholar::Kind;
 
     fn post(id: &str, source: &str) -> Work {
         Work {

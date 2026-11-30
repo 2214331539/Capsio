@@ -33,7 +33,7 @@ const UNPACKED_LIMIT: u64 = 1024 * 1024 * 1024;
 const ZIP_ENTRIES: usize = 20_000;
 const TARGET: &str = env!("CAPSIO_TARGET");
 /// The same manifest `scripts/prepare-tectonic.mjs` downloads and verifies the engine from.
-const TECTONIC_MANIFEST: &str = include_str!("../../scripts/tectonic-assets.json");
+const TECTONIC_MANIFEST: &str = include_str!("../../../scripts/tectonic-assets.json");
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -633,7 +633,7 @@ pub async fn writing_export_source<R: tauri::Runtime>(
         let target = target.into_path().map_err(|e| e.to_string())?;
         let written = (|| {
             let file = std::fs::File::create(&target).map_err(|e| e.to_string())?;
-            let mut writer = crate::archive::Writer::new(std::io::BufWriter::new(file));
+            let mut writer = crate::documents::archive::Writer::new(std::io::BufWriter::new(file));
             for (entry, path) in &entries {
                 writer.add(entry, &std::fs::read(path).map_err(|e| e.to_string())?)?;
             }
@@ -763,7 +763,7 @@ mod tests {
     }
 
     fn zip(files: &[(&str, &str)]) -> Vec<u8> {
-        let mut writer = crate::archive::Writer::new(Vec::new());
+        let mut writer = crate::documents::archive::Writer::new(Vec::new());
         for (name, text) in files {
             writer.add(name, text.as_bytes()).unwrap();
         }
