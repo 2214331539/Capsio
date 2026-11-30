@@ -30,6 +30,6 @@
     border-top: 1px solid var(--sf-border-subtle);
     border-bottom: 0;
     color: var(--sf-text-secondary);
-    font-size: 12px;
+    font-size: var(--sf-font-size-sm);
   }
 }

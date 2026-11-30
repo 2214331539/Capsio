@@ -50,7 +50,7 @@
   color: var(--sf-status-danger);
 }
 .research-shell .brand {
-  font-size: 14px;
+  font-size: var(--sf-font-size-lg);
   letter-spacing: 0;
   font-weight: 650;
   gap: 7px;
@@ -76,7 +76,7 @@
   padding: 3px;
 }
 .workspace-name {
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-weight: 600;
   color: var(--sf-text-primary);
   white-space: nowrap;
@@ -94,7 +94,7 @@
   padding: 0 2px;
   height: 100%;
   min-height: 0;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   color: var(--sf-text-muted);
   border-bottom: 2px solid transparent;
 }
@@ -143,7 +143,7 @@
 }
 .research-shell .sf-dock-tabs button {
   min-height: 38px;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   color: var(--sf-text-muted);
 }
 .research-shell .sf-dock-tabs button[aria-pressed='true'] {

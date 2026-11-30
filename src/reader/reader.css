@@ -19,7 +19,7 @@
   min-width: 32px;
   border: 4px solid transparent;
   background-clip: padding-box;
-  border-radius: 6px;
+  border-radius: var(--sf-radius);
 }
 .pdf-scroll::-webkit-scrollbar-thumb:hover,
 .pdf-scroll::-webkit-scrollbar-thumb:active {
@@ -53,7 +53,7 @@
   margin-top: 20px;
 }
 .pdf-reader .pdf-mode-toggle {
-  font-size: 11px;
+  font-size: var(--sf-font-size-xs);
   gap: 5px;
   white-space: nowrap;
   flex-shrink: 0;
@@ -86,11 +86,11 @@
   position: absolute;
   top: 8px;
   left: 12px;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   z-index: 2;
   background: var(--sf-surface-raised);
   padding: 3px 8px;
-  border-radius: 4px;
+  border-radius: var(--sf-radius-sm);
 }
 .pdf-reader-body {
   position: relative;
@@ -232,7 +232,7 @@
   gap: 6px;
   height: 30px;
   padding: 0 9px 0 10px;
-  border-radius: 8px;
+  border-radius: var(--sf-radius-lg);
   background: color-mix(in srgb, var(--sf-text-primary) 6%, transparent);
   color: var(--sf-text-muted);
   transition:
@@ -267,7 +267,7 @@
   min-height: 30px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--sf-radius-lg);
   background: transparent;
   color: var(--sf-text-muted);
 }
@@ -328,7 +328,7 @@
   background: transparent;
   color: var(--sf-text-primary);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   line-height: 1.5;
   text-align: left;
   cursor: pointer;
@@ -360,13 +360,13 @@
 .pdf-outline-message {
   padding: 12px;
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   line-height: 1.6;
 }
 .pdf-outline-footer {
   padding: 6px 12px 8px;
   color: var(--sf-text-muted);
-  font-size: 11px;
+  font-size: var(--sf-font-size-xs);
 }
 @container (max-width: 760px) {
   .pdf-outline-dock.is-pinned {
@@ -407,7 +407,7 @@
 .pdf-status {
   padding: 3px 12px;
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   border-top: 1px solid var(--sf-border-subtle);
   min-height: 24px;
 }
@@ -429,7 +429,7 @@
   flex-wrap: wrap;
 }
 .pdf-reader .toolbar .muted {
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .pdf-reader-compact {
   position: relative;
@@ -450,7 +450,7 @@
   gap: 3px;
   overflow: hidden;
   border: 1px solid var(--sf-border-control);
-  border-radius: 4px;
+  border-radius: var(--sf-radius-sm);
   background: var(--sf-surface-raised);
   box-shadow: var(--sf-shadow-popover);
 }
@@ -640,7 +640,7 @@
   overflow: hidden;
   border-left: 3px solid var(--sf-border-control);
   color: var(--sf-text-secondary);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   line-height: 1.5;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
@@ -695,7 +695,7 @@
   width: 100%;
   padding: 8px 10px 8px 14px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--sf-radius);
   background: transparent;
   color: var(--sf-text-primary);
   text-align: left;
@@ -753,21 +753,21 @@
 }
 .pdf-annotation-comment {
   color: var(--sf-text-secondary);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   white-space: pre-wrap;
 }
 .pdf-annotation-page {
   color: var(--sf-text-muted);
-  font-size: 11px;
+  font-size: var(--sf-font-size-xs);
 }
 .pdf-annotations-empty {
   margin: 0;
   padding: 16px 12px;
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .pdf-annotations-toggle span {
-  font-size: 11px;
+  font-size: var(--sf-font-size-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -785,7 +785,7 @@
 .pdf-page-skeleton > span {
   width: 100%;
   height: 1.3%;
-  border-radius: 4px;
+  border-radius: var(--sf-radius-sm);
   background: linear-gradient(90deg, #eceef1 0%, #f6f7f9 50%, #eceef1 100%);
   background-size: 200% 100%;
   animation: pdf-shimmer 1.4s linear infinite;

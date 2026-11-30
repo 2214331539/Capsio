@@ -130,7 +130,7 @@
 .sf-writing-log-button span {
   min-width: 16px;
   padding: 0 4px;
-  border-radius: 8px;
+  border-radius: var(--sf-radius-lg);
   color: #fff;
   font-size: 10px;
   line-height: 16px;
@@ -157,7 +157,7 @@
 .sf-writing-layout {
   display: inline-flex;
   padding: 2px;
-  border-radius: 8px;
+  border-radius: var(--sf-radius-lg);
   background: var(--sf-surface-hover);
 }
 .sf-writing-layout .sf-button {
@@ -189,7 +189,7 @@
   border-bottom: 1px solid var(--sf-border-subtle);
   background: var(--sf-surface-canvas);
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-pdf-preview-bar .sf-button {
   width: 26px;
@@ -274,13 +274,13 @@
 .sf-writing-log-group {
   margin: 12px 0 6px;
   color: var(--sf-text-secondary);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-weight: 600;
 }
 .sf-writing-log-group span {
   margin-left: 4px;
   padding: 0 6px;
-  border-radius: 8px;
+  border-radius: var(--sf-radius-lg);
   background: var(--sf-status-warning);
   color: #fff;
   font-size: 10.5px;
@@ -298,7 +298,7 @@
   padding: 8px 10px;
   border: 0;
   border-left: 3px solid var(--sf-status-warning);
-  border-radius: 8px;
+  border-radius: var(--sf-radius-lg);
   background: var(--sf-surface-chrome);
   color: var(--sf-text-primary);
   font: inherit;
@@ -345,7 +345,7 @@
   margin: 6px 0 0;
   padding: 6px 8px;
   overflow: auto;
-  border-radius: 6px;
+  border-radius: var(--sf-radius);
   background: var(--sf-surface-canvas);
   font-size: 11.5px;
   white-space: pre-wrap;
@@ -354,11 +354,11 @@
   display: block;
   margin-top: 6px;
   color: var(--sf-text-secondary);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-writing-raw {
   margin-top: 14px;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-writing-raw summary {
   color: var(--sf-text-secondary);
@@ -384,7 +384,7 @@
   gap: 12px;
   padding: 32px;
   color: var(--sf-text-secondary);
-  font-size: 13px;
+  font-size: var(--sf-font-size-md);
   text-align: center;
 }
 .sf-writing-setup h2 {
@@ -420,7 +420,7 @@
   border: 0;
   background: transparent;
   color: var(--sf-text-primary);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-weight: 400;
 }
 .sf-ref-row {
@@ -466,11 +466,11 @@
   gap: 4px;
   padding: 12px 6px 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--sf-radius-lg);
   background: transparent;
   color: var(--sf-text-primary);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   cursor: pointer;
   box-shadow: 0 0 0 1px var(--sf-border-subtle);
 }
@@ -479,7 +479,7 @@
 }
 .sf-writing-template small {
   color: var(--sf-text-muted);
-  font-size: 11px;
+  font-size: var(--sf-font-size-xs);
 }
 .sf-writing-template-page {
   display: flex;
@@ -519,7 +519,7 @@
 .sf-writing-export summary {
   margin: 0 0 10px;
   color: var(--sf-text-secondary);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-weight: 600;
 }
 .sf-writing-import section > .sf-button {
@@ -549,12 +549,12 @@
 }
 .sf-writing-export label span {
   font-family: var(--sf-font-mono);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   overflow-wrap: anywhere;
 }
 .sf-writing-count {
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-writing-pick {
   display: flex;
@@ -586,7 +586,7 @@
   overflow: auto;
   padding: 4px;
   border: 1px solid var(--sf-border-subtle);
-  border-radius: 8px;
+  border-radius: var(--sf-radius-lg);
   background: var(--sf-surface-raised);
   box-shadow: var(--sf-shadow-popover);
   font-family: var(--sf-font-mono);

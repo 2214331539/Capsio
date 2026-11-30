@@ -1,6 +1,6 @@
 .sf-run-form {
   width: 100%;
-  font-size: 13px;
+  font-size: var(--sf-font-size-md);
   padding: 20px 24px;
   color: var(--sf-text-primary);
 }
@@ -16,7 +16,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-run-form .sf-run-config-input {
   font-family: var(--sf-font-mono);
@@ -25,7 +25,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-run-metric-row {
   display: flex;
@@ -46,10 +46,10 @@
 .sf-run-form > footer > span {
   flex: 1;
   color: var(--sf-text-muted);
-  font-size: 11px;
+  font-size: var(--sf-font-size-xs);
 }
 .sf-run-form-error {
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   color: var(--sf-status-danger);
   margin: 12px 0;
 }

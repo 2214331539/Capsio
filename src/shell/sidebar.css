@@ -51,7 +51,7 @@
   text-overflow: ellipsis;
 }
 .sf-nav-count {
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   color: var(--sf-text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -70,7 +70,7 @@
   margin: 2px 0 8px;
   padding: 6px 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--sf-radius-lg);
   background: transparent;
   text-align: left;
 }
@@ -211,7 +211,7 @@
   height: 40px;
   padding: 0 8px 0 6px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--sf-radius-lg);
   background: transparent;
   text-align: left;
 }
@@ -227,7 +227,7 @@
   border-radius: 50%;
   background: var(--sf-accent);
   color: var(--sf-on-accent);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-weight: 600;
   line-height: 1;
 }
@@ -263,7 +263,7 @@
 }
 .sf-menu-heading small {
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-menu-label {
   padding: 6px 8px 2px;

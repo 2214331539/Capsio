@@ -23,7 +23,7 @@
 .sf-md-toolbar select {
   max-width: 80px;
   min-width: 64px;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-md-body {
   position: relative;
@@ -39,7 +39,7 @@
   height: 100%;
   background: var(--sf-surface-canvas);
   color: var(--sf-text-primary);
-  font-size: 13px;
+  font-size: var(--sf-font-size-md);
 }
 .sf-md-host .cm-editor.cm-focused {
   outline: none;
@@ -85,7 +85,7 @@
   cursor: text;
 }
 .sf-md-rendered .sf-markdown {
-  font-size: 14px;
+  font-size: var(--sf-font-size-lg);
   line-height: 1.8;
 }
 .sf-md-rendered :is(h1, h2, h3, h4, h5, h6) {
@@ -122,7 +122,7 @@
 .sf-md-rendered pre {
   padding: 12px;
   background: var(--sf-surface-sunken);
-  border-radius: 4px;
+  border-radius: var(--sf-radius-sm);
   overflow: auto;
   white-space: pre;
 }
@@ -171,7 +171,7 @@
 }
 .sf-md-notice {
   padding: 4px 12px;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-note-outline {
   position: absolute;
@@ -206,7 +206,7 @@
   display: block;
   padding: 8px 12px;
   border-bottom: 1px solid var(--sf-border-subtle);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-note-outline-panel > button {
   display: block;
@@ -215,7 +215,7 @@
   text-align: left;
   color: var(--sf-text-primary);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -226,7 +226,7 @@
 }
 .sf-note-outline-panel > p {
   padding: 12px;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   color: var(--sf-text-muted);
 }
 @keyframes sf-note-outline-enter {

@@ -23,7 +23,7 @@ dialog.sf-upgrade-dialog {
   gap: 10px;
 }
 .sf-upgrade-price strong {
-  font-size: 14px;
+  font-size: var(--sf-font-size-lg);
 }
 .sf-upgrade-price span {
   margin-left: auto;
@@ -33,7 +33,7 @@ dialog.sf-upgrade-dialog {
 }
 .sf-upgrade-price small {
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-weight: 400;
 }
 .sf-upgrade-plan ul {
@@ -87,5 +87,5 @@ dialog.sf-upgrade-dialog {
   display: grid;
   place-items: center;
   color: var(--sf-text-muted);
-  font-size: 13px;
+  font-size: var(--sf-font-size-md);
 }

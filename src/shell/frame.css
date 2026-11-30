@@ -88,7 +88,7 @@
   gap: 8px;
   margin: 0 6px 6px;
   padding: 5px 12px;
-  border-radius: 8px;
+  border-radius: var(--sf-radius-lg);
   background: color-mix(in srgb, var(--sf-status-warning) 12%, var(--sf-surface-canvas));
   color: color-mix(in srgb, var(--sf-status-warning) 75%, var(--sf-text-primary));
   font-size: 12.5px;

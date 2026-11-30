@@ -39,7 +39,7 @@
   display: flex;
   gap: 10px;
   padding: 8px;
-  border-radius: 8px;
+  border-radius: var(--sf-radius-lg);
 }
 .sf-notice:hover {
   background: var(--sf-surface-hover);
@@ -71,7 +71,7 @@
 }
 .sf-notice-body small {
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   overflow-wrap: anywhere;
 }
 .sf-notice-actions {

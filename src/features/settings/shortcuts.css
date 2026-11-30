@@ -19,7 +19,7 @@
   max-width: 600px;
   margin: 0;
   color: var(--sf-text-secondary);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   line-height: 1.6;
 }
 .settings-shortcut-group {
@@ -29,7 +29,7 @@
 .settings-shortcut-group h4 {
   margin: 4px 0 5px;
   color: var(--sf-text-secondary);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-weight: 600;
 }
 .settings-shortcut-row {
@@ -40,7 +40,7 @@
   min-height: 52px;
   padding: 7px 8px 7px 12px;
   border: 1px solid var(--sf-border-subtle);
-  border-radius: 6px;
+  border-radius: var(--sf-radius);
 }
 .settings-shortcut-row[data-conflict='true'] {
   border-color: var(--sf-danger, #c84b4b);
@@ -53,13 +53,13 @@
 }
 .settings-shortcut-copy strong {
   color: var(--sf-text-primary);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-weight: 600;
 }
 .settings-shortcut-copy span {
   overflow: hidden;
   color: var(--sf-text-muted);
-  font-size: 11px;
+  font-size: var(--sf-font-size-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -76,18 +76,18 @@
   background: var(--sf-surface-chrome);
   color: var(--sf-text-primary);
   font-family: var(--sf-font-mono, Consolas, monospace);
-  font-size: 11px;
+  font-size: var(--sf-font-size-xs);
 }
 .settings-shortcut-warning {
   color: var(--sf-danger, #c84b4b);
-  font-size: 11px;
+  font-size: var(--sf-font-size-xs);
 }
 .settings-shortcut-enabled {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   color: var(--sf-text-muted);
-  font-size: 11px;
+  font-size: var(--sf-font-size-xs);
   white-space: nowrap;
 }
 .settings-shortcut-enabled input {

@@ -10,7 +10,7 @@
 }
 .remote-muted {
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 
 /* Connecting. */
@@ -45,7 +45,7 @@
 .remote-connect-card > p {
   margin: 0;
   color: var(--sf-text-secondary);
-  font-size: 13px;
+  font-size: var(--sf-font-size-md);
   line-height: 1.6;
 }
 .remote-connect-form {
@@ -69,7 +69,7 @@
   margin: 0 0 4px;
   padding: 0 8px;
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-weight: 500;
 }
 .remote-host {
@@ -79,7 +79,7 @@
   min-height: 40px;
   padding: 4px 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--sf-radius-lg);
   background: transparent;
   color: var(--sf-text-primary);
   text-align: left;
@@ -103,7 +103,7 @@
 }
 .remote-host strong {
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--sf-font-size-md);
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -210,7 +210,7 @@ dialog.remote-folder-dialog {
   flex: 1;
   min-width: 0;
   font-family: var(--sf-font-mono, Consolas, monospace);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .remote-folder-list {
   height: 300px;
@@ -218,7 +218,7 @@ dialog.remote-folder-dialog {
   padding: 4px;
   overflow: auto;
   border: 1px solid var(--sf-border-subtle);
-  border-radius: 8px;
+  border-radius: var(--sf-radius-lg);
   list-style: none;
 }
 .remote-folder-list button {

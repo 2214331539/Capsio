@@ -139,7 +139,7 @@
     padding: 0 5px;
     border: 1px solid var(--sf-border-subtle);
     border-radius: var(--sf-radius);
-    font-size: 11px;
+    font-size: var(--sf-font-size-xs);
     line-height: 18px;
     font-weight: 400;
     color: var(--sf-text-secondary);
@@ -213,7 +213,7 @@
   min-height: 30px;
   border-radius: var(--sf-radius);
   background: transparent;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-menu .sf-button:where(:hover, :focus-visible):not(:disabled) {
   outline: none;
@@ -254,7 +254,7 @@
   padding-left: 16px;
   color: var(--sf-text-muted);
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--sf-font-size-xs);
 }
 
 /* Segmented controls (useSegmentThumb): one background slides to the selected option. Groups

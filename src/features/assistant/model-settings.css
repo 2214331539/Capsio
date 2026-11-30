@@ -22,7 +22,7 @@ dialog.settings-dialog.sf-model-settings-dialog {
   flex-wrap: wrap;
   gap: 8px 16px;
   margin-top: 12px;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   color: var(--sf-text-secondary);
 }
 .sf-model-capabilities p {
@@ -32,7 +32,7 @@ dialog.settings-dialog.sf-model-settings-dialog {
 }
 .sf-ai-model-verification {
   padding: 8px 10px;
-  font-size: 11px;
+  font-size: var(--sf-font-size-xs);
   color: var(--sf-text-secondary);
 }
 .sf-model-manual {
@@ -40,7 +40,7 @@ dialog.settings-dialog.sf-model-settings-dialog {
   align-items: center;
   gap: 8px;
   margin-bottom: 12px;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-model-discovery-actions {
   display: flex;
@@ -53,7 +53,7 @@ dialog.settings-dialog.sf-model-settings-dialog {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   color: var(--sf-text-secondary);
 }
 .sf-model-spinner {
@@ -81,7 +81,7 @@ dialog.settings-dialog.sf-model-settings-dialog {
 }
 .sf-model-settings-fields {
   border: 1px solid var(--sf-border-subtle);
-  border-radius: 6px;
+  border-radius: var(--sf-radius);
 }
 .sf-model-settings-row {
   display: grid;
@@ -89,7 +89,7 @@ dialog.settings-dialog.sf-model-settings-dialog {
   align-items: center;
   gap: 16px;
   padding: 14px 12px;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-model-settings-row + .sf-model-settings-row {
   border-top: 1px solid var(--sf-border-subtle);
@@ -98,7 +98,7 @@ dialog.settings-dialog.sf-model-settings-dialog {
 .sf-model-settings-row .sf-model-key-hint {
   grid-column: 1 / -1;
   margin: 0;
-  font-size: 11px;
+  font-size: var(--sf-font-size-xs);
   color: var(--sf-text-muted);
 }
 .sf-model-settings-row .sf-input,
@@ -124,7 +124,7 @@ dialog.settings-dialog.sf-model-settings-dialog {
 .sf-model-settings-error {
   margin-top: 16px;
   color: var(--sf-status-danger);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   overflow-wrap: anywhere;
 }
 @media (max-width: 640px) {
@@ -152,7 +152,7 @@ dialog.settings-dialog.sf-model-settings-dialog {
   gap: 12px;
   padding: 14px 12px;
   border-top: 1px solid var(--sf-border-subtle);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-chatgpt-line {
   display: flex;
@@ -173,10 +173,10 @@ dialog.settings-dialog.sf-model-settings-dialog {
   flex: none;
   white-space: nowrap;
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--sf-radius-sm);
   background: var(--sf-surface-hover);
   color: var(--sf-text-secondary);
-  font-size: 11px;
+  font-size: var(--sf-font-size-xs);
   font-style: normal;
 }
 .sf-chatgpt-usage {

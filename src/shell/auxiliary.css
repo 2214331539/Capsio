@@ -5,7 +5,7 @@
   flex-direction: column;
   background: var(--sf-surface-canvas);
   color: var(--sf-text-primary);
-  font-size: 13px;
+  font-size: var(--sf-font-size-md);
 }
 .sf-global-dock [hidden] {
   display: none !important;
@@ -238,7 +238,7 @@
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 0;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-dock-tabs button[aria-pressed='true'] {
   color: var(--sf-accent);
@@ -287,7 +287,7 @@
 .sf-aux-error {
   flex-shrink: 0;
   padding: 8px 12px;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   line-height: 1.6;
   overflow-wrap: anywhere;
   max-height: 140px;
@@ -387,7 +387,7 @@
   display: flex;
   gap: 8px;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   color: var(--sf-text-muted);
 }
 .sf-note-row-meta time {
@@ -399,7 +399,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-note-bar {
   gap: 2px;
@@ -411,7 +411,7 @@
   min-width: 0;
   padding: 0 6px;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   color: var(--sf-text-muted);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -591,7 +591,7 @@
   flex-shrink: 0;
   overflow: auto;
   padding: 8px 12px;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   border-top: 1px solid var(--sf-border-subtle);
   color: var(--sf-text-secondary);
 }
@@ -646,8 +646,8 @@
   padding: 8px;
   margin: 8px 0;
   background: var(--sf-surface-sunken);
-  border-radius: 4px;
-  font-size: 12px;
+  border-radius: var(--sf-radius-sm);
+  font-size: var(--sf-font-size-sm);
 }
 .sf-markdown code {
   font-family: 'Cascadia Code', Consolas, monospace;
@@ -681,8 +681,8 @@
   gap: 4px;
   margin: 4px 8px 0;
   padding: 2px 4px 2px 10px;
-  border-radius: 6px;
-  font-size: 12px;
+  border-radius: var(--sf-radius);
+  font-size: var(--sf-font-size-sm);
   background: var(--sf-surface-hover);
 }
 .sf-note-removed > span {
@@ -691,7 +691,7 @@
 .sf-note-trash-hint {
   margin: 4px 12px;
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-note-trash-row {
   display: flex;
@@ -715,7 +715,7 @@
 }
 .sf-note-trash-row time {
   color: var(--sf-text-muted);
-  font-size: 11px;
+  font-size: var(--sf-font-size-xs);
 }
 
 /* The side panel switches between two tools: a segmented control, so it does not look like
@@ -726,7 +726,7 @@
   gap: 2px;
   height: auto;
   padding: 2px;
-  border-radius: 8px;
+  border-radius: var(--sf-radius-lg);
   background: var(--sf-surface-hover);
 }
 .research-shell .sf-frame-main .sf-dock-layout .sf-dock-tab-indicator {
@@ -737,7 +737,7 @@
   min-height: 26px;
   padding: 0 12px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--sf-radius);
   color: var(--sf-text-secondary);
 }
 .research-shell .sf-frame-main .sf-dock-layout .sf-dock-tabs button[aria-pressed='true'] {

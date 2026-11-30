@@ -44,7 +44,7 @@
   min-width: 0;
   flex: 1;
   padding-inline: 10px;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .document-tab [role='tab'] span {
   overflow: hidden;
@@ -100,7 +100,7 @@
   min-height: 28px;
   height: 28px;
   margin: 0 0 3px 2px;
-  border-radius: 6px;
+  border-radius: var(--sf-radius);
 }
 .research-shell:not(.launcher-shell) .sf-frame-main .document-tabs::after {
   left: 0;
@@ -153,7 +153,7 @@
   min-height: 28px;
   height: 28px;
   margin: 0 0 3px 2px;
-  border-radius: 6px;
+  border-radius: var(--sf-radius);
 }
 .document-tab-menu-title {
   max-width: 260px;

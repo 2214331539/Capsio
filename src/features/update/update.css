@@ -9,7 +9,7 @@
 }
 .sf-update-status {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--sf-font-size-md);
 }
 .sf-update-progress {
   width: 100%;
@@ -22,7 +22,7 @@
   border: 1px solid var(--sf-border-subtle);
   border-radius: var(--sf-radius);
   text-align: left;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-update-notes p {
   margin: 4px 0 0;
@@ -39,5 +39,5 @@
   align-items: center;
   gap: 6px;
   color: var(--sf-text-secondary);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }

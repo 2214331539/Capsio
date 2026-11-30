@@ -15,9 +15,16 @@
   --sf-header-height: 40px;
   --sf-toolbar-height: 36px;
   --sf-sidebar-width: 232px;
+  --sf-radius-sm: 4px;
   --sf-radius: 6px;
+  --sf-radius-lg: 8px;
   --sf-radius-overlay: 10px;
   --sf-radius-dialog: 12px;
+  /* Type sizes: captions, the default UI text, body text and larger labels. */
+  --sf-font-size-xs: 11px;
+  --sf-font-size-sm: 12px;
+  --sf-font-size-md: 13px;
+  --sf-font-size-lg: 14px;
   --sf-control-sm: 26px;
   --sf-control-md: 30px;
   /* Motion values are installed from platform/motion.ts before the first paint. */

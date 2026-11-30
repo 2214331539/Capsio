@@ -54,11 +54,11 @@ dialog.import-library {
   color: var(--sf-text-secondary);
 }
 .import-source strong {
-  font-size: 14px;
+  font-size: var(--sf-font-size-lg);
 }
 .import-source span {
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   line-height: 1.5;
   word-break: break-all;
 }
@@ -90,7 +90,7 @@ dialog.import-library {
 .import-location span {
   overflow: hidden;
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -117,7 +117,7 @@ dialog.import-library {
 .import-stats dt,
 .import-summary dt {
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .import-stats dd,
 .import-summary dd {
@@ -133,7 +133,7 @@ dialog.import-library {
   gap: 4px;
   margin: 0;
   color: var(--sf-text-secondary);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .import-collections {
   display: flex;
@@ -148,7 +148,7 @@ dialog.import-library {
 .import-collections legend {
   padding: 0 6px;
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .import-collection {
   display: flex;
@@ -169,7 +169,7 @@ dialog.import-library {
 }
 .import-collection em {
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-style: normal;
   font-variant-numeric: tabular-nums;
 }
@@ -178,7 +178,7 @@ dialog.import-library {
   flex-direction: column;
   gap: 6px;
   color: var(--sf-text-secondary);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 
 .import-running {
@@ -206,7 +206,7 @@ dialog.import-library {
 .import-current {
   overflow: hidden;
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -241,5 +241,5 @@ dialog.import-library {
   margin: 8px 0 0;
   padding-left: 18px;
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }

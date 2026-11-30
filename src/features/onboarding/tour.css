@@ -62,7 +62,7 @@
 .sf-tour-card p {
   margin: 0;
   color: var(--sf-text-secondary);
-  font-size: 13px;
+  font-size: var(--sf-font-size-md);
   line-height: 1.6;
 }
 .sf-tour-card footer {
@@ -98,9 +98,9 @@
   gap: 6px;
   margin-top: 6px;
   padding: 10px;
-  border-radius: 8px;
+  border-radius: var(--sf-radius-lg);
   background: var(--sf-surface-sunken);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-tour-data code {
   overflow-wrap: anywhere;

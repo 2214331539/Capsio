@@ -15,7 +15,7 @@
 .sf-section-header h2 {
   min-width: 0;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-weight: 600;
   line-height: 1.5;
   color: var(--sf-text-secondary);
@@ -56,7 +56,7 @@
 .sf-list-empty {
   padding: 10px 8px;
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 
 /* Module pages: one heading row, then a table. Shared by experiments and runs. */
@@ -89,7 +89,7 @@
 }
 .sf-page-count {
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-weight: 400;
 }
 .sf-page-head > .spacer {
@@ -106,7 +106,7 @@
   margin: 0;
   padding: 8px 20px;
   color: var(--sf-status-danger);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   border-bottom: 1px solid var(--sf-border-subtle);
 }
 .sf-page-empty {
@@ -149,13 +149,13 @@
   outline: none;
   background: transparent;
   box-shadow: none;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-segmented {
   display: inline-flex;
   gap: 2px;
   padding: 2px;
-  border-radius: 8px;
+  border-radius: var(--sf-radius-lg);
   background: var(--sf-surface-hover);
 }
 .sf-segmented > .sf-button {
@@ -164,10 +164,10 @@
   gap: 6px;
   padding: 0 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--sf-radius);
   background: transparent;
   color: var(--sf-text-secondary);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-weight: 400;
 }
 .sf-segmented > .sf-button[aria-pressed='true'] {
@@ -196,7 +196,7 @@
   border-bottom: 1px solid var(--sf-border-subtle);
   background: var(--sf-surface-canvas);
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-weight: 400;
   text-align: left;
   white-space: nowrap;

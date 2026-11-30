@@ -29,7 +29,7 @@
 .library-table-head [role='status'] {
   flex: none;
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   white-space: nowrap;
 }
 .library-table-head .sf-button {
@@ -63,7 +63,7 @@
   white-space: nowrap;
   background: var(--sf-surface-canvas);
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .library-row:not(.is-head):hover {
   background: var(--sf-surface-hover);
@@ -97,7 +97,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--sf-text-secondary);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-variant-numeric: tabular-nums;
 }
 .library-meta svg {

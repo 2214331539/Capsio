@@ -11,7 +11,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-git-toolbar {
   display: flex;
@@ -24,7 +24,7 @@
 .sf-git-toolbar > strong {
   overflow-wrap: anywhere;
   max-width: 180px;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-git-toolbar nav {
   flex: 1;
@@ -33,7 +33,7 @@
   flex-wrap: wrap;
 }
 .sf-git-toolbar button {
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-git-toolbar [aria-pressed='true'] {
   background: var(--sf-surface-selected);
@@ -79,7 +79,7 @@
   resize: vertical;
   min-height: 64px;
   max-height: 160px;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-git-file-scroll,
 .sf-git-history-list {
@@ -92,7 +92,7 @@
   justify-content: space-between;
   padding: 10px 12px 6px;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-weight: 600;
 }
 .sf-git-change-group h3 span {
@@ -115,7 +115,7 @@
   padding-inline: 6px;
   gap: 6px;
   text-align: left;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-git-file > button:first-child span {
   overflow: hidden;
@@ -152,7 +152,7 @@
 }
 .sf-git-diff > header code {
   color: var(--sf-text-muted);
-  font-size: 11px;
+  font-size: var(--sf-font-size-xs);
 }
 .sf-git-diff .sf-diff-scroll {
   flex: 1;
@@ -194,13 +194,13 @@
   background: var(--sf-surface-selected);
 }
 .sf-git-history-list strong {
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-weight: 500;
   overflow-wrap: anywhere;
 }
 .sf-git-history-list small {
   color: var(--sf-text-muted);
-  font-size: 11px;
+  font-size: var(--sf-font-size-xs);
 }
 .sf-git-history-patch {
   flex: 1;
@@ -236,7 +236,7 @@
 }
 .sf-git-row small {
   display: block;
-  font-size: 11px;
+  font-size: var(--sf-font-size-xs);
   color: var(--sf-text-muted);
   overflow-wrap: anywhere;
 }
@@ -259,7 +259,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-git-form label.sf-git-checkbox {
   flex-direction: row;

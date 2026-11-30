@@ -48,12 +48,12 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--sf-font-size-md);
 }
 .sf-approval-result {
   margin-left: auto;
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   animation: sf-fade-in var(--sf-motion-overlay-fade) var(--sf-ease-enter);
 }
 /* Decided: one quiet line. */
@@ -67,7 +67,7 @@
   padding: 6px 8px;
   overflow-x: auto;
   font-family: var(--sf-font-mono);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   white-space: pre-wrap;
   word-break: break-word;
   background: var(--sf-surface-sunken);
@@ -75,7 +75,7 @@
 }
 .sf-approval-detail {
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   color: var(--sf-text-muted);
 }
 .sf-approval-actions {
@@ -88,7 +88,7 @@
 .sf-approval-hint {
   margin: 8px 0 0;
   color: var(--sf-text-muted);
-  font-size: 11px;
+  font-size: var(--sf-font-size-xs);
   opacity: 0;
   transition: opacity var(--sf-motion-feedback) var(--sf-ease-standard);
 }

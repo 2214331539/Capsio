@@ -17,7 +17,7 @@ body,
 body {
   color: var(--sf-text-primary);
   background: var(--sf-surface-canvas);
-  font-size: 13px;
+  font-size: var(--sf-font-size-md);
   line-height: 1.6;
   text-rendering: optimizeLegibility;
 }
@@ -52,15 +52,15 @@ h1 {
   letter-spacing: 0;
 }
 h2 {
-  font-size: 14px;
+  font-size: var(--sf-font-size-lg);
   font-weight: 600;
 }
 h3 {
-  font-size: 13px;
+  font-size: var(--sf-font-size-md);
   font-weight: 600;
 }
 small {
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 code,
 pre {
@@ -104,7 +104,7 @@ hr {
 .empty-state h1,
 .empty-state h2 {
   color: var(--sf-text-primary);
-  font-size: 14px;
+  font-size: var(--sf-font-size-lg);
 }
 .empty-state > svg {
   width: 20px;
@@ -127,7 +127,7 @@ hr {
   padding: 8px 12px;
   border-bottom: 1px solid var(--sf-border-subtle);
   color: var(--sf-status-danger);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .inline-error > span {
   flex: 1;
@@ -192,7 +192,7 @@ dialog.prompt-dialog {
   border-bottom: 1px solid var(--sf-border-subtle);
 }
 .dialog-heading h2 {
-  font-size: 14px;
+  font-size: var(--sf-font-size-lg);
 }
 .form-grid {
   display: flex;
@@ -235,12 +235,12 @@ dialog.prompt-dialog {
   padding-bottom: 16px;
 }
 .setting-row p {
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   color: var(--sf-text-secondary);
   margin-top: 4px;
 }
 .data-path {
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   overflow-wrap: anywhere;
   font-weight: 400;
 }
@@ -275,7 +275,7 @@ dialog.prompt-dialog {
   margin: 8px 12px 0;
   padding: 8px 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--sf-radius-lg);
   background: color-mix(in srgb, var(--sf-status-danger) 8%, var(--sf-surface-canvas));
   color: color-mix(in srgb, var(--sf-status-danger) 80%, var(--sf-text-primary));
   font-size: 12.5px;
@@ -296,7 +296,7 @@ dialog.prompt-dialog {
   align-items: center;
   gap: 8px;
   padding: 7px 12px;
-  border-radius: 8px;
+  border-radius: var(--sf-radius-lg);
   background: color-mix(in srgb, var(--sf-status-info) 7%, var(--sf-surface-canvas));
   color: color-mix(in srgb, var(--sf-status-info) 70%, var(--sf-text-primary));
   font-size: 12.5px;

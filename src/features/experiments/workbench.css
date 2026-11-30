@@ -53,7 +53,7 @@
   bottom: auto;
   min-width: 15px;
   padding: 0 4px;
-  border-radius: 8px;
+  border-radius: var(--sf-radius-lg);
   font-size: 9.5px;
   line-height: 15px;
   text-align: center;
@@ -62,7 +62,7 @@
   flex: none;
   padding: 0 8px 6px;
   color: var(--sf-text-primary);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-weight: 600;
 }
 .sf-ide-side > .sf-code-resource-content {
@@ -77,7 +77,7 @@
   margin: 0;
   padding: 10px 12px;
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   line-height: 1.6;
 }
 .sf-ide-empty > p {
@@ -185,7 +185,7 @@
 .sf-scm-commit textarea {
   min-height: 52px;
   resize: vertical;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-scm-commit > .sf-button {
   width: 100%;
@@ -195,7 +195,7 @@
 .sf-scm-feedback {
   margin: 0 4px 8px;
   padding: 6px 8px;
-  border-radius: 6px;
+  border-radius: var(--sf-radius);
   background: var(--sf-surface-hover);
   color: var(--sf-text-secondary);
   font-size: 11.5px;
@@ -235,7 +235,7 @@
   border: 0;
   background: transparent;
   color: var(--sf-text-primary);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-weight: 400;
 }
 .sf-scm-file.sf-button:hover:not(:disabled),
@@ -272,7 +272,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--sf-text-muted);
-  font-size: 11px;
+  font-size: var(--sf-font-size-xs);
 }
 .sf-scm-commit-row > small {
   flex: none;
@@ -289,7 +289,7 @@
   flex: none;
   width: 14px;
   margin-left: 4px;
-  font-size: 11px;
+  font-size: var(--sf-font-size-xs);
   font-weight: 600;
   text-align: center;
 }
@@ -492,7 +492,7 @@
 .sf-ide-welcome h3 {
   margin: 0 0 4px;
   color: var(--sf-text-secondary);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-weight: 600;
 }
 .sf-ide-welcome-actions {
@@ -510,7 +510,7 @@
   border: 0;
   background: transparent;
   color: var(--sf-text-primary);
-  font-size: 13px;
+  font-size: var(--sf-font-size-md);
 }
 .sf-ide-welcome .sf-button:hover:not(:disabled) {
   background: var(--sf-surface-hover);
@@ -556,7 +556,7 @@
   border-radius: 0;
   background: transparent;
   color: var(--sf-text-muted);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-ide-panel-tabs > .sf-button:hover:not(:disabled) {
   background: transparent;
@@ -599,9 +599,9 @@
   min-height: 26px;
   padding: 0 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--sf-radius);
   background: transparent;
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-run-panel > nav > .sf-button > span:last-child {
   min-width: 0;
@@ -648,7 +648,7 @@
   min-height: 22px;
   padding: 0 6px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--sf-radius-sm);
   background: transparent;
   color: inherit;
   font-size: 11.5px;
@@ -741,7 +741,7 @@
   border-radius: 13px;
   background: var(--sf-surface-raised);
   box-shadow: var(--sf-shadow-popover);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   transform-origin: bottom right;
   animation:
     sf-fade-in var(--sf-motion-overlay-fade) var(--sf-ease-enter),

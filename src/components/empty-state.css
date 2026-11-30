@@ -24,7 +24,7 @@
 }
 .sf-empty > strong {
   color: var(--sf-text-primary);
-  font-size: 14px;
+  font-size: var(--sf-font-size-lg);
   font-weight: 600;
 }
 .sf-empty > p {
@@ -75,7 +75,7 @@
   height: 22px;
   border-radius: 50%;
   box-shadow: inset 0 0 0 1px var(--sf-border-control);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
   font-weight: 600;
 }
 .sf-empty-steps li b {

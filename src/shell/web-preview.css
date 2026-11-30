@@ -18,7 +18,7 @@
   padding: 0 6px 0 12px;
   border-bottom: 1px solid var(--sf-border-subtle);
   color: var(--sf-text-secondary);
-  font-size: 12px;
+  font-size: var(--sf-font-size-sm);
 }
 .sf-web-preview-title {
   flex: 1;

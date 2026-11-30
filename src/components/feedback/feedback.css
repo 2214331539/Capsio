@@ -73,7 +73,7 @@
   place-items: center;
   height: 26px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--sf-radius);
   background: color-mix(in srgb, var(--sf-surface-canvas) 14%, transparent);
   color: inherit;
   font: inherit;
