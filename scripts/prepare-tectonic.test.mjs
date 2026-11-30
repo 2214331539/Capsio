@@ -28,7 +28,7 @@ test('the bundled packages are rebuilt when the engine or a sample changes', () 
 
 test('the bundled engine and the app agree on its version', () => {
   const manifest = JSON.parse(readFileSync(new URL('./tectonic-assets.json', import.meta.url)));
-  const writing = readFileSync(new URL('../src-tauri/src/writing.rs', import.meta.url), 'utf8');
+  const writing = readFileSync(new URL('../src-tauri/src/documents/writing.rs', import.meta.url), 'utf8');
   assert.match(writing, /tectonic-assets\.json/);
   assert.ok(manifest.assets['x86_64-pc-windows-msvc'].file.includes(manifest.version));
 });
