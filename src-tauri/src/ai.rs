@@ -1,6 +1,10 @@
 //! Model discovery, connection verification and chat share the same protocol adapter.
+mod connections;
 pub mod stream;
 pub mod verification;
+pub(crate) use connections::*;
+mod format;
+use format::*;
 use reqwest::{Client, RequestBuilder, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -312,105 +316,6 @@ async fn response(call: RequestBuilder, limit: usize) -> Result<Value, String> {
     serde_json::from_slice(&bytes).map_err(|_| "模型服务返回了无法解析的 JSON。".into())
 }
 
-/// Model ids are sent in requests and process arguments; keep them short and printable.
-pub(crate) fn valid_model(model: &str) -> bool {
-    !model.trim().is_empty() && model.len() <= 256 && !model.chars().any(char::is_control)
-}
-/// The connection for one-shot text features such as selection translation. A
-/// ChatGPT sign-in only drives the Agent, so these use another saved connection,
-/// the official model first.
-pub(crate) fn text_connection(data: &Value) -> Result<Value, String> {
-    let model = &data["settings"]["model"];
-    if model["provider"] != "chatgpt" {
-        return Ok(model.clone());
-    }
-    data["settings"]["modelProfiles"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|p| p["provider"] != "chatgpt" && p["model"].as_str().is_some_and(valid_model))
-        .min_by_key(|p| p["serviceId"] != "capsio")
-        .map(|p| {
-            let mut value = p.clone();
-            if let Some(fields) = value.as_object_mut() {
-                fields.remove("id");
-                fields.remove("name");
-            }
-            value
-        })
-        .ok_or_else(|| {
-            "ChatGPT 账号只用于 AI 助手。翻译和推荐要用 Capsio 官方模型：请先登录账号，或在模型设置里再添加一个模型。"
-                .into()
-        })
-}
-
-/// The official model work falls back on, and professional plans translate on: quick, cheap
-/// and open to every plan.
-pub(crate) const TRANSLATION_MODEL: &str = "deepseek-flash";
-
-/// The connection the app's own model work runs on. `account` is the official service's
-/// address once the user has signed in. With `official_first` (translation on a professional
-/// plan) the work takes the official DeepSeek, whatever the conversation model is; otherwise
-/// it keeps the text connection and falls back to the official model, on the user's own
-/// points, when there is none (a ChatGPT sign-in alone).
-pub(crate) fn work_connection(
-    data: &Value,
-    account: Option<&str>,
-    official_first: bool,
-) -> Result<Value, String> {
-    let official = |endpoint: &str| json!({"provider":"openai","serviceId":"capsio","endpoint":endpoint,"model":TRANSLATION_MODEL});
-    match account {
-        Some(endpoint) if official_first => Ok(official(endpoint)),
-        Some(endpoint) => Ok(text_connection(data).unwrap_or_else(|_| official(endpoint))),
-        None => text_connection(data),
-    }
-}
-
-/// Whether a plan translates on the official DeepSeek by default: the professional ones do;
-/// everyone else translates on their own model or subscription.
-pub(crate) fn translates_officially(plan: Option<&str>) -> bool {
-    matches!(plan, Some("pro" | "team"))
-}
-
-/// [`work_connection`] for translation, with the plan as last heard.
-pub(crate) fn translation_connection(
-    state: &crate::AppState,
-    data: &Value,
-) -> Result<Value, String> {
-    let account = signed_in(state);
-    let official = account.is_some()
-        && translates_officially(crate::collaboration::known_plan(state).as_deref());
-    work_connection(data, account.as_deref(), official)
-}
-
-/// The official service's address, when the user is signed in to it.
-pub(crate) fn signed_in(state: &crate::AppState) -> Option<String> {
-    crate::collaboration::device(state)
-        .ok()
-        .filter(|device| device.authenticated)
-        .map(|device| device.endpoint)
-}
-fn text_model(value: &Value, provider: Provider) -> bool {
-    if matches!(provider, Provider::Gemini) {
-        return value["supportedGenerationMethods"]
-            .as_array()
-            .is_some_and(|methods| methods.iter().any(|m| m == "generateContent"));
-    }
-    for path in [
-        "/architecture/output_modalities",
-        "/output_modalities",
-        "/inference_metadata/response_modality",
-    ] {
-        if let Some(modalities) = value.pointer(path).and_then(Value::as_array) {
-            return modalities
-                .iter()
-                .any(|m| m.as_str().is_some_and(|s| s.eq_ignore_ascii_case("text")));
-        }
-    }
-    // No reliable capability metadata: let the selected model's chat probe decide.
-    true
-}
-
 #[tauri::command]
 pub async fn research_list_models(request: Connection) -> Result<Vec<Model>, String> {
     let root = base(&request)?;
@@ -548,128 +453,6 @@ pub async fn research_list_models(request: Connection) -> Result<Vec<Model>, Str
         cursor = next;
     }
     Err("模型列表分页过多，请使用范围更小的服务接口。".into())
-}
-
-fn content_text(content: &Value) -> Option<&str> {
-    content.as_str().or_else(|| {
-        content.as_array()?.iter().find_map(|part| {
-            (part["type"] == "text")
-                .then(|| part["text"].as_str())
-                .flatten()
-        })
-    })
-}
-
-fn content_has_image(content: &Value) -> bool {
-    content
-        .as_array()
-        .is_some_and(|parts| parts.iter().any(|part| part["type"] == "image"))
-}
-
-fn data_url(part: &Value) -> Option<String> {
-    let mime = part["mimeType"]
-        .as_str()
-        .filter(|value| !value.is_empty())?;
-    let data = part["data"].as_str().filter(|value| !value.is_empty())?;
-    Some(format!("data:{mime};base64,{data}"))
-}
-
-fn openai_content(content: &Value) -> Value {
-    let Some(parts) = content.as_array() else {
-        return content.clone();
-    };
-    Value::Array(
-        parts
-            .iter()
-            .filter_map(|part| match part["type"].as_str() {
-                Some("text") => Some(json!({"type":"text","text":part["text"]})),
-                Some("image") => data_url(part).map(|url| {
-                    json!({
-                        "type":"image_url",
-                        "image_url":{"url":url}
-                    })
-                }),
-                _ => None,
-            })
-            .collect(),
-    )
-}
-
-fn openai_messages(messages: &[Message]) -> Vec<Value> {
-    messages
-        .iter()
-        .map(|message| json!({"role":message.role,"content":openai_content(&message.content)}))
-        .collect()
-}
-
-fn anthropic_content(content: &Value) -> Value {
-    let Some(parts) = content.as_array() else {
-        return content.clone();
-    };
-    Value::Array(
-        parts
-            .iter()
-            .filter_map(|part| match part["type"].as_str() {
-                Some("text") => Some(json!({"type":"text","text":part["text"]})),
-                Some("image") => {
-                    let mime = part["mimeType"].as_str()?;
-                    let data = part["data"].as_str()?;
-                    Some(json!({"type":"image","source":{"type":"base64","media_type":mime,"data":data}}))
-                }
-                _ => None,
-            })
-            .collect(),
-    )
-}
-
-fn anthropic_message(message: &Message) -> Value {
-    json!({"role":message.role,"content":anthropic_content(&message.content)})
-}
-
-fn gemini_parts(content: &Value) -> Vec<Value> {
-    let Some(parts) = content.as_array() else {
-        return vec![json!({"text":content.as_str().unwrap_or_default()})];
-    };
-    parts
-        .iter()
-        .filter_map(|part| match part["type"].as_str() {
-            Some("text") => Some(json!({"text":part["text"]})),
-            Some("image") => {
-                Some(json!({"inlineData":{"mimeType":part["mimeType"],"data":part["data"]}}))
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-fn ollama_messages(messages: &[Message]) -> Vec<Value> {
-    messages
-        .iter()
-        .map(|message| {
-            if let Some(parts) = message.content.as_array() {
-                let text = parts
-                    .iter()
-                    .filter_map(|part| {
-                        (part["type"] == "text")
-                            .then(|| part["text"].as_str())
-                            .flatten()
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                let images = parts
-                    .iter()
-                    .filter_map(|part| {
-                        (part["type"] == "image")
-                            .then(|| part["data"].as_str())
-                            .flatten()
-                    })
-                    .collect::<Vec<_>>();
-                json!({"role":message.role,"content":text,"images":images})
-            } else {
-                json!({"role":message.role,"content":message.content.as_str().unwrap_or_default()})
-            }
-        })
-        .collect()
 }
 
 fn completion_call(
