@@ -257,8 +257,7 @@ try {
   await page.getByRole('table', { name: 'Experiment records' }).waitFor();
   check(true, 'English Runs table available with AI open');
   await page.evaluate(async () => {
-    const { executionStore, experimentApi } =
-      await import('/src/features/experiments/runtime.ts');
+    const { executionStore, experimentApi } = await import('/src/features/experiments/runtime.ts');
     const run = {
       id: 'fixture-run',
       project: 'ui-experiment',
