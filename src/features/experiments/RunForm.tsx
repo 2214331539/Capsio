@@ -3,11 +3,11 @@ import { Button, Input, Textarea, Dropdown } from '../../components/primitives';
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { Entity, Project } from '../../domain/workspace';
-import type { WorkspaceStore } from '../../stores/workspace';
 import { confirmAction } from '../../components/prompts';
 import { Modal } from '../../components/Modal';
 import { MANUAL_STATUSES, statusLabel } from './status';
 import './runs.css';
+import { useWorkspaceStore } from '../../stores/context';
 
 type Run = Entity & { project: string };
 type Metric = { name: string; value: number | null; [key: string]: unknown };
@@ -26,18 +26,17 @@ export function metricsOf(run?: Run): Metric[] {
 export function RunForm({
   project,
   experimentId,
-  store,
   initial,
   onClose,
   onSaved,
 }: {
   project: Project;
   experimentId?: string;
-  store: WorkspaceStore;
   initial?: Run;
   onClose: () => void;
   onSaved: (id: string) => void;
 }) {
+  const store = useWorkspaceStore();
   const lockedExecution = !!initial?.executionId;
   const [fields, setFields] = useState(() => ({
     name: str(initial?.name),

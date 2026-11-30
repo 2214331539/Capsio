@@ -15,7 +15,6 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { Workspace } from '../../domain/workspace';
-import type { WorkspaceStore } from '../../stores/workspace';
 import { Modal } from '../../components/Modal';
 import { nativeLibrary, type LibraryBackend, type LibraryEntry } from '../../platform/library';
 import { appDocs, type DocHit, type DocsBackend } from '../../platform/docs';
@@ -23,6 +22,7 @@ import type { PageSummary } from '../docs/model';
 import { relativeTime } from '../../i18n/format';
 import { formatShortcut } from '../../platform/shortcuts';
 import './search.css';
+import { useWorkspaceStore } from '../../stores/context';
 
 /** An action the palette can run, listed with its shortcut. */
 export type PaletteCommand = {
@@ -188,7 +188,6 @@ function moveFocus(event: KeyboardEvent<HTMLElement>) {
 }
 
 export function SearchDialog({
-  store,
   onClose,
   onNavigate,
   projectId,
@@ -196,7 +195,6 @@ export function SearchDialog({
   docs = appDocs(),
   commands = [],
 }: {
-  store: WorkspaceStore;
   onClose: () => void;
   onNavigate: (target: SearchTarget) => void;
   commands?: PaletteCommand[];
@@ -205,6 +203,7 @@ export function SearchDialog({
   library?: LibraryBackend;
   docs?: DocsBackend;
 }) {
+  const store = useWorkspaceStore();
   const data = useStore(store, (state) => state.data);
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);

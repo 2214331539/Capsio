@@ -4,7 +4,6 @@ import { ArrowLeft, Columns3, Pencil, Plus, RotateCcw, Search } from 'lucide-rea
 import { Button, Dropdown, Input } from '../../components/primitives';
 import { useActiveView } from '../../components/workspace/ViewTransition';
 import type { Entity, Project } from '../../domain/workspace';
-import type { WorkspaceStore } from '../../stores/workspace';
 import type { WorkContext } from '../../domain/context';
 import { t } from '../../i18n';
 import { confirmAction } from '../../components/prompts';
@@ -13,12 +12,12 @@ import { statusLabel } from './status';
 import { relativeTime } from '../../i18n/format';
 import { ExecutionPanel } from './ExecutionPanel';
 import type { Execution } from './runtime';
+import { useWorkspaceStore } from '../../stores/context';
 type Record = Entity & { project: string };
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
 export function ExperimentRuns({
   project,
   experimentId,
-  store,
   executions,
   selectedId,
   onSelect,
@@ -27,13 +26,13 @@ export function ExperimentRuns({
 }: {
   project: Project;
   experimentId?: string;
-  store: WorkspaceStore;
   executions: Execution[];
   selectedId?: string | null;
   onSelect(id: string): void;
   onContext(context: WorkContext): void;
   onRerun(run: Execution): void;
 }) {
+  const store = useWorkspaceStore();
   const viewActive = useActiveView();
   const records = useStore(store, (s) => s.data?.runs);
   const [query, setQuery] = useState('');
@@ -366,7 +365,6 @@ export function ExperimentRuns({
         <RunForm
           project={project}
           experimentId={experimentId}
-          store={store}
           initial={editing === 'new' ? undefined : editing}
           onClose={() => setEditing(null)}
           onSaved={(id) => {

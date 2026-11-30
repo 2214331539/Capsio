@@ -24,7 +24,6 @@ import { Panel } from '../../components/layout/Panel';
 import { SideGroup, SideItem, useSidebarSlot } from '../../components/layout/SidebarSlot';
 import { relativeTime } from '../../i18n/format';
 import type { WorkContext } from '../../domain/context';
-import type { WorkspaceStore } from '../../stores/workspace';
 import {
   captureSource,
   createNote,
@@ -42,9 +41,9 @@ import {
 } from './model';
 import { MarkdownLiveEditor } from './MarkdownLiveEditor';
 import { emit, on } from '../../platform/events';
+import { useWorkspaceStore } from '../../stores/context';
 
 export interface NotesPanelProps {
-  store: WorkspaceStore;
   scope: string;
   context: WorkContext;
   /** The notes module: list and editor side by side, views in the sidebar. */
@@ -66,13 +65,13 @@ function preview(body: string) {
 }
 
 export function NotesPanel({
-  store,
   scope,
   context,
   split = false,
   onDirtyChange,
   onContext,
 }: NotesPanelProps) {
+  const store = useWorkspaceStore();
   const data = useStore(store, (state) => state.data);
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState<Note | null>(null);

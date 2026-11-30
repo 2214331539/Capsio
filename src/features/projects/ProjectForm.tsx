@@ -5,23 +5,16 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useStore } from 'zustand';
 import { Modal } from '../../components/Modal';
 import type { Project } from '../../domain/workspace';
-import type { WorkspaceStore } from '../../stores/workspace';
 import { ProjectCoverArt } from './ProjectCover';
 import { coverColor, projectCoverColors } from './model';
 import { isTauri } from '../../platform/native';
 import { projectFolders, type ProjectFolders } from '../../platform/research';
 import { displayPath, sameOrInside } from '../../platform/os';
+import { useWorkspaceStore } from '../../stores/context';
 
 /** Edits a project's name, question, cover and code directory. Creating a project uses the wizard. */
-export function ProjectForm({
-  project,
-  store,
-  onClose,
-}: {
-  project: Project;
-  store: WorkspaceStore;
-  onClose(): void;
-}) {
+export function ProjectForm({ project, onClose }: { project: Project; onClose(): void }) {
+  const store = useWorkspaceStore();
   const busy = useStore(store, (s) => s.busy);
   const fileEditsPending = useStore(store, (s) => !!s.dirtySources.files);
   const error = useStore(store, (s) => s.error);

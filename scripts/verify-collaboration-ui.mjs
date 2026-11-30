@@ -23,6 +23,7 @@ import React from 'react'; import {createRoot} from 'react-dom/client';
 import '/src/styles.css'; import '/src/components/layout/layout.css';
 import {ProjectSyncControl} from '/src/features/projects/ProjectSyncControl.tsx';
 import {createWorkspaceStore} from '/src/stores/workspace.ts';
+import {WorkspaceStoreProvider} from '/src/stores/context.tsx';
 import {emptyWorkspace} from '/src/domain/workspace.ts';
 import {collaboration} from '/src/platform/collaboration.ts';
 import {setPreferences} from '/src/i18n/preferences.ts';
@@ -33,7 +34,7 @@ const store=createWorkspaceStore({load:async()=>({workspace:data,directory:'test
 collaboration.status=async()=>({authenticated:true,enabled:true});
 collaboration.syncState=async()=>({lastSyncAt:'2026-11-11T00:00:00Z',lastError:null,tracked:24,pending:2,paused:false,conflicts:[{domain:'record',path:'研究笔记 · 方法比较',copy:'local',at:'2026-11-11T00:00:00Z'}]});
 collaboration.conflictPreview=async()=>({token:'demo',canKeepLocal:true,canKeepBoth:true,local:{exists:true,text:'# 方法比较\\n\\n保留本机的消融实验分析。\\n\\n- 基准模型\\n- 参数变化',bytes:124,truncated:false},remote:{exists:true,text:'# 方法比较\\n\\n同事补充了对照实验结果。\\n\\n- 基准模型\\n- 结果分析',bytes:128,truncated:false}});
-createRoot(document.getElementById('root')).render(React.createElement(ProjectSyncControl,{project,store}));
+createRoot(document.getElementById('root')).render(React.createElement(WorkspaceStoreProvider,{store},React.createElement(ProjectSyncControl,{project})));
 </script></body></html>`,
   );
   const url = process.env.CAPSIO_UI_URL ?? 'http://127.0.0.1:5173';

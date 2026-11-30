@@ -41,6 +41,7 @@ import '/src/shell/auxiliary.css';
 import {AssistantPanel} from '/src/features/assistant/AssistantPanel.tsx';
 import {emptyWorkspace} from '/src/domain/workspace.ts';
 import {createWorkspaceStore} from '/src/stores/workspace.ts';
+import {WorkspaceStoreProvider} from '/src/stores/context.tsx';
 window.turns=[];
 window.stops=[];
 window.skillRequests=[];
@@ -58,7 +59,7 @@ const agent={
   interrupt:async request=>{window.stops.push(request);queues.set(request.conversationId,[{kind:'notification',method:'turn/completed',params:{threadId:request.threadId,turn:{id:request.turnId,status:'interrupted'}}}]);},
   respond:async()=>{},release:async()=>{}
 };
-createRoot(document.getElementById('root')).render(React.createElement(AssistantPanel,{store,backend:{},agent,scope:'fixture',context:{projectId:'fixture',workspace:'experiments',title:'Fixture'}}));
+createRoot(document.getElementById('root')).render(React.createElement(WorkspaceStoreProvider,{store},React.createElement(AssistantPanel,{backend:{},agent,scope:'fixture',context:{projectId:'fixture',workspace:'experiments',title:'Fixture'}})));
 </script></body></html>`,
   );
   const url = process.env.CAPSIO_UI_URL || 'http://127.0.0.1:1420';

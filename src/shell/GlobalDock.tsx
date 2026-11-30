@@ -14,7 +14,6 @@ import { DocsWorkspace } from '../features/docs/DocsWorkspace';
 import { Button, segmentThumb } from '../components/primitives';
 import type { WorkContext } from '../domain/context';
 import type { ResearchBackend } from '../platform/research';
-import type { WorkspaceStore } from '../stores/workspace';
 import { AssistantPanel } from '../features/assistant/AssistantPanel';
 import { NotesPanel } from '../features/notes/NotesPanel';
 import { scopeFor } from '../features/notes/model';
@@ -26,9 +25,9 @@ import { slideIn } from '../platform/motion';
 import './auxiliary.css';
 import { translationWindow, watchTranslationWindow } from '../platform/translation-window';
 import { emit } from '../platform/events';
+import { useWorkspaceStore } from '../stores/context';
 
 export interface GlobalDockProps {
-  store: WorkspaceStore;
   backend: ResearchBackend;
   tool: 'assistant' | 'notes';
   context: WorkContext;
@@ -49,7 +48,6 @@ function AuxiliarySession({
   scope,
   context,
   active,
-  store,
   backend,
   markDirty,
   split,
@@ -60,13 +58,13 @@ function AuxiliarySession({
   scope: string;
   context: WorkContext;
   active: boolean;
-  store: WorkspaceStore;
   backend: ResearchBackend;
   markDirty: (source: string, dirty: boolean) => void;
   split?: boolean;
   onNoteContext?: (context: WorkContext) => void;
   onTool(tool: 'assistant' | 'notes'): void;
 }) {
+  const store = useWorkspaceStore();
   // Projects keep documents here; chats outside a project keep their notes.
   const project = useStore(store, (state) =>
     state.data?.projects.find((item) => item.id === scope),
@@ -78,25 +76,17 @@ function AuxiliarySession({
   return (
     <div className="sf-dock-session" hidden={!active}>
       {tool === 'assistant' ? (
-        <AssistantPanel
-          store={store}
-          backend={backend}
-          scope={scope}
-          context={context}
-          onDirtyChange={dirty}
-        />
+        <AssistantPanel backend={backend} scope={scope} context={context} onDirtyChange={dirty} />
       ) : project ? (
         <DocsWorkspace
           mode="dock"
           project={project}
-          store={store}
           backend={backend}
           onContext={() => {}}
           onTool={onTool}
         />
       ) : (
         <NotesPanel
-          store={store}
           scope={scope}
           context={context}
           split={split}
@@ -110,7 +100,6 @@ function AuxiliarySession({
 
 /** One persistent note editor per project; changing its placement never duplicates or remounts drafts. */
 export function GlobalDock({
-  store,
   backend,
   tool,
   context,
@@ -125,6 +114,7 @@ export function GlobalDock({
   notesLayerRef,
   notesWorkspaceActive = notesWorkspace,
 }: GlobalDockProps) {
+  const store = useWorkspaceStore();
   const scope = scopeFor(context);
   const handoffTarget = useRef({ scope, onToolChange });
   handoffTarget.current = { scope, onToolChange };
@@ -212,7 +202,6 @@ export function GlobalDock({
         scope={sessionScope}
         context={scopedContext}
         active={sessionScope === scope}
-        store={store}
         backend={backend}
         markDirty={markDirty}
         split={current === 'notes' && notesWorkspaceActive && sessionScope === scope}

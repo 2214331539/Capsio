@@ -5,28 +5,27 @@ import { ChevronLeft } from 'lucide-react';
 import { Modal } from '../../components/Modal';
 import { Button, Input, Textarea } from '../../components/primitives';
 import { t, translateError } from '../../i18n';
-import type { WorkspaceStore } from '../../stores/workspace';
 import { collaboration } from '../../platform/collaboration';
 import { nativeLibrary } from '../../platform/library';
 import { refreshCloud, useCloud } from './cloud';
 import { InviteList, type InviteRole } from './ProjectDialogs';
 import { ProjectCoverArt } from './ProjectCover';
 import { COLLABORATION_TEAM_ID, ensureCollaborationTeam, projectCoverColors } from './model';
+import { useWorkspaceStore } from '../../stores/context';
 
 export type NewProjectMode = 'personal' | 'team';
 
 /** Two steps: what the project is about, then its folders and who it is shared with. */
 export function NewProjectWizard({
-  store,
   mode,
   onClose,
   onCreated,
 }: {
-  store: WorkspaceStore;
   mode: NewProjectMode;
   onClose(): void;
   onCreated(id: string): void;
 }) {
+  const store = useWorkspaceStore();
   const data = useStore(store, (s) => s.data)!;
   const busy = useStore(store, (s) => s.busy);
   const fileEditsPending = useStore(store, (s) => !!s.dirtySources.files);

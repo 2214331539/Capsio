@@ -3,7 +3,6 @@ import { useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { Archive, ArchiveRestore, FolderOpen, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import type { Experiment, Project, Workspace } from '../../domain/workspace';
-import type { WorkspaceStore } from '../../stores/workspace';
 import { Button, Dropdown, Input, Textarea, segmentThumb } from '../../components/primitives';
 import { Modal } from '../../components/Modal';
 import { toastUndo } from '../../components/feedback';
@@ -15,6 +14,7 @@ import { experimentsFor, experimentCatalog, registerExperiment } from './catalog
 import { type Execution } from './runtime';
 import { developmentStore } from './development';
 import { errorMessage } from '../../domain/errors';
+import { useWorkspaceStore } from '../../stores/context';
 
 /** Runs that belong to an experiment, newest first. */
 function runsOfExperiment(project: Project, experiment: Experiment, executions: Execution[]) {
@@ -30,15 +30,14 @@ function runsOfExperiment(project: Project, experiment: Experiment, executions: 
 
 export function ExperimentManager({
   project,
-  store,
   executions,
   onOpen,
 }: {
   project: Project;
-  store: WorkspaceStore;
   executions: Execution[];
   onOpen(experiment: Experiment): void;
 }) {
+  const store = useWorkspaceStore();
   const readOnly = !canEditProject(project, 'code');
   const data = useStore(store, (state) => state.data);
   const development = useStore(developmentStore);
@@ -359,7 +358,6 @@ export function ExperimentManager({
       {creating && (
         <ExperimentForm
           project={project}
-          store={store}
           onClose={() => setCreating(false)}
           onSaved={(experiment) => {
             setCreating(false);
@@ -373,15 +371,14 @@ export function ExperimentManager({
 
 function ExperimentForm({
   project,
-  store,
   onClose,
   onSaved,
 }: {
   project: Project;
-  store: WorkspaceStore;
   onClose(): void;
   onSaved(experiment: Experiment): void;
 }) {
+  const store = useWorkspaceStore();
   const [name, setName] = useState('');
   const [purpose, setPurpose] = useState('');
   const [source, setSource] = useState<'empty' | 'existing'>('empty');

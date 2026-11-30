@@ -4,8 +4,8 @@ import { Check } from 'lucide-react';
 import { Button, Textarea } from '../../components/primitives';
 import { StateLabel } from '../../components/feedback';
 import { t } from '../../i18n';
-import type { WorkspaceStore } from '../../stores/workspace';
 import { useSavedFlash } from './saved';
+import { useWorkspaceStore } from '../../stores/context';
 
 const LIMIT = 4000;
 
@@ -14,7 +14,8 @@ const LIMIT = 4000;
  * answer, in every chat (ChatGPT's custom instructions). Projects add their own
  * in project settings.
  */
-export function AssistantInstructions({ store }: { store: WorkspaceStore }) {
+export function AssistantInstructions() {
+  const store = useWorkspaceStore();
   const saved = useStore(store, (state) => {
     const value = state.data?.settings.assistantInstructions;
     return typeof value === 'string' ? value : '';

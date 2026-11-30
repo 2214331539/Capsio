@@ -7,6 +7,7 @@ import type { WorkspaceBackend } from '../../platform/desktop';
 import { createWorkspaceStore } from '../../stores/workspace';
 import { createNote, expiredNotes, purgeExpiredNotes, selectNotes, TRASH_DAYS } from './model';
 import { NotesPanel } from './NotesPanel';
+import { WorkspaceStoreProvider } from '../../stores/context';
 
 afterEach(cleanup);
 const context: WorkContext = {
@@ -41,16 +42,21 @@ async function fixture(save = vi.fn(async (data: Workspace) => data)) {
 it('keeps the selected note pinned when the central object changes and adds sources only on request', async () => {
   const { store } = await fixture();
   const user = userEvent.setup();
-  const view = render(<NotesPanel store={store} scope="p1" context={context} />);
+  const view = render(
+    <WorkspaceStoreProvider store={store}>
+      <NotesPanel scope="p1" context={context} />
+    </WorkspaceStoreProvider>,
+  );
   expect(screen.queryByText('项目二私有笔记')).toBeNull();
   expect(screen.queryByText('个人收集箱')).toBeNull();
   await user.click(screen.getByRole('button', { name: /项目一笔记/ }));
   view.rerender(
-    <NotesPanel
-      store={store}
-      scope="p1"
-      context={{ ...context, resourceId: 'paper2', title: '论文二', selection: '第二篇结论' }}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <NotesPanel
+        scope="p1"
+        context={{ ...context, resourceId: 'paper2', title: '论文二', selection: '第二篇结论' }}
+      />
+    </WorkspaceStoreProvider>,
   );
   expect((screen.getByLabelText('笔记标题') as HTMLInputElement).value).toBe('项目一笔记');
   expect(store.getState().data?.records[0].sources).toEqual([]);
@@ -69,7 +75,11 @@ it('retains failed drafts and prevents switching away until the note can be save
   save.mockRejectedValueOnce(new Error('磁盘写入失败'));
   const { store } = await fixture(save);
   const user = userEvent.setup();
-  render(<NotesPanel store={store} scope="p1" context={context} />);
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <NotesPanel scope="p1" context={context} />
+    </WorkspaceStoreProvider>,
+  );
   await user.click(screen.getByRole('button', { name: /项目一笔记/ }));
   await user.type(screen.getByLabelText('笔记正文'), '，新结论');
   await user.click(screen.getByRole('button', { name: '返回笔记列表' }));
@@ -92,7 +102,11 @@ it('does not let an old save acknowledgment mark newer input as saved', async ()
   );
   const { store } = await fixture(save);
   const user = userEvent.setup();
-  render(<NotesPanel store={store} scope="p1" context={context} />);
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <NotesPanel scope="p1" context={context} />
+    </WorkspaceStoreProvider>,
+  );
   await user.click(screen.getByRole('button', { name: /项目一笔记/ }));
   await user.type(screen.getByLabelText('笔记正文'), 'A');
   await user.click(screen.getByRole('button', { name: '保存' }));
@@ -111,7 +125,11 @@ it('opens a requested note only in its scope and only after saving the current d
     data.records.push(target);
   });
   const user = userEvent.setup();
-  render(<NotesPanel store={store} scope="p1" context={context} />);
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <NotesPanel scope="p1" context={context} />
+    </WorkspaceStoreProvider>,
+  );
   await user.click(screen.getByRole('button', { name: /项目一笔记/ }));
   await user.type(screen.getByLabelText('笔记正文'), '新想法');
   save.mockRejectedValueOnce(new Error('来源切换时保存失败'));
@@ -143,7 +161,11 @@ it('moves a note to the recycle bin, undoes it, restores and deletes it for good
   const { store } = await fixture();
   const user = userEvent.setup();
   vi.spyOn(await import('../../components/prompts'), 'confirmAction').mockResolvedValue(true);
-  render(<NotesPanel store={store} scope="p1" context={context} />);
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <NotesPanel scope="p1" context={context} />
+    </WorkspaceStoreProvider>,
+  );
   await user.click(screen.getByRole('button', { name: /项目一笔记/ }));
   await user.click(screen.getByRole('button', { name: '删除笔记' }));
   await screen.findByText('已移到回收站');

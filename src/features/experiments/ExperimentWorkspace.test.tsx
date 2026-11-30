@@ -23,6 +23,7 @@ import {
 import { ExecutionPanel, numericMetrics } from './ExecutionPanel';
 import { splitPatch } from './git-diff';
 import { codeContext, selectExperiment } from './code-context';
+import { WorkspaceStoreProvider } from '../../stores/context';
 vi.mock('../../components/prompts', () => ({ confirmAction: vi.fn(async () => true) }));
 vi.mock('../../editor/CodeEditor', () => ({
   CodeEditor: ({ session }: { session: FileSession }) => {
@@ -79,23 +80,24 @@ it('switches experiment configurations and files while preserving the previous d
     const [view, setView] = useState('files');
     const [path, setPath] = useState<string | null>('train.py');
     return (
-      <ExperimentWorkspace
-        project={project}
-        store={store}
-        backend={backend}
-        executions={[]}
-        runtimeError=""
-        view={view}
-        onView={setView}
-        activePath={path}
-        onOpen={setPath}
-        onSelect={() => {}}
-        onContext={onContext}
-        sidebarOpen
-        onSidebarToggle={() => {}}
-        width={220}
-        resize={null}
-      />
+      <WorkspaceStoreProvider store={store}>
+        <ExperimentWorkspace
+          project={project}
+          backend={backend}
+          executions={[]}
+          runtimeError=""
+          view={view}
+          onView={setView}
+          activePath={path}
+          onOpen={setPath}
+          onSelect={() => {}}
+          onContext={onContext}
+          sidebarOpen
+          onSidebarToggle={() => {}}
+          width={220}
+          resize={null}
+        />
+      </WorkspaceStoreProvider>
     );
   }
   const user = userEvent.setup();
@@ -185,15 +187,16 @@ it('keeps hidden run updates from replacing the active AI material and refreshes
   const content = (viewKey: string) => (
     <ViewTransition viewKey={viewKey}>
       {viewKey === 'runs' ? (
-        <ExperimentRuns
-          project={project}
-          store={store}
-          executions={[]}
-          selectedId="r1"
-          onSelect={() => {}}
-          onContext={onContext}
-          onRerun={() => {}}
-        />
+        <WorkspaceStoreProvider store={store}>
+          <ExperimentRuns
+            project={project}
+            executions={[]}
+            selectedId="r1"
+            onSelect={() => {}}
+            onContext={onContext}
+            onRerun={() => {}}
+          />
+        </WorkspaceStoreProvider>
       ) : (
         <span>Code</span>
       )}
@@ -263,13 +266,9 @@ it('preserves configuration input after persistence fails and keeps project exte
   const saved = vi.fn();
   const user = userEvent.setup();
   render(
-    <ConfigurationForm
-      project={project}
-      store={store}
-      initial={config}
-      onClose={vi.fn()}
-      onSaved={saved}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <ConfigurationForm project={project} initial={config} onClose={vi.fn()} onSaved={saved} />
+    </WorkspaceStoreProvider>,
   );
   await user.clear(screen.getByLabelText('配置名称'));
   await user.type(screen.getByLabelText('配置名称'), 'New name');
@@ -292,23 +291,24 @@ it('preserves code draft across Runs and blocks execution when saving fails', as
     const [view, setView] = useState('files');
     const [path, setPath] = useState<string | null>('train.py');
     return (
-      <ExperimentWorkspace
-        project={project}
-        store={store}
-        backend={backend}
-        executions={[]}
-        runtimeError=""
-        view={view}
-        onView={setView}
-        activePath={path}
-        onOpen={setPath}
-        onSelect={vi.fn()}
-        onContext={vi.fn()}
-        sidebarOpen
-        width={210}
-        onSidebarToggle={vi.fn()}
-        resize={null}
-      />
+      <WorkspaceStoreProvider store={store}>
+        <ExperimentWorkspace
+          project={project}
+          backend={backend}
+          executions={[]}
+          runtimeError=""
+          view={view}
+          onView={setView}
+          activePath={path}
+          onOpen={setPath}
+          onSelect={vi.fn()}
+          onContext={vi.fn()}
+          sidebarOpen
+          width={210}
+          onSidebarToggle={vi.fn()}
+          resize={null}
+        />
+      </WorkspaceStoreProvider>
     );
   }
   render(<Harness />);
@@ -362,14 +362,15 @@ it('merges annotations without allowing manual overwrite of actual execution sta
   vi.spyOn(experimentApi, 'log').mockResolvedValue('done');
   const user = userEvent.setup();
   render(
-    <ExperimentRuns
-      project={project}
-      store={store}
-      executions={[run]}
-      onSelect={vi.fn()}
-      onContext={vi.fn()}
-      onRerun={vi.fn()}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <ExperimentRuns
+        project={project}
+        executions={[run]}
+        onSelect={vi.fn()}
+        onContext={vi.fn()}
+        onRerun={vi.fn()}
+      />
+    </WorkspaceStoreProvider>,
   );
   expect(screen.getByRole('table', { name: '实验记录列表' }).textContent).toContain('已完成');
   expect(screen.getByRole('table', { name: '实验记录列表' }).textContent).toContain('本地运行');
@@ -418,14 +419,15 @@ it('compares manual records and keeps missing metric values explicitly empty', a
   });
   const user = userEvent.setup();
   render(
-    <ExperimentRuns
-      project={project}
-      store={store}
-      executions={[]}
-      onSelect={vi.fn()}
-      onContext={vi.fn()}
-      onRerun={vi.fn()}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <ExperimentRuns
+        project={project}
+        executions={[]}
+        onSelect={vi.fn()}
+        onContext={vi.fn()}
+        onRerun={vi.fn()}
+      />
+    </WorkspaceStoreProvider>,
   );
   await user.click(screen.getByRole('checkbox', { name: '比较 A' }));
   await user.click(screen.getByRole('checkbox', { name: '比较 B' }));

@@ -79,7 +79,6 @@ import { Recommendations } from './Recommendations';
 import type { Recommendation } from '../../platform/radar';
 import '../files/files.css';
 import type { Project } from '../../domain/workspace';
-import type { WorkspaceStore } from '../../stores/workspace';
 import type { PdfBackend, ResearchBackend } from '../../platform/research';
 import type { WorkContext } from '../../domain/context';
 import { errorMessage } from '../../domain/errors';
@@ -100,6 +99,7 @@ import type { LibraryPaper, PaperReference } from '../../platform/library';
 import { storageKeys } from '../../domain/storage-keys';
 import { emit } from '../../platform/events';
 import { LocalTextFile } from './LocalTextFile';
+import { useWorkspaceStore } from '../../stores/context';
 
 const PdfReader = lazy(() => import('../../reader/PdfReader'));
 type RecordStore = import('../../reader/PdfReader').RecordStore;
@@ -119,7 +119,6 @@ const isBelowPath = (path: string, parentPath: string) =>
 
 export function LocalLiterature({
   project,
-  store,
   backend,
   library = nativeLibrary,
   width,
@@ -134,7 +133,6 @@ export function LocalLiterature({
   onRecommendationsHandled,
 }: {
   project: Project;
-  store: WorkspaceStore;
   backend: ResearchBackend;
   library?: LibraryBackend;
   width: number;
@@ -151,6 +149,7 @@ export function LocalLiterature({
   recommendationFocus?: string;
   onRecommendationsHandled?: () => void;
 }) {
+  const store = useWorkspaceStore();
   const readOnly = !canEditProject(project, 'library');
   const viewActive = useActiveView();
   // Inside a project the folder tree lives in the app sidebar while this module is showing.

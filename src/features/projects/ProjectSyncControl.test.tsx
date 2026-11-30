@@ -8,6 +8,7 @@ import { emptyWorkspace, type Workspace } from '../../domain/workspace';
 import type { WorkspaceBackend } from '../../platform/desktop';
 import { NotesPanel } from '../notes/NotesPanel';
 import { createNote, expiredNotes } from '../notes/model';
+import { WorkspaceStoreProvider } from '../../stores/context';
 
 vi.mock('../../components/prompts', () => ({ confirmAction: vi.fn(async () => true) }));
 const project = {
@@ -81,7 +82,11 @@ it('compares two versions and sends the preview token with the selected resoluti
   info.conflicts = [conflict];
   const { store } = await fixture();
   const user = userEvent.setup();
-  render(<ProjectSyncControl project={project} store={store} />);
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <ProjectSyncControl project={project} />
+    </WorkspaceStoreProvider>,
+  );
   await user.click(await screen.findByRole('button', { name: '项目同步：有冲突' }));
   await user.click(screen.getByRole('button', { name: '查看对比' }));
   expect(await screen.findByText('my edit')).toBeTruthy();
@@ -99,7 +104,11 @@ it('syncs by itself and shows failures and members with no buttons to press', as
   });
   const { store } = await fixture();
   const user = userEvent.setup();
-  render(<ProjectSyncControl project={project} store={store} automatic />);
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <ProjectSyncControl project={project} automatic />
+    </WorkspaceStoreProvider>,
+  );
   await user.click(await screen.findByRole('button', { name: '项目同步：同步失败' }));
   expect(screen.getByRole('alert').textContent).toContain('测试连接中断');
   expect(screen.queryByRole('button', { name: '立即同步' })).toBeNull();
@@ -113,7 +122,11 @@ it('keeps drafts safe by disabling conflict resolution while anything is unsaved
   const { store } = await fixture();
   store.getState().setDirty(true);
   const user = userEvent.setup();
-  render(<ProjectSyncControl project={project} store={store} />);
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <ProjectSyncControl project={project} />
+    </WorkspaceStoreProvider>,
+  );
   await user.click(await screen.findByRole('button', { name: '项目同步：有冲突' }));
   await user.click(screen.getByRole('button', { name: '查看对比' }));
   const button = await screen.findByRole('button', { name: '保留本机' });
@@ -126,11 +139,9 @@ it('makes viewer notes read-only and rejects writes even without going through t
   const { store, save } = await fixture('viewer');
   const user = userEvent.setup();
   render(
-    <NotesPanel
-      store={store}
-      scope="p"
-      context={{ projectId: 'p', workspace: 'notes', title: 'Notes' }}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <NotesPanel scope="p" context={{ projectId: 'p', workspace: 'notes', title: 'Notes' }} />
+    </WorkspaceStoreProvider>,
   );
   expect(screen.queryByRole('button', { name: '新建笔记' })).toBeNull();
   await user.click(screen.getByRole('button', { name: /Note/ }));
@@ -186,7 +197,11 @@ it('shares from a card under the button: invite, change a role, remove someone',
   const remove = vi.spyOn(collaboration, 'removeMember').mockResolvedValue({ ok: true });
   const { store } = await fixture();
   const user = userEvent.setup();
-  render(<ProjectSyncControl project={project} store={store} trigger="share" />);
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <ProjectSyncControl project={project} trigger="share" />
+    </WorkspaceStoreProvider>,
+  );
   await user.click(await screen.findByRole('button', { name: /共享与同步/ }));
   expect(screen.getByRole('heading', { name: '共享「Study」' })).toBeTruthy();
   expect(await screen.findByText('我')).toBeTruthy();

@@ -9,7 +9,6 @@ import { useStore } from 'zustand';
 import { confirmAction } from '../../components/prompts';
 import { Modal } from '../../components/Modal';
 import { BrandMark } from '../../components/layout/BrandMark';
-import type { WorkspaceStore } from '../../stores/workspace';
 import {
   Bot,
   CircleHelp,
@@ -38,6 +37,7 @@ import { radar } from '../../platform/radar';
 import { useProfile } from '../account/profile';
 import { serviceFor } from '../assistant/providers';
 import './settings.css';
+import { useWorkspaceStore } from '../../stores/context';
 
 function TranslationPreferences() {
   return isTauri() ? (
@@ -69,7 +69,8 @@ function ErrorReportsRow() {
 }
 
 /** Recommendations are on unless turned off here; their data stays on this device. */
-function RecommendationsRow({ store }: { store: WorkspaceStore }) {
+function RecommendationsRow() {
+  const store = useWorkspaceStore();
   const on = useStore(store, (state) => state.data?.settings.recommendations !== false);
   const [cleared, setCleared] = useState(false);
   return (
@@ -109,7 +110,8 @@ function RecommendationsRow({ store }: { store: WorkspaceStore }) {
   );
 }
 
-function DataPreferences({ store }: { store: WorkspaceStore }) {
+function DataPreferences() {
+  const store = useWorkspaceStore();
   const state = useStore(store);
   const blocked = state.busy || state.dirty || !!Object.keys(state.agentTasks).length;
   const confirmReplace = async (
@@ -121,7 +123,7 @@ function DataPreferences({ store }: { store: WorkspaceStore }) {
   return (
     <div className="settings-data">
       <p className="muted">{t('应用数据保存在本机。已关联的项目和文献目录保留原位置。')}</p>
-      <DataLocationRows store={store} />
+      <DataLocationRows />
       <section className="setting-row">
         <div>
           <h3>{t('迁移 Electron 数据')}</h3>
@@ -182,7 +184,7 @@ function DataPreferences({ store }: { store: WorkspaceStore }) {
         </Button>
       </section>
       <ErrorReportsRow />
-      <RecommendationsRow store={store} />
+      <RecommendationsRow />
       {state.dirty ? (
         <p className="muted">{t('请先保存或清空未保存的内容，再进行数据导入、导出与恢复。')}</p>
       ) : null}
@@ -197,12 +199,10 @@ function DataPreferences({ store }: { store: WorkspaceStore }) {
 }
 
 export function SettingsDialog({
-  store,
   backend,
   onClose,
   initialSection = 'general',
 }: {
-  store: WorkspaceStore;
   backend?: ResearchBackend;
   onClose(): void;
   initialSection?:
@@ -217,6 +217,7 @@ export function SettingsDialog({
     | 'data'
     | 'about';
 }) {
+  const store = useWorkspaceStore();
   const data = useStore(store, (s) => s.data);
   const [section, setSection] = useState(initialSection);
   const account = useProfile();
@@ -335,12 +336,12 @@ export function SettingsDialog({
           <PreferenceFields field="theme" />
         </section>
         <section hidden={section !== 'models'} aria-label={t('AI 模型')}>
-          <ModelPreferences store={store} {...(backend ? { backend } : {})} />
-          <AssistantInstructions store={store} />
-          <McpServers store={store} />
+          <ModelPreferences {...(backend ? { backend } : {})} />
+          <AssistantInstructions />
+          <McpServers />
         </section>
         <section hidden={section !== 'shortcuts'} aria-label={t('快捷键')}>
-          <ShortcutsSettings store={store} onDirtyChange={setShortcutsDirty} />
+          <ShortcutsSettings onDirtyChange={setShortcutsDirty} />
         </section>
         <section hidden={section !== 'translation'} aria-label={t('翻译')}>
           <TranslationPreferences />
@@ -349,13 +350,13 @@ export function SettingsDialog({
           {section === 'account' ? <AccountPreferences /> : null}
         </section>
         <section hidden={section !== 'collaboration'} aria-label={t('协作')}>
-          <CollaborationPreferences store={store} />
+          <CollaborationPreferences />
         </section>
         <section hidden={section !== 'network'} aria-label={t('网络')}>
-          <NetworkPreferences store={store} />
+          <NetworkPreferences />
         </section>
         <section hidden={section !== 'data'} aria-label={t('数据与备份')}>
-          <DataPreferences store={store} />
+          <DataPreferences />
         </section>
         <section hidden={section !== 'about'} aria-label={t('关于 Capsio')}>
           <div className="settings-about">

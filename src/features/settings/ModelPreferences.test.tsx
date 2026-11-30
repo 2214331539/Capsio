@@ -7,6 +7,7 @@ import { emptyWorkspace, type Workspace } from '../../domain/workspace';
 import type { WorkspaceBackend } from '../../platform/desktop';
 import type { ResearchBackend } from '../../platform/research';
 import type { CredentialBackend } from '../../platform/credentials';
+import { WorkspaceStoreProvider } from '../../stores/context';
 
 vi.mock('../../platform/collaboration', () => ({
   collaboration: {
@@ -57,7 +58,11 @@ async function fixture() {
     testModel: vi.fn(),
     verifyModel: vi.fn(async () => ({ chat: true, agent: true })),
   } as unknown as ResearchBackend;
-  render(<ModelPreferences store={store} backend={backend} credentials={credentials} />);
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <ModelPreferences backend={backend} credentials={credentials} />
+    </WorkspaceStoreProvider>,
+  );
   return { store, credentials, backend, user: userEvent.setup() };
 }
 

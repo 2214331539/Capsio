@@ -25,7 +25,6 @@ import { Button, Input } from '../../components/primitives';
 import { Menu, type MenuAnchor } from '../../components/primitives/Menu';
 import { confirmAction } from '../../components/prompts';
 import { t, translateError } from '../../i18n';
-import type { WorkspaceStore } from '../../stores/workspace';
 import {
   collaboration,
   type CollaborationMember,
@@ -53,6 +52,7 @@ import {
 import { CenterEmpty, CenterHeader, MiniCover } from './ProjectCover';
 import { colorForId, coverColor } from './model';
 import { relativeTime } from '../../i18n/format';
+import { useWorkspaceStore } from '../../stores/context';
 
 type Filter = 'all' | 'own' | 'shared';
 
@@ -79,16 +79,15 @@ function Avatar({ member, me }: { member: CollaborationMember; me: boolean }) {
 
 /** “团队项目”: projects shared with other people, their members and this device's copy. */
 export function TeamProjects({
-  store,
   onOpenRemote,
   onNewTeamProject,
   onCollaborationSettings,
 }: {
-  store: WorkspaceStore;
   onOpenRemote(project: CollaborationProject, team: boolean): Promise<void>;
   onNewTeamProject(): void;
   onCollaborationSettings(): void;
 }) {
+  const store = useWorkspaceStore();
   const data = useStore(store, (s) => s.data)!;
   const busy = useStore(store, (s) => s.busy);
   const cloud = useCloud();
@@ -186,7 +185,6 @@ export function TeamProjects({
   ) : null;
   const shareDialog = sharing ? (
     <ShareProjectDialog
-      store={store}
       onClose={() => setSharing(false)}
       onShared={(id) => {
         setSharing(false);

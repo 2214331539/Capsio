@@ -20,7 +20,6 @@ import { Modal } from '../../components/Modal';
 import { confirmAction } from '../../components/prompts';
 import { gitApi, type GitAction, type GitCommit } from '../../platform/git';
 import type { ResearchBackend, GitChange } from '../../platform/research';
-import type { WorkspaceStore } from '../../stores/workspace';
 import { t, translateError } from '../../i18n';
 import { displayPath } from '../../platform/os';
 import { clearCodeRoot, selectCodeRoot, type useCodeWorkspace } from './code-context';
@@ -29,6 +28,7 @@ import { gitDrafts } from './git-drafts';
 import { useGitActions } from './git-actions';
 import { errorMessage } from '../../domain/errors';
 import './git.css';
+import { useWorkspaceStore } from '../../stores/context';
 
 export type GitView = 'changes' | 'history' | 'branches' | 'stashes' | 'worktrees';
 const tabs = [
@@ -49,7 +49,6 @@ export function changeSides(change: GitChange) {
 export function GitWorkspace({
   projectId,
   backend,
-  store,
   code,
   onOpen,
   view: controlledView,
@@ -59,7 +58,6 @@ export function GitWorkspace({
 }: {
   projectId: string;
   backend: ResearchBackend;
-  store: WorkspaceStore;
   code: ReturnType<typeof useCodeWorkspace>;
   onOpen(path: string): void;
   view?: GitView;
@@ -68,6 +66,7 @@ export function GitWorkspace({
   onView?: (view: GitView) => void;
   onSelectRoot?: (root: string) => void;
 }) {
+  const store = useWorkspaceStore();
   const { root, snapshot, loading, refresh } = code;
   const [localView, setLocalView] = useState<GitView>('changes');
   const view = controlledView ?? localView;

@@ -14,6 +14,7 @@ import { emptyLocalSession, openLocalPdf, closeLocalTab, paperNote } from './loc
 import { getFileRuntime } from '../../editor/sessions';
 import { noteFiles } from '../../platform/library';
 import type { WorkContext } from '../../domain/context';
+import { WorkspaceStoreProvider } from '../../stores/context';
 
 vi.mock('../../reader/PdfReader', () => ({
   default: ({ title, onContext }: { title: string; onContext(context: WorkContext): void }) => (
@@ -151,17 +152,18 @@ async function fixture(requestedPaper?: string) {
     onNewBrowserHandled?: () => void;
   }) {
     return (
-      <LocalLiterature
-        project={project}
-        store={store}
-        backend={backend}
-        library={library}
-        requestedPaper={requestedPaper}
-        requestedNewBrowser={requestedNewBrowser}
-        onNewBrowserHandled={onNewBrowserHandled}
-        width={240}
-        onContext={onContext}
-      />
+      <WorkspaceStoreProvider store={store}>
+        <LocalLiterature
+          project={project}
+          backend={backend}
+          library={library}
+          requestedPaper={requestedPaper}
+          requestedNewBrowser={requestedNewBrowser}
+          onNewBrowserHandled={onNewBrowserHandled}
+          width={240}
+          onContext={onContext}
+        />
+      </WorkspaceStoreProvider>
     );
   }
   return { Host, library, project, scan, onContext, user: userEvent.setup() };

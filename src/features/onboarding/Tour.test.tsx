@@ -6,6 +6,7 @@ import { Onboarding } from './Onboarding';
 import { emptyWorkspace } from '../../domain/workspace';
 import { createWorkspaceStore } from '../../stores/workspace';
 import type { WorkspaceBackend } from '../../platform/desktop';
+import { WorkspaceStoreProvider } from '../../stores/context';
 
 beforeEach(() => localStorage.clear());
 afterEach(() => {
@@ -88,7 +89,9 @@ it('shows the center tour once, and again from Help', async () => {
   const view = render(
     <>
       <Window />
-      <Onboarding store={store} ready inProject={false} auto />
+      <WorkspaceStoreProvider store={store}>
+        <Onboarding ready inProject={false} auto />
+      </WorkspaceStoreProvider>
     </>,
   );
   await act(async () => vi.advanceTimersByTime(800));
@@ -99,7 +102,9 @@ it('shows the center tour once, and again from Help', async () => {
   view.rerender(
     <>
       <Window />
-      <Onboarding store={store} ready inProject={false} auto />
+      <WorkspaceStoreProvider store={store}>
+        <Onboarding ready inProject={false} auto />
+      </WorkspaceStoreProvider>
     </>,
   );
   await act(async () => vi.advanceTimersByTime(800));

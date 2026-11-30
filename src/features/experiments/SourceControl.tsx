@@ -15,7 +15,6 @@ import { Button, Textarea } from '../../components/primitives';
 import { confirmAction } from '../../components/prompts';
 import { gitApi, type GitAction } from '../../platform/git';
 import type { GitChange, ResearchBackend } from '../../platform/research';
-import type { WorkspaceStore } from '../../stores/workspace';
 import { t, translateError } from '../../i18n';
 import { errorMessage } from '../../domain/errors';
 import { relativeTime } from '../../i18n/format';
@@ -24,6 +23,7 @@ import type { useCodeWorkspace } from './code-context';
 import { useGitActions } from './git-actions';
 import { changeSides, Patch } from './GitWorkspace';
 import { SideSection } from './SideSection';
+import { useWorkspaceStore } from '../../stores/context';
 
 const name = (path: string) => path.split('/').at(-1) ?? path;
 const folder = (path: string) => path.split('/').slice(0, -1).join('/');
@@ -43,7 +43,6 @@ function changeLetter(change: GitChange, staged: boolean) {
 export function SourceControl({
   projectId,
   backend,
-  store,
   code,
   onOpenFile,
   onOpenDiff,
@@ -51,12 +50,12 @@ export function SourceControl({
 }: {
   projectId: string;
   backend: ResearchBackend;
-  store: WorkspaceStore;
   code: ReturnType<typeof useCodeWorkspace>;
   onOpenFile(path: string): void;
   onOpenDiff(path: string, staged: boolean): void;
   onGraph(): void;
 }) {
+  const store = useWorkspaceStore();
   const { snapshot, loading, refresh } = code;
   const git = useGitActions({ projectId, backend, store, code });
   const { message, blocked, error, setError, result, execute } = git;

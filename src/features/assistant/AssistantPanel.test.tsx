@@ -13,6 +13,7 @@ import { getAgentRuntime } from './agent-runtime';
 import type { AgentBackend, AgentEvent } from '../../platform/agent';
 import type { CredentialSlot } from '../../platform/credentials';
 import { asConversation, freezeContext, newConversation, requestMessages } from './model';
+import { WorkspaceStoreProvider } from '../../stores/context';
 
 afterEach(cleanup);
 
@@ -31,13 +32,12 @@ it('opens the same translation session without sending or overwriting another pr
   const backend = {} as ResearchBackend;
   render(
     <>
-      <AssistantPanel store={store} backend={backend} scope="p1" context={context} />
-      <AssistantPanel
-        store={store}
-        backend={backend}
-        scope="p2"
-        context={{ ...context, projectId: 'p2' }}
-      />
+      <WorkspaceStoreProvider store={store}>
+        <AssistantPanel backend={backend} scope="p1" context={context} />
+      </WorkspaceStoreProvider>
+      <WorkspaceStoreProvider store={store}>
+        <AssistantPanel backend={backend} scope="p2" context={{ ...context, projectId: 'p2' }} />
+      </WorkspaceStoreProvider>
     </>,
   );
   const [first, second] = screen.getAllByLabelText('向 AI 提问') as HTMLTextAreaElement[];
@@ -85,7 +85,9 @@ it('offers the Capsio account when no model is chosen yet', async () => {
   });
   await store.getState().load();
   render(
-    <AssistantPanel store={store} backend={{} as ResearchBackend} scope="p1" context={context} />,
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel backend={{} as ResearchBackend} scope="p1" context={context} />
+    </WorkspaceStoreProvider>,
   );
   expect(screen.getByRole('button', { name: '用 Capsio 账号开始' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '用自己的模型' })).toBeTruthy();
@@ -136,7 +138,11 @@ it('starts a paper-tools upgrade chat in the old literature root after navigatin
   };
   const runtime = getAgentRuntime(store, agent);
   const props = { store, backend: {} as ResearchBackend, agent, scope: 'p1', context };
-  const view = render(<AssistantPanel {...props} />);
+  const view = render(
+    <WorkspaceStoreProvider store={props.store}>
+      <AssistantPanel {...props} />
+    </WorkspaceStoreProvider>,
+  );
   const user = userEvent.setup();
   try {
     await user.type(screen.getByLabelText('向 AI 提问'), 'read paper');
@@ -147,7 +153,11 @@ it('starts a paper-tools upgrade chat in the old literature root after navigatin
         false,
       ),
     );
-    view.rerender(<AssistantPanel {...props} context={{ ...context, workspace: 'experiments' }} />);
+    view.rerender(
+      <WorkspaceStoreProvider store={props.store}>
+        <AssistantPanel {...props} context={{ ...context, workspace: 'experiments' }} />
+      </WorkspaceStoreProvider>,
+    );
     await user.click(screen.getByRole('button', { name: '新建会话' }));
     await user.type(screen.getByLabelText('向 AI 提问'), 'read again');
     await user.click(screen.getByRole('button', { name: '发送' }));
@@ -230,19 +240,22 @@ it('preserves sent context after navigation and copies either message without hi
   const user = userEvent.setup();
   const copy = vi.spyOn(navigator.clipboard, 'writeText');
   const view = render(
-    <AssistantPanel store={store} backend={backend} scope="p1" context={context} />,
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel backend={backend} scope="p1" context={context} />
+    </WorkspaceStoreProvider>,
   );
   expect(screen.queryByText('项目二对话')).toBeNull();
   await user.type(screen.getByLabelText('向 AI 提问'), '这个结论是什么？');
   await user.click(screen.getByRole('button', { name: '发送' }));
   await waitFor(() => expect(askAI).toHaveBeenCalledTimes(1));
   view.rerender(
-    <AssistantPanel
-      store={store}
-      backend={backend}
-      scope="p1"
-      context={{ ...context, title: '论文二', resourceId: 'paper2', selection: '不同结论' }}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel
+        backend={backend}
+        scope="p1"
+        context={{ ...context, title: '论文二', resourceId: 'paper2', selection: '不同结论' }}
+      />
+    </WorkspaceStoreProvider>,
   );
   expect(askAI.mock.calls[0]?.length).toBe(1);
   await act(async () => answer('这是基于原文的分析。'));
@@ -286,7 +299,11 @@ it('preserves a new draft typed while the previous question is being saved', asy
   const askAI = vi.fn(async () => 'Saved answer');
   const backend = { askAI } as unknown as ResearchBackend;
   const user = userEvent.setup();
-  render(<AssistantPanel store={store} backend={backend} scope="p1" context={context} />);
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel backend={backend} scope="p1" context={context} />
+    </WorkspaceStoreProvider>,
+  );
   const input = screen.getByLabelText('向 AI 提问') as HTMLTextAreaElement;
   await user.type(input, 'First question');
   await user.click(screen.getByRole('button', { name: '发送' }));
@@ -320,7 +337,11 @@ it('reports service failures explicitly and keeps the saved question available f
     }),
   } as unknown as ResearchBackend;
   const user = userEvent.setup();
-  render(<AssistantPanel store={store} backend={backend} scope="p1" context={context} />);
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel backend={backend} scope="p1" context={context} />
+    </WorkspaceStoreProvider>,
+  );
   await user.type(screen.getByLabelText('向 AI 提问'), '解释一下');
   await user.click(screen.getByRole('button', { name: '发送' }));
   await screen.findByText('模型服务连接失败');
@@ -363,13 +384,14 @@ async function actionHarness(model = 'test-model', withAgent = false) {
   const testModel = vi.fn(async () => {});
   const backend = { askAI, listModels, testModel } as unknown as ResearchBackend;
   const view = render(
-    <AssistantPanel
-      store={store}
-      backend={backend}
-      scope="p1"
-      context={context}
-      {...(withAgent ? { agent: agentStub() } : {})}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel
+        backend={backend}
+        scope="p1"
+        context={context}
+        {...(withAgent ? { agent: agentStub() } : {})}
+      />
+    </WorkspaceStoreProvider>,
   );
   return { store, backend, askAI, listModels, testModel, view, user: userEvent.setup() };
 }
@@ -392,13 +414,9 @@ it('persists permissions per chat, opens the same selector via slash, and defaul
   expect(screen.getByRole('button', { name: '执行权限' }).textContent).toContain('完全访问');
   view.unmount();
   render(
-    <AssistantPanel
-      store={store}
-      backend={backend}
-      scope="p1"
-      context={context}
-      agent={agentStub()}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel backend={backend} scope="p1" context={context} agent={agentStub()} />
+    </WorkspaceStoreProvider>,
   );
   expect(screen.getByRole('button', { name: '执行权限' }).textContent).toContain('完全访问');
   expect(
@@ -417,13 +435,14 @@ it('keeps ask permission when saving full access fails', async () => {
   } as unknown as WorkspaceBackend);
   await store.getState().load();
   render(
-    <AssistantPanel
-      store={store}
-      backend={{} as ResearchBackend}
-      scope="p1"
-      context={context}
-      agent={agentStub()}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel
+        backend={{} as ResearchBackend}
+        scope="p1"
+        context={context}
+        agent={agentStub()}
+      />
+    </WorkspaceStoreProvider>,
   );
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: '执行权限' }));
@@ -475,32 +494,35 @@ it('context actions require attached material and match the current workspace', 
   expect(disabled(t('Explain'))).toBe(true);
   await user.click(screen.getByLabelText('发送时附带当前材料'));
   view.rerender(
-    <AssistantPanel
-      store={store}
-      backend={backend}
-      scope="p1"
-      context={{ ...context, workspace: 'writing', text: '论文草稿', selection: undefined }}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel
+        backend={backend}
+        scope="p1"
+        context={{ ...context, workspace: 'writing', text: '论文草稿', selection: undefined }}
+      />
+    </WorkspaceStoreProvider>,
   );
   expect(disabled(t('Improve writing'))).toBe(false);
   expect(disabled(t('Analyze experiment'))).toBe(true);
   view.rerender(
-    <AssistantPanel
-      store={store}
-      backend={backend}
-      scope="p1"
-      context={{ ...context, workspace: 'experiments', text: '运行结果', selection: undefined }}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel
+        backend={backend}
+        scope="p1"
+        context={{ ...context, workspace: 'experiments', text: '运行结果', selection: undefined }}
+      />
+    </WorkspaceStoreProvider>,
   );
   expect(disabled(t('Improve writing'))).toBe(true);
   expect(disabled(t('Analyze experiment'))).toBe(false);
   view.rerender(
-    <AssistantPanel
-      store={store}
-      backend={backend}
-      scope="p1"
-      context={{ ...context, workspace: 'experiments', selection: undefined }}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel
+        backend={backend}
+        scope="p1"
+        context={{ ...context, workspace: 'experiments', selection: undefined }}
+      />
+    </WorkspaceStoreProvider>,
   );
   expect(disabled(t('Explain'))).toBe(true);
   expect(disabled(t('Summarize'))).toBe(true);
@@ -596,7 +618,11 @@ it('binds model choices to each chat and preserves them after remount without ch
   await user.click(screen.getByRole('button', { name: '发送' }));
   await screen.findByText('回答');
   view.unmount();
-  render(<AssistantPanel store={store} backend={backend} scope="p1" context={context} />);
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel backend={backend} scope="p1" context={context} />
+    </WorkspaceStoreProvider>,
+  );
   expect(screen.getByRole('button', { name: '选择模型' }).textContent).toBe(
     'Service B · second-model',
   );
@@ -623,7 +649,11 @@ it('keeps the composer editable and allows another ordinary chat while streaming
       };
     }),
   } as unknown as ResearchBackend;
-  view.rerender(<AssistantPanel store={store} backend={backend} scope="p1" context={context} />);
+  view.rerender(
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel backend={backend} scope="p1" context={context} />
+    </WorkspaceStoreProvider>,
+  );
   await user.type(screen.getByLabelText('向 AI 提问'), 'Question A');
   await user.click(screen.getByRole('button', { name: '发送' }));
   await waitFor(() => expect(calls).toHaveLength(1));
@@ -668,7 +698,11 @@ it('allows Stop to be retried after a cancellation failure without losing the ne
       };
     }),
   } as unknown as ResearchBackend;
-  view.rerender(<AssistantPanel store={store} backend={backend} scope="p1" context={context} />);
+  view.rerender(
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel backend={backend} scope="p1" context={context} />
+    </WorkspaceStoreProvider>,
+  );
   await user.type(screen.getByLabelText('向 AI 提问'), 'Question');
   await user.click(screen.getByRole('button', { name: '发送' }));
   await screen.findByText('已保留的回答');
@@ -742,7 +776,11 @@ it('reverifies a failed connection without changing chat roots, models or histor
     }));
   });
   backend.verifyModel = vi.fn(async () => ({ chat: true, agent: true }));
-  render(<AssistantPanel store={store} backend={backend} scope="p1" context={context} />);
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel backend={backend} scope="p1" context={context} />
+    </WorkspaceStoreProvider>,
+  );
   await user.click(screen.getByRole('button', { name: '重新验证' }));
   await waitFor(() => expect(store.getState().data?.settings.model.verification?.agent).toBe(true));
   const chats = store.getState().data!.sessions as ReturnType<typeof newConversation>[];
@@ -956,13 +994,9 @@ it('routes a workspace prompt through the harness without a mode toggle', async 
     respond: vi.fn(),
   } as never;
   render(
-    <AssistantPanel
-      store={store}
-      backend={{} as ResearchBackend}
-      agent={agent}
-      scope="p1"
-      context={context}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel backend={{} as ResearchBackend} agent={agent} scope="p1" context={context} />
+    </WorkspaceStoreProvider>,
   );
   expect(screen.queryByRole('button', { name: '切换到 Agent 模式' })).toBeNull();
   expect(screen.getByText('提问，或描述要完成的任务')).toBeTruthy();
@@ -1005,15 +1039,20 @@ async function keyHarness(load: (slot: CredentialSlot) => Promise<string | null>
     clear: vi.fn(async () => undefined),
   };
   render(
-    <AssistantPanel
-      store={store}
-      backend={
-        { askAI, listModels, testModel: vi.fn(async () => undefined) } as unknown as ResearchBackend
-      }
-      scope="p1"
-      context={context}
-      credentials={credentials}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel
+        backend={
+          {
+            askAI,
+            listModels,
+            testModel: vi.fn(async () => undefined),
+          } as unknown as ResearchBackend
+        }
+        scope="p1"
+        context={context}
+        credentials={credentials}
+      />
+    </WorkspaceStoreProvider>,
   );
   return { store, askAI, listModels, credentials, user: userEvent.setup() };
 }
@@ -1278,7 +1317,11 @@ it('creates parallel chats, keeps the first binding after navigation, and saves 
   };
   const runtime = getAgentRuntime(store, agent);
   const props = { store, backend: {} as ResearchBackend, agent, scope: 'p1', context };
-  const view = render(<AssistantPanel {...props} />);
+  const view = render(
+    <WorkspaceStoreProvider store={props.store}>
+      <AssistantPanel {...props} />
+    </WorkspaceStoreProvider>,
+  );
   const user = userEvent.setup();
   try {
     const commandInput = screen.getByLabelText('向 AI 提问');
@@ -1333,7 +1376,11 @@ it('creates parallel chats, keeps the first binding after navigation, and saves 
       ),
     );
     expect(agent.interrupt).not.toHaveBeenCalled();
-    view.rerender(<AssistantPanel {...props} context={{ ...context, workspace: 'experiments' }} />);
+    view.rerender(
+      <WorkspaceStoreProvider store={props.store}>
+        <AssistantPanel {...props} context={{ ...context, workspace: 'experiments' }} />
+      </WorkspaceStoreProvider>,
+    );
     expect(screen.queryByRole('combobox', { name: '执行工作区' })).toBeNull();
     expect(view.container.querySelector('.sf-ai-binding')).toBeNull();
     await user.click(screen.getByRole('button', { name: '对话选项' }));
@@ -1416,7 +1463,9 @@ it('continues a translation chat with the agent inside a project and shows the m
   const askAI = vi.fn(async () => '不应走快速问答');
   const backend = { askAI } as unknown as ResearchBackend;
   const view = render(
-    <AssistantPanel store={store} backend={backend} agent={agent} scope="p1" context={context} />,
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel backend={backend} agent={agent} scope="p1" context={context} />
+    </WorkspaceStoreProvider>,
   );
   try {
     expect(screen.getByText('Agent')).toBeTruthy();
@@ -1436,12 +1485,13 @@ it('continues a translation chat with the agent inside a project and shows the m
   }
   // Outside a project the same panel answers with quick chat and says so.
   render(
-    <AssistantPanel
-      store={store}
-      backend={backend}
-      scope="__inbox__"
-      context={{ workspace: 'projects', title: '收集箱' }}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel
+        backend={backend}
+        scope="__inbox__"
+        context={{ workspace: 'projects', title: '收集箱' }}
+      />
+    </WorkspaceStoreProvider>,
   );
   expect(screen.getByText('快速问答')).toBeTruthy();
   expect(screen.queryByRole('button', { name: '执行权限' })).toBeNull();
@@ -1462,13 +1512,14 @@ it('runs the agent in the inbox and gives it attached files by path', async () =
   }));
   const agent: AgentBackend = { ...agentStub(), saveAttachment };
   render(
-    <AssistantPanel
-      store={store}
-      backend={{ askAI: vi.fn() } as unknown as ResearchBackend}
-      agent={agent}
-      scope="__inbox__"
-      context={{ workspace: 'projects', title: '收集箱' }}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel
+        backend={{ askAI: vi.fn() } as unknown as ResearchBackend}
+        agent={agent}
+        scope="__inbox__"
+        context={{ workspace: 'projects', title: '收集箱' }}
+      />
+    </WorkspaceStoreProvider>,
   );
   expect(screen.getByText('Agent')).toBeTruthy();
   const input = screen.getByLabelText('向 AI 提问');
@@ -1536,7 +1587,11 @@ it('tells every turn which page it is sent from, also in a chat started on anoth
   };
   const runtime = getAgentRuntime(store, agent);
   const props = { store, backend: {} as ResearchBackend, agent, scope: 'p1', context };
-  const view = render(<AssistantPanel {...props} />);
+  const view = render(
+    <WorkspaceStoreProvider store={props.store}>
+      <AssistantPanel {...props} />
+    </WorkspaceStoreProvider>,
+  );
   const user = userEvent.setup();
   try {
     await user.type(screen.getByLabelText('向 AI 提问'), 'read paper');
@@ -1548,16 +1603,18 @@ it('tells every turn which page it is sent from, also in a chat started on anoth
     });
     await waitFor(() => expect(store.getState().data!.sessions[0].agentStatus).toBe('completed'));
     view.rerender(
-      <AssistantPanel
-        {...props}
-        context={{
-          projectId: 'p1',
-          workspace: 'writing',
-          title: 'main.tex',
-          path: 'paper/main.tex',
-          text: '\documentclass{article}',
-        }}
-      />,
+      <WorkspaceStoreProvider store={props.store}>
+        <AssistantPanel
+          {...props}
+          context={{
+            projectId: 'p1',
+            workspace: 'writing',
+            title: 'main.tex',
+            path: 'paper/main.tex',
+            text: '\documentclass{article}',
+          }}
+        />
+      </WorkspaceStoreProvider>,
     );
     await user.type(screen.getByLabelText('向 AI 提问'), 'write the introduction');
     await user.click(screen.getByRole('button', { name: '发送' }));
@@ -1598,13 +1655,14 @@ it('offers 继续 after an interrupted turn and sends it', async () => {
   await store.getState().load();
   const agent = agentStub();
   render(
-    <AssistantPanel
-      store={store}
-      backend={{ askAI: vi.fn() } as unknown as ResearchBackend}
-      agent={agent}
-      scope="__inbox__"
-      context={{ workspace: 'projects', title: '收集箱' }}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel
+        backend={{ askAI: vi.fn() } as unknown as ResearchBackend}
+        agent={agent}
+        scope="__inbox__"
+        context={{ workspace: 'projects', title: '收集箱' }}
+      />
+    </WorkspaceStoreProvider>,
   );
   expect(await screen.findByText('任务已中止。')).toBeTruthy();
   await userEvent.setup().click(screen.getByRole('button', { name: '继续' }));
@@ -1640,12 +1698,13 @@ it('asks a question again with its files and replaces the saved exchange', async
   await store.getState().load();
   const askAI = vi.fn(async (..._args: unknown[]) => '新回答');
   render(
-    <AssistantPanel
-      store={store}
-      backend={{ askAI } as unknown as ResearchBackend}
-      scope="p1"
-      context={context}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <AssistantPanel
+        backend={{ askAI } as unknown as ResearchBackend}
+        scope="p1"
+        context={context}
+      />
+    </WorkspaceStoreProvider>,
   );
   await screen.findByText('旧回答');
   await userEvent.setup().click(screen.getByRole('button', { name: '重新生成' }));
@@ -1711,13 +1770,14 @@ it('reconnects an interrupted turn with the model of the conversation that was o
   const runtime = getAgentRuntime(store, agent);
   try {
     render(
-      <AssistantPanel
-        store={store}
-        backend={{ askAI: vi.fn() } as unknown as ResearchBackend}
-        agent={agent}
-        scope="p1"
-        context={context}
-      />,
+      <WorkspaceStoreProvider store={store}>
+        <AssistantPanel
+          backend={{ askAI: vi.fn() } as unknown as ResearchBackend}
+          agent={agent}
+          scope="p1"
+          context={context}
+        />
+      </WorkspaceStoreProvider>,
     );
     const user = userEvent.setup();
     await screen.findByText('甲');

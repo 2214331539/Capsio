@@ -5,7 +5,6 @@ import { Modal } from '../../components/Modal';
 import { Button, Input } from '../../components/primitives';
 import { t, translateError } from '../../i18n';
 import type { Project } from '../../domain/workspace';
-import type { WorkspaceStore } from '../../stores/workspace';
 import {
   collaboration,
   isSyncedProject,
@@ -21,6 +20,7 @@ import {
   ensureCollaborationTeam,
   personalProjects,
 } from './model';
+import { useWorkspaceStore } from '../../stores/context';
 
 export type InviteRole = Exclude<CollaborationRole, 'owner'>;
 export const inviteRoles: InviteRole[] = ['editor', 'reviewer', 'viewer'];
@@ -50,16 +50,15 @@ function DialogFooter({ children, extra }: { children: React.ReactNode; extra?: 
 
 /** Says what is deleted and what stays on disk, and offers archiving instead. */
 export function DeleteProjectDialog({
-  store,
   project,
   onClose,
   onArchive,
 }: {
-  store: WorkspaceStore;
   project: Project;
   onClose(): void;
   onArchive(): void;
 }) {
+  const store = useWorkspaceStore();
   const data = useStore(store, (s) => s.data)!;
   const busy = useStore(store, (s) => s.busy);
   const dirty = useStore(store, (s) => s.dirty);
@@ -215,16 +214,15 @@ export function InviteList({
 
 /** Publishes a personal project for a team; its id and local folders stay the same. */
 export function ShareProjectDialog({
-  store,
   projectId,
   onClose,
   onShared,
 }: {
-  store: WorkspaceStore;
   projectId?: string;
   onClose(): void;
   onShared(id: string): void;
 }) {
+  const store = useWorkspaceStore();
   const data = useStore(store, (s) => s.data)!;
   const candidates = personalProjects(data).filter((project) => !project.archived);
   const [selected, setSelected] = useState(projectId ?? candidates[0]?.id ?? '');

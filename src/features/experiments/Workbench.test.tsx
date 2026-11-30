@@ -13,6 +13,7 @@ import { experimentCatalog } from './catalog';
 import { codeContext, type useCodeWorkspace } from './code-context';
 import { executionStore, experimentApi } from './runtime';
 import { developmentApi, developmentStore, type TerminalInfo } from './development';
+import { WorkspaceStoreProvider } from '../../stores/context';
 
 vi.mock('../../components/prompts', () => ({
   confirmAction: vi.fn(async () => true),
@@ -104,16 +105,12 @@ async function setup() {
   } as ReturnType<typeof useCodeWorkspace>;
   return { store, backend, code };
 }
-function Harness(props: {
-  store: Awaited<ReturnType<typeof setup>>['store'];
-  backend: ResearchBackend;
-}) {
+function Harness(props: { backend: ResearchBackend }) {
   const [view, setView] = useState('files');
   const [path, setPath] = useState<string | null>(null);
   return (
     <ExperimentWorkspace
       project={project}
-      store={props.store}
       backend={props.backend}
       executions={[]}
       runtimeError=""
@@ -137,15 +134,16 @@ it('commits every change when nothing is staged, as VS Code does', async () => {
   const action = vi.spyOn(gitApi, 'action').mockResolvedValue('abc1234');
   const user = userEvent.setup();
   render(
-    <SourceControl
-      projectId="p1"
-      backend={backend}
-      store={store}
-      code={code}
-      onOpenFile={vi.fn()}
-      onOpenDiff={vi.fn()}
-      onGraph={vi.fn()}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <SourceControl
+        projectId="p1"
+        backend={backend}
+        code={code}
+        onOpenFile={vi.fn()}
+        onOpenDiff={vi.fn()}
+        onGraph={vi.fn()}
+      />
+    </WorkspaceStoreProvider>,
   );
   const message = screen.getByRole('textbox', { name: '提交消息' }) as HTMLTextAreaElement;
   await user.type(message, 'Tune the loss');
@@ -168,15 +166,16 @@ it('stages a file, opens its diff, and offers to discard only tracked changes', 
   const onOpenDiff = vi.fn();
   const user = userEvent.setup();
   render(
-    <SourceControl
-      projectId="p1"
-      backend={backend}
-      store={store}
-      code={code}
-      onOpenFile={vi.fn()}
-      onOpenDiff={onOpenDiff}
-      onGraph={vi.fn()}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <SourceControl
+        projectId="p1"
+        backend={backend}
+        code={code}
+        onOpenFile={vi.fn()}
+        onOpenDiff={onOpenDiff}
+        onGraph={vi.fn()}
+      />
+    </WorkspaceStoreProvider>,
   );
   expect(screen.queryByRole('button', { name: '放弃更改 notes.md' })).toBeNull();
   await user.click(screen.getByRole('button', { name: '暂存 src/train.py' }));
@@ -228,7 +227,11 @@ it('creates a branch and switches to it from the branch widget', async () => {
   vi.spyOn(gitApi, 'inspect').mockResolvedValue(snapshot);
   const action = vi.spyOn(gitApi, 'action').mockResolvedValue('');
   const user = userEvent.setup();
-  render(<Harness store={store} backend={backend} />);
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <Harness backend={backend} />
+    </WorkspaceStoreProvider>,
+  );
   await user.click(await screen.findByRole('button', { name: '分支：main' }));
   await user.click(screen.getByRole('menuitem', { name: '创建新分支…' }));
   await waitFor(() =>
@@ -248,7 +251,11 @@ it('clones a repository into a new folder and switches to it', async () => {
     .spyOn(experimentCatalog, 'prepare')
     .mockResolvedValue({ id: 'e9', root: 'F:/clones/timing', source: 'existing' });
   const user = userEvent.setup();
-  render(<Harness store={store} backend={backend} />);
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <Harness backend={backend} />
+    </WorkspaceStoreProvider>,
+  );
   await user.click(await screen.findByRole('button', { name: /^代码文件夹/ }));
   await user.click(screen.getByRole('menuitem', { name: '克隆 Git 仓库…' }));
   await user.type(
@@ -287,7 +294,11 @@ it('starts a terminal when the terminal tab opens with none running', async () =
     status: 'running',
   } as TerminalInfo);
   const user = userEvent.setup();
-  render(<Harness store={store} backend={backend} />);
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <Harness backend={backend} />
+    </WorkspaceStoreProvider>,
+  );
   await user.click(await screen.findByRole('tab', { name: '终端' }));
   await waitFor(() =>
     expect(terminal).toHaveBeenCalledWith('p1', expect.objectContaining({ action: 'open' })),

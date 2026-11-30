@@ -9,7 +9,6 @@ import type { ModelProfile } from '../../domain/workspace';
 import { collaboration } from '../../platform/collaboration';
 import { nativeCredentials, type CredentialBackend } from '../../platform/credentials';
 import { nativeResearch, type ResearchBackend } from '../../platform/research';
-import type { WorkspaceStore } from '../../stores/workspace';
 import type { AISettings } from '../assistant/model';
 import { ModelConnectionForm } from '../assistant/ModelSettingsDialog';
 import {
@@ -23,6 +22,7 @@ import {
 import { modelServices, serviceFor } from '../assistant/providers';
 import { openUpgrade } from '../account/Upgrade';
 import '../assistant/model-settings.css';
+import { useWorkspaceStore } from '../../stores/context';
 
 type Editing = {
   id: string;
@@ -73,14 +73,13 @@ const groupOf = (profile: ModelProfile) =>
 
 /** Settings → AI 模型: the same connections the assistant's model menu uses. */
 export function ModelPreferences({
-  store,
   backend = nativeResearch,
   credentials = nativeCredentials,
 }: {
-  store: WorkspaceStore;
   backend?: ResearchBackend;
   credentials?: CredentialBackend;
 }) {
+  const store = useWorkspaceStore();
   const data = useStore(store, (state) => state.data);
   const busy = useStore(store, (state) => state.busy);
   const [editing, setEditing] = useState<Editing | null>(null);

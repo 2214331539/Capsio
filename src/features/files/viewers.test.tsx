@@ -8,6 +8,7 @@ import { createWorkspaceStore } from '../../stores/workspace';
 import type { ResearchBackend } from '../../platform/research';
 import { FileWorkspace } from './FileWorkspace';
 import { fileKind, NotebookView, parseDelimited, TableView } from './viewers';
+import { WorkspaceStoreProvider } from '../../stores/context';
 
 vi.mock('../../editor/CodeEditor', () => ({
   CodeEditor: ({ session }: { session: FileSession }) => {
@@ -131,16 +132,17 @@ it('opens images from their bytes and never reads them as text', async () => {
   URL.revokeObjectURL = vi.fn();
   const user = userEvent.setup();
   render(
-    <FileWorkspace
-      project={project}
-      store={store}
-      backend={backend}
-      mode="experiments"
-      view="files"
-      activePath="figures/loss.png"
-      workspaceRoot="F:/main"
-      onContext={vi.fn()}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <FileWorkspace
+        project={project}
+        backend={backend}
+        mode="experiments"
+        view="files"
+        activePath="figures/loss.png"
+        workspaceRoot="F:/main"
+        onContext={vi.fn()}
+      />
+    </WorkspaceStoreProvider>,
   );
   expect(((await screen.findByRole('img', { name: 'loss.png' })) as HTMLImageElement).src).toBe(
     'blob:loss',
@@ -155,15 +157,16 @@ it('opens a CSV as a table and its text in the source view', async () => {
   const { project, store, backend } = setup();
   const user = userEvent.setup();
   render(
-    <FileWorkspace
-      project={project}
-      store={store}
-      backend={backend}
-      mode="experiments"
-      view="files"
-      activePath="metrics.csv"
-      onContext={vi.fn()}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <FileWorkspace
+        project={project}
+        backend={backend}
+        mode="experiments"
+        view="files"
+        activePath="metrics.csv"
+        onContext={vi.fn()}
+      />
+    </WorkspaceStoreProvider>,
   );
   expect(await screen.findByRole('table', { name: 'metrics.csv' })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: '源码' }));
@@ -177,16 +180,17 @@ it('opens a CSV as a table and its text in the source view', async () => {
 it('shows Word and PowerPoint files in the editor area and names the formats it cannot show', async () => {
   const { project, store, backend } = setup();
   const open = (activePath: string) => (
-    <FileWorkspace
-      project={project}
-      store={store}
-      backend={backend}
-      mode="experiments"
-      view="files"
-      activePath={activePath}
-      workspaceRoot="F:/main"
-      onContext={vi.fn()}
-    />
+    <WorkspaceStoreProvider store={store}>
+      <FileWorkspace
+        project={project}
+        backend={backend}
+        mode="experiments"
+        view="files"
+        activePath={activePath}
+        workspaceRoot="F:/main"
+        onContext={vi.fn()}
+      />
+    </WorkspaceStoreProvider>
   );
   const view = render(open('report/summary.docx'));
   expect(await screen.findByText('Word 4')).toBeTruthy();
@@ -205,16 +209,17 @@ it('previews an HTML file in the built-in browser from its editor', async () => 
   const listen = (event: Event) => previews.push((event as CustomEvent).detail);
   window.addEventListener('capsio-preview-file', listen);
   render(
-    <FileWorkspace
-      project={project}
-      store={store}
-      backend={backend}
-      mode="experiments"
-      view="files"
-      activePath="plots/loss.html"
-      workspaceRoot="F:/main"
-      onContext={vi.fn()}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <FileWorkspace
+        project={project}
+        backend={backend}
+        mode="experiments"
+        view="files"
+        activePath="plots/loss.html"
+        workspaceRoot="F:/main"
+        onContext={vi.fn()}
+      />
+    </WorkspaceStoreProvider>,
   );
   await user.click(await screen.findByRole('button', { name: '预览' }));
   expect(previews).toEqual([{ projectId: 'p1', root: 'F:/main', path: 'plots/loss.html' }]);

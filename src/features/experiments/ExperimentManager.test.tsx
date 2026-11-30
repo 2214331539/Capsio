@@ -9,6 +9,7 @@ import { codeContext, selectExperiment } from './code-context';
 import { ConfigurationForm } from './ConfigurationForm';
 import { developmentStore } from './development';
 import { clearToasts } from '../../components/feedback';
+import { WorkspaceStoreProvider } from '../../stores/context';
 vi.mock('../../components/prompts', () => ({
   confirmAction: vi.fn(async () => true),
   requestText: vi.fn(async () => 'Renamed'),
@@ -73,7 +74,11 @@ it('registers a new isolated root and retains it when renaming, archiving and re
   });
   const opened = vi.fn();
   const user = userEvent.setup();
-  render(<ExperimentManager project={project} store={store} executions={[]} onOpen={opened} />);
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <ExperimentManager project={project} executions={[]} onOpen={opened} />
+    </WorkspaceStoreProvider>,
+  );
   await user.click(screen.getByRole('button', { name: '添加文件夹' }));
   await user.type(screen.getByLabelText('名称'), 'Ablation');
   await user.selectOptions(screen.getByLabelText('来源'), 'existing');
@@ -112,7 +117,11 @@ it('archives and removes at once and takes both back from the toast', async () =
     });
   });
   const user = userEvent.setup();
-  render(<ExperimentManager project={project} store={store} executions={[]} onOpen={() => {}} />);
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <ExperimentManager project={project} executions={[]} onOpen={() => {}} />
+    </WorkspaceStoreProvider>,
+  );
   await user.click(screen.getAllByRole('button', { name: '归档文件夹' })[1]);
   await waitFor(() => expect(store.getState().data?.experiments?.[1].archived).toBe(true));
   await user.click(await screen.findByRole('button', { name: '撤销' }));
@@ -138,13 +147,14 @@ it('saves configurations to the selected experiment and preserves the sibling co
   });
   const user = userEvent.setup();
   render(
-    <ConfigurationForm
-      project={project}
-      experimentId="e2"
-      store={store}
-      onClose={() => {}}
-      onSaved={() => {}}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <ConfigurationForm
+        project={project}
+        experimentId="e2"
+        onClose={() => {}}
+        onSaved={() => {}}
+      />
+    </WorkspaceStoreProvider>,
   );
   await user.type(screen.getByLabelText('配置名称'), 'Train');
   await user.click(screen.getByRole('button', { name: '保存配置' }));
@@ -164,7 +174,11 @@ it('prevents removing an experiment with a running chat while other experiments 
     data.sessions.push({ id: 'chat', project: 'p1', experimentId: 'p1' });
   });
   store.getState().setAgentTask('p1:chat', 'p1');
-  render(<ExperimentManager project={project} store={store} executions={[]} onOpen={() => {}} />);
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <ExperimentManager project={project} executions={[]} onOpen={() => {}} />
+    </WorkspaceStoreProvider>,
+  );
   await userEvent.setup().click(screen.getByRole('button', { name: '从项目中移除' }));
   expect(screen.getByRole('alert').textContent).toContain('请先停止');
   expect(store.getState().data?.experiments).toHaveLength(1);
@@ -173,21 +187,22 @@ it('lists experiments in one table with their latest run', async () => {
   const { store, project } = await setup();
   const experiment = store.getState().data!.experiments![0];
   render(
-    <ExperimentManager
-      project={project}
-      store={store}
-      executions={[
-        {
-          id: 'x1',
-          project: 'p1',
-          experimentId: experiment.id,
-          name: 'train-seed-1',
-          status: 'failed',
-          startedAt: 2,
-        } as never,
-      ]}
-      onOpen={() => {}}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <ExperimentManager
+        project={project}
+        executions={[
+          {
+            id: 'x1',
+            project: 'p1',
+            experimentId: experiment.id,
+            name: 'train-seed-1',
+            status: 'failed',
+            startedAt: 2,
+          } as never,
+        ]}
+        onOpen={() => {}}
+      />
+    </WorkspaceStoreProvider>,
   );
   const table = screen.getByRole('table');
   expect(within(table).getByText('train-seed-1')).toBeTruthy();

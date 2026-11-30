@@ -39,7 +39,6 @@ import { appDocs, type DocsBackend } from '../../platform/docs';
 import { nativeLibrary, type LibraryBackend } from '../../platform/library';
 import { noteImages } from '../../platform/note-images';
 import type { ResearchBackend } from '../../platform/research';
-import type { WorkspaceStore } from '../../stores/workspace';
 import { useCloud } from '../projects/cloud';
 import { useActiveView } from '../../components/workspace/ViewTransition';
 import { useSidebarSlot } from '../../components/layout/SidebarSlot';
@@ -79,6 +78,7 @@ import {
 import { docsRuntime, useDocs, type DocsRuntime } from './runtime';
 import './docs.css';
 import { emit } from '../../platform/events';
+import { useWorkspaceStore } from '../../stores/context';
 
 type Dialog =
   | { kind: 'templates'; parent: string | null }
@@ -95,7 +95,6 @@ const emptyPage = (blocks: Block[]) =>
 
 export function DocsWorkspace({
   project,
-  store,
   backend,
   docs = appDocs(),
   library = nativeLibrary,
@@ -106,7 +105,6 @@ export function DocsWorkspace({
   mode = 'module',
 }: {
   project: Project;
-  store: WorkspaceStore;
   backend: ResearchBackend;
   docs?: DocsBackend;
   library?: LibraryBackend;
@@ -117,6 +115,7 @@ export function DocsWorkspace({
   /** `dock` is the right-hand panel: the tree when no page is open, a narrow page when one is. */
   mode?: 'module' | 'dock';
 }) {
+  const store = useWorkspaceStore();
   const runtime = useMemo(() => docsRuntime(docs, project.id), [docs, project.id]);
   const dockKey = storageKeys.docsDock(project.id);
   const [dockPage, setDockPage] = useState<string | null>(() => {

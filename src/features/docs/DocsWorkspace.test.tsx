@@ -11,6 +11,7 @@ import { newPage, type Page } from './model';
 import { resetDocsRuntimes } from './runtime';
 import { migrateNotes } from './migrate';
 import { clearToasts } from '../../components/feedback';
+import { WorkspaceStoreProvider } from '../../stores/context';
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function () {
@@ -53,17 +54,18 @@ async function setup(pages: Page[] = [], records: unknown[] = []) {
   const library = {} as LibraryBackend;
   const backend = { listFiles: async () => [] } as unknown as ResearchBackend;
   const view = render(
-    <DocsWorkspace
-      project={project}
-      store={store}
-      backend={backend}
-      docs={docs}
-      library={library}
-      activePage={null}
-      onOpenPage={onOpenPage}
-      onContext={() => {}}
-      onTool={() => {}}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <DocsWorkspace
+        project={project}
+        backend={backend}
+        docs={docs}
+        library={library}
+        activePage={null}
+        onOpenPage={onOpenPage}
+        onContext={() => {}}
+        onTool={() => {}}
+      />
+    </WorkspaceStoreProvider>,
   );
   return { store, docs, onOpenPage, view, library, backend };
 }
@@ -94,17 +96,18 @@ it('opens a page, edits its title and saves it', async () => {
   const first = meeting();
   const { docs, view, store, backend, library } = await setup([first]);
   view.rerender(
-    <DocsWorkspace
-      project={project}
-      store={store}
-      backend={backend}
-      docs={docs}
-      library={library}
-      activePage={first.id}
-      onOpenPage={() => {}}
-      onContext={() => {}}
-      onTool={() => {}}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <DocsWorkspace
+        project={project}
+        backend={backend}
+        docs={docs}
+        library={library}
+        activePage={first.id}
+        onOpenPage={() => {}}
+        onContext={() => {}}
+        onTool={() => {}}
+      />
+    </WorkspaceStoreProvider>,
   );
   const title = (await screen.findByRole('textbox', { name: '页面标题' })) as HTMLTextAreaElement;
   expect(title.value).toBe('组会纪要');
@@ -120,17 +123,18 @@ it('scales the page with Ctrl + wheel or a pinch and puts it back at 100%', asyn
   const first = meeting();
   const { docs, view, store, backend, library } = await setup([first]);
   view.rerender(
-    <DocsWorkspace
-      project={project}
-      store={store}
-      backend={backend}
-      docs={docs}
-      library={library}
-      activePage={first.id}
-      onOpenPage={() => {}}
-      onContext={() => {}}
-      onTool={() => {}}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <DocsWorkspace
+        project={project}
+        backend={backend}
+        docs={docs}
+        library={library}
+        activePage={first.id}
+        onOpenPage={() => {}}
+        onContext={() => {}}
+        onTool={() => {}}
+      />
+    </WorkspaceStoreProvider>,
   );
   await screen.findByRole('textbox', { name: '页面标题' });
   const scroller = document.querySelector('.doc-scroll')!;

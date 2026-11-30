@@ -48,7 +48,6 @@ import {
   type Imported,
   type TexStatus,
 } from '../../platform/writing';
-import type { WorkspaceStore } from '../../stores/workspace';
 import { useSidebarSlot } from '../../components/layout/SidebarSlot';
 import { canEditProject } from '../../platform/collaboration';
 import { getFileRuntime, getFileSession } from '../../editor/sessions';
@@ -95,6 +94,7 @@ import './writing.css';
 import { storageKeys } from '../../domain/storage-keys';
 import { emit, on } from '../../platform/events';
 import { NewManuscript, AddFolder, Settings, OverleafImport, ExportSource } from './dialogs';
+import { useWorkspaceStore } from '../../stores/context';
 
 type Build = {
   running: boolean;
@@ -197,7 +197,6 @@ function useManuscriptFiles(
  */
 type WritingProps = {
   project: Project;
-  store: WorkspaceStore;
   backend: ResearchBackend;
   view: string;
   onView(view: string): void;
@@ -249,13 +248,13 @@ export function WritingWorkspace(props: WritingProps) {
 
 function WritingWorkspaceView({
   project,
-  store,
   backend,
   activePath,
   onOpen,
   onContext,
   writingRoot,
 }: WritingProps & { writingRoot?: string }) {
+  const store = useWorkspaceStore();
   const slot = useSidebarSlot();
   const viewActive = useActiveView();
   const readOnly = !canEditProject(project, 'code');
@@ -792,7 +791,6 @@ function WritingWorkspaceView({
   const editor = (
     <FileWorkspace
       project={project}
-      store={store}
       backend={backend}
       workspaceRoot={writingRoot}
       mode="writing"

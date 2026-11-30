@@ -20,7 +20,6 @@ import { toastUndo } from '../../components/feedback';
 import { Menu, menuAnchor, type MenuAnchor } from '../../components/primitives/Menu';
 import { ViewTransition } from '../../components/workspace/ViewTransition';
 import type { Project } from '../../domain/workspace';
-import type { WorkspaceStore } from '../../stores/workspace';
 import { nativeLibrary } from '../../platform/library';
 import { useCloud } from './cloud';
 import { ProjectActions, type ProjectAction } from './ProjectActions';
@@ -38,6 +37,7 @@ import {
 } from './model';
 import './project-library.css';
 import { storageKeys } from '../../domain/storage-keys';
+import { useWorkspaceStore } from '../../stores/context';
 
 const sortLabels: Record<ProjectSort, string> = {
   opened: '最近打开',
@@ -66,18 +66,17 @@ type Dialog = { kind: 'delete'; project: Project } | { kind: 'share'; project: P
 
 /** “我的项目”: my own projects; signed in, the ones from my other computers arrive by themselves. */
 export function ProjectLibrary({
-  store,
   onOpen,
   onNew,
   onEdit,
   onShared,
 }: {
-  store: WorkspaceStore;
   onOpen(id: string): void;
   onNew(): void;
   onEdit(project: Project): void;
   onShared(id: string): void;
 }) {
+  const store = useWorkspaceStore();
   const data = useStore(store, (s) => s.data)!;
   const busy = useStore(store, (s) => s.busy);
   const cloud = useCloud();
@@ -445,7 +444,6 @@ export function ProjectLibrary({
       </Menu>
       {dialog?.kind === 'delete' ? (
         <DeleteProjectDialog
-          store={store}
           project={dialog.project}
           onClose={() => setDialog(null)}
           onArchive={() => {
@@ -457,7 +455,6 @@ export function ProjectLibrary({
       ) : null}
       {dialog?.kind === 'share' ? (
         <ShareProjectDialog
-          store={store}
           projectId={dialog.project.id}
           onClose={() => setDialog(null)}
           onShared={(id) => {

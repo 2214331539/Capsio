@@ -6,6 +6,7 @@ import { createWorkspaceStore } from '../../stores/workspace';
 import { emptyWorkspace } from '../../domain/workspace';
 import type { WorkspaceBackend } from '../../platform/desktop';
 import { usePreferences } from '../../i18n/preferences';
+import { WorkspaceStoreProvider } from '../../stores/context';
 
 afterEach(() => {
   cleanup();
@@ -32,7 +33,11 @@ async function fixture() {
   const close = vi.fn();
   function Host() {
     usePreferences();
-    return <SettingsDialog store={store} onClose={close} />;
+    return (
+      <WorkspaceStoreProvider store={store}>
+        <SettingsDialog onClose={close} />
+      </WorkspaceStoreProvider>
+    );
   }
   render(<Host />);
   return { store, adapter, close, user: userEvent.setup() };
@@ -73,7 +78,11 @@ it('schedules a storage move without replacing live data, and supports cancellat
   }));
   adapter.chooseDirectory = vi.fn(async () => 'D:/CapsioData');
   cleanup();
-  render(<SettingsDialog store={store} onClose={vi.fn()} initialSection="data" />);
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <SettingsDialog onClose={vi.fn()} initialSection="data" />
+    </WorkspaceStoreProvider>,
+  );
   await waitFor(() => expect(screen.getByText('F:/Capsio/CapsioData')).toBeTruthy());
   const epoch = store.getState().epoch;
   await user.click(screen.getByRole('button', { name: '更改位置' }));
@@ -113,7 +122,11 @@ it('uses another installation’s data after a restart and can undo it', async (
   });
   adapter.chooseDirectory = vi.fn(async () => 'E:/OtherInstall/CapsioData');
   cleanup();
-  render(<SettingsDialog store={store} onClose={vi.fn()} initialSection="data" />);
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <SettingsDialog onClose={vi.fn()} initialSection="data" />
+    </WorkspaceStoreProvider>,
+  );
   // The long-path prefix Windows uses internally is not shown.
   expect(await screen.findByText(String.raw`D:\Capsio\CapsioData`)).toBeTruthy();
   await user.click(screen.getByRole('button', { name: '选择数据目录' }));

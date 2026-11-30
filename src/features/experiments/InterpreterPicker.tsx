@@ -16,7 +16,6 @@ import { ResourceList, ResourceRow } from '../../components/workspace/ResourceLi
 import { confirmAction } from '../../components/prompts';
 import type { Experiment } from '../../domain/workspace';
 import type { ResearchBackend } from '../../platform/research';
-import type { WorkspaceStore } from '../../stores/workspace';
 import { displayPath } from '../../platform/os';
 import { t, translateError } from '../../i18n';
 import { errorMessage } from '../../domain/errors';
@@ -29,6 +28,7 @@ import {
   type Interpreter,
 } from './development';
 import '../search/search.css';
+import { useWorkspaceStore } from '../../stores/context';
 
 type Step = 'pick' | 'path' | 'kind' | 'venv' | 'conda';
 type Item = {
@@ -47,7 +47,6 @@ type Item = {
 export function InterpreterPicker({
   projectId,
   experiment,
-  store,
   backend,
   root,
   onStarted,
@@ -55,12 +54,12 @@ export function InterpreterPicker({
 }: {
   projectId: string;
   experiment: Experiment;
-  store: WorkspaceStore;
   backend: ResearchBackend;
   root?: string;
   onStarted(task: EnvironmentTask): void;
   onClose(): void;
 }) {
+  const store = useWorkspaceStore();
   const [step, setStep] = useState<Step>('pick');
   const [query, setQuery] = useState('');
   const [interpreters, setInterpreters] = useState<Interpreter[] | null>(null);

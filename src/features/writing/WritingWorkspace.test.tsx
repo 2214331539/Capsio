@@ -20,6 +20,7 @@ import {
   TEMPLATES,
   type Manuscript,
 } from './manuscripts';
+import { WorkspaceStoreProvider } from '../../stores/context';
 
 vi.mock('../../components/prompts', () => ({ confirmAction: vi.fn(async () => true) }));
 vi.mock('../../editor/CodeEditor', () => ({
@@ -155,19 +156,20 @@ async function setup(manuscripts: unknown[] = [paper], extra: Record<string, unk
   function Harness() {
     const [path, setPath] = useState<string | null>(null);
     return (
-      <WritingWorkspace
-        project={project}
-        store={store}
-        backend={backend}
-        view="files"
-        onView={() => {}}
-        activePath={path}
-        onOpen={(next) => {
-          onOpen(next);
-          setPath(next);
-        }}
-        onContext={() => {}}
-      />
+      <WorkspaceStoreProvider store={store}>
+        <WritingWorkspace
+          project={project}
+          backend={backend}
+          view="files"
+          onView={() => {}}
+          activePath={path}
+          onOpen={(next) => {
+            onOpen(next);
+            setPath(next);
+          }}
+          onContext={() => {}}
+        />
+      </WorkspaceStoreProvider>
     );
   }
   render(<Harness />);

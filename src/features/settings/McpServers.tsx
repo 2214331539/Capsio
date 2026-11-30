@@ -3,7 +3,7 @@ import { useStore } from 'zustand';
 import { Plus, Trash } from 'lucide-react';
 import { Button, Input, Textarea, segmentThumb } from '../../components/primitives';
 import { t } from '../../i18n';
-import type { WorkspaceStore } from '../../stores/workspace';
+import { useWorkspaceStore } from '../../stores/context';
 
 /** An MCP server the Agent may use: a command it starts, or one it reaches by URL. */
 export type McpServer = {
@@ -44,7 +44,8 @@ const empty: Draft = { name: '', kind: 'command', command: '', args: '', env: ''
  * Settings → AI: MCP servers, the tools the Agent gets beyond Capsio's own
  * (Zotero, a database, a company wiki…), like ChatGPT's connectors.
  */
-export function McpServers({ store }: { store: WorkspaceStore }) {
+export function McpServers() {
+  const store = useWorkspaceStore();
   const servers = useStore(store, (state) => {
     const value = state.data?.settings.mcpServers;
     return Array.isArray(value) ? (value as McpServer[]) : NONE;

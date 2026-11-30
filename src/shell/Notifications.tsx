@@ -15,7 +15,6 @@ import { Button } from '../components/primitives';
 import { Popover } from '../components/primitives/Popover';
 import { t } from '../i18n';
 import type { WorkContext } from '../domain/context';
-import type { WorkspaceStore } from '../stores/workspace';
 import { isSyncedProject, type CollaborationProject } from '../platform/collaboration';
 import { maskPhone } from '../features/account/account';
 import {
@@ -48,6 +47,7 @@ import {
 import './notifications.css';
 import { storageKeys } from '../domain/storage-keys';
 import { emit } from '../platform/events';
+import { useWorkspaceStore } from '../stores/context';
 
 function readDismissed(): string[] {
   try {
@@ -77,19 +77,18 @@ type Item = {
 
 /** Things that need the user: new team projects, sync trouble and failed runs this week. */
 export function Notifications({
-  store,
   projectId,
   onOpenRemote,
   onOpenSource,
   onSyncSettings,
 }: {
-  store: WorkspaceStore;
   /** The open project, whose recommendations the panel leads to. */
   projectId?: string;
   onOpenRemote(project: CollaborationProject, team: boolean): Promise<void>;
   onOpenSource(source: WorkContext): void;
   onSyncSettings(): void;
 }) {
+  const store = useWorkspaceStore();
   const data = useStore(store, (s) => s.data);
   const busy = useStore(store, (s) => s.busy);
   const cloud = useCloud();

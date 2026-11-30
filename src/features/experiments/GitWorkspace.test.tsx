@@ -8,6 +8,7 @@ import { emptyWorkspace } from '../../domain/workspace';
 import type { ResearchBackend } from '../../platform/research';
 import { getFileSession } from '../../editor/sessions';
 import { selectCodeRoot, codeContext } from './code-context';
+import { WorkspaceStoreProvider } from '../../stores/context';
 
 vi.mock('../../components/prompts', () => ({ confirmAction: vi.fn(async () => true) }));
 afterEach(() => {
@@ -85,7 +86,11 @@ it('classifies both sides and keeps conflicts out of the staged commit list', ()
 });
 it('loads the selected index/worktree diff and stages only the selected file', async () => {
   const props = await setup();
-  render(<GitWorkspace projectId="p1" {...props} />);
+  render(
+    <WorkspaceStoreProvider store={props.store}>
+      <GitWorkspace projectId="p1" {...props} />
+    </WorkspaceStoreProvider>,
+  );
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: '查看已暂存 train.py' }));
   await waitFor(() =>
@@ -99,14 +104,20 @@ it('loads the selected index/worktree diff and stages only the selected file', a
 it('retains the commit message on failure and clears it only after a successful commit', async () => {
   const props = await setup();
   props.action.mockRejectedValueOnce(new Error('identity missing'));
-  const page = render(<GitWorkspace projectId="p1" {...props} />);
+  const page = render(
+    <WorkspaceStoreProvider store={props.store}>
+      <GitWorkspace projectId="p1" {...props} />
+    </WorkspaceStoreProvider>,
+  );
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: '查看已暂存 train.py' }));
   await user.type(screen.getByLabelText('提交说明'), 'new loss');
   await user.click(screen.getByRole('button', { name: 'Commit' }));
   await screen.findByText('identity missing');
   page.rerender(
-    <GitWorkspace projectId="p1" {...props} code={{ ...props.code, snapshot: { ...initial } }} />,
+    <WorkspaceStoreProvider store={props.store}>
+      <GitWorkspace projectId="p1" {...props} code={{ ...props.code, snapshot: { ...initial } }} />
+    </WorkspaceStoreProvider>,
   );
   await waitFor(() => expect(props.diff).toHaveBeenCalledTimes(2));
   expect(screen.getByText('identity missing')).toBeTruthy();
@@ -124,7 +135,11 @@ it('protects drafts in the affected directory while preserving another worktree 
   await Promise.all([a.load(), b.load()]);
   a.edit('draft A');
   b.edit('draft B');
-  render(<GitWorkspace projectId="p1" {...props} />);
+  render(
+    <WorkspaceStoreProvider store={props.store}>
+      <GitWorkspace projectId="p1" {...props} />
+    </WorkspaceStoreProvider>,
+  );
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: '暂存 new.py' }));
   await screen.findByText(/未保存或正在读写/);
@@ -141,7 +156,11 @@ it('switches worktree navigation while retaining independent file sessions', asy
   await a.load();
   a.edit('keep my draft');
   selectCodeRoot('p1', root);
-  render(<GitWorkspace projectId="p1" {...props} />);
+  render(
+    <WorkspaceStoreProvider store={props.store}>
+      <GitWorkspace projectId="p1" {...props} />
+    </WorkspaceStoreProvider>,
+  );
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: '工作树' }));
   await user.click(screen.getByRole('button', { name: '打开' }));
@@ -152,20 +171,30 @@ it('switches worktree navigation while retaining independent file sessions', asy
 it('retains independent commit drafts and close protection after leaving and remounting the page', async () => {
   const props = await setup();
   const user = userEvent.setup();
-  const page = render(<GitWorkspace projectId="p1" {...props} />);
+  const page = render(
+    <WorkspaceStoreProvider store={props.store}>
+      <GitWorkspace projectId="p1" {...props} />
+    </WorkspaceStoreProvider>,
+  );
   await user.type(screen.getByLabelText('提交说明'), 'main draft');
   page.rerender(
-    <GitWorkspace
-      projectId="p1"
-      {...props}
-      code={{ ...props.code, root: other, snapshot: { ...initial, root: other } }}
-    />,
+    <WorkspaceStoreProvider store={props.store}>
+      <GitWorkspace
+        projectId="p1"
+        {...props}
+        code={{ ...props.code, root: other, snapshot: { ...initial, root: other } }}
+      />
+    </WorkspaceStoreProvider>,
   );
   expect((screen.getByLabelText('提交说明') as HTMLTextAreaElement).value).toBe('');
   await user.type(screen.getByLabelText('提交说明'), 'worktree draft');
   page.unmount();
   expect(props.store.getState().dirtySources['git-messages']).toBe(true);
-  render(<GitWorkspace projectId="p1" {...props} />);
+  render(
+    <WorkspaceStoreProvider store={props.store}>
+      <GitWorkspace projectId="p1" {...props} />
+    </WorkspaceStoreProvider>,
+  );
   expect((screen.getByLabelText('提交说明') as HTMLTextAreaElement).value).toBe('main draft');
 });
 it('protects existing unscoped manuscript drafts from manual Git overwrites', async () => {
@@ -173,7 +202,11 @@ it('protects existing unscoped manuscript drafts from manual Git overwrites', as
   const legacy = getFileSession(props.backend, 'p1', 'train.py');
   await legacy.load();
   legacy.edit('keep manuscript draft');
-  render(<GitWorkspace projectId="p1" {...props} />);
+  render(
+    <WorkspaceStoreProvider store={props.store}>
+      <GitWorkspace projectId="p1" {...props} />
+    </WorkspaceStoreProvider>,
+  );
   await userEvent.setup().click(screen.getByRole('button', { name: '暂存 new.py' }));
   await screen.findByText(/未保存或正在读写/);
   expect(props.action).not.toHaveBeenCalled();
@@ -182,7 +215,11 @@ it('protects existing unscoped manuscript drafts from manual Git overwrites', as
 it('suggests an app-managed worktree directory and submits the standard branch and target', async () => {
   const props = await setup();
   props.store.setState({ directory: 'F:/CapsioData/workspace' });
-  render(<GitWorkspace projectId="p1" {...props} />);
+  render(
+    <WorkspaceStoreProvider store={props.store}>
+      <GitWorkspace projectId="p1" {...props} />
+    </WorkspaceStoreProvider>,
+  );
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: '工作树' }));
   await user.click(screen.getByRole('button', { name: '创建工作树' }));

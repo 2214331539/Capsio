@@ -43,7 +43,6 @@ import type {
 } from '../../platform/research';
 import { canEditProject, requestProjectSync } from '../../platform/collaboration';
 import { displayPath } from '../../platform/os';
-import type { WorkspaceStore } from '../../stores/workspace';
 import {
   beginFileOperation,
   getFileRuntime,
@@ -57,6 +56,7 @@ import { BinaryView, fileKind, NotebookView, TableView } from './viewers';
 import { errorMessage } from '../../domain/errors';
 import './files.css';
 import { emit, on } from '../../platform/events';
+import { useWorkspaceStore } from '../../stores/context';
 
 const CodeEditor = lazy(() =>
   import('../../editor/CodeEditor').then((module) => ({ default: module.CodeEditor })),
@@ -71,7 +71,6 @@ export interface CustomTab {
 }
 type FileWorkspaceProps = {
   project: Project;
-  store: WorkspaceStore;
   backend: ResearchBackend;
   mode: Mode;
   view: string;
@@ -114,7 +113,8 @@ export function FileWorkspace(props: FileWorkspaceProps) {
   const { project, backend, mode, view, onContext, onDirtyChange, onActivePathChange } = props;
   const readOnly = !canEditProject(project, 'code');
   const runtime = useRuntime(backend);
-  const shortcuts = useStore(props.store, (state) => state.data?.settings.shortcuts);
+  const store = useWorkspaceStore();
+  const shortcuts = useStore(store, (state) => state.data?.settings.shortcuts);
   const workspaceRoot = props.workspaceRoot;
   const scope = JSON.stringify(
     props.scope

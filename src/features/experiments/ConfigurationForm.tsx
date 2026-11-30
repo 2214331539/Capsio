@@ -5,26 +5,25 @@ import { Button, Input, Textarea } from '../../components/primitives';
 import { Modal } from '../../components/Modal';
 import { toastUndo } from '../../components/feedback';
 import type { Project, Workspace } from '../../domain/workspace';
-import type { WorkspaceStore } from '../../stores/workspace';
 import { t, translateError } from '../../i18n';
 import { configurationsOf, parseArguments, type RunConfiguration } from './runtime';
 import { errorMessage } from '../../domain/errors';
+import { useWorkspaceStore } from '../../stores/context';
 
 export function ConfigurationForm({
   project,
   experimentId,
-  store,
   initial,
   onClose,
   onSaved,
 }: {
   project: Project;
   experimentId?: string;
-  store: WorkspaceStore;
   initial?: RunConfiguration;
   onClose(): void;
   onSaved(id: string): void;
 }) {
+  const store = useWorkspaceStore();
   const [name, setName] = useState(initial?.name || '');
   const [executable, setExecutable] = useState(initial?.executable || 'python');
   const [args, setArgs] = useState(JSON.stringify(initial?.args || [], null, 2));

@@ -7,7 +7,6 @@ import { Popover } from '../../components/primitives/Popover';
 import { confirmAction } from '../../components/prompts';
 import { t, translateError } from '../../i18n';
 import type { Project } from '../../domain/workspace';
-import type { WorkspaceStore } from '../../stores/workspace';
 import {
   collaboration,
   canEditProject,
@@ -21,6 +20,7 @@ import {
 import { useProjectSync } from './useProjectSync';
 import { SharePanel } from './SharePanel';
 import './project-sync.css';
+import { useWorkspaceStore } from '../../stores/context';
 
 function Version({ label, version }: { label: string; version: ConflictVersion }) {
   return (
@@ -43,16 +43,15 @@ function Version({ label, version }: { label: string; version: ConflictVersion }
 
 export function ProjectSyncControl({
   project,
-  store,
   automatic = false,
   trigger = 'status',
 }: {
   project: Project;
-  store: WorkspaceStore;
   automatic?: boolean;
   /** `share` shows a plain “Share” entry; problems are reported through notifications. */
   trigger?: 'status' | 'share';
 }) {
+  const store = useWorkspaceStore();
   const sync = useProjectSync(project.id, store, automatic);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);

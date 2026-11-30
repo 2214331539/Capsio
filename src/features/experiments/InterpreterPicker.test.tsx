@@ -15,6 +15,7 @@ import { createWorkspaceStore } from '../../stores/workspace';
 import type { ResearchBackend } from '../../platform/research';
 import { confirmAction } from '../../components/prompts';
 import { codeContext } from './code-context';
+import { WorkspaceStoreProvider } from '../../stores/context';
 
 vi.mock('../../components/prompts', () => ({ confirmAction: vi.fn(async () => true) }));
 vi.mock('../../editor/CodeEditor', () => ({
@@ -107,14 +108,20 @@ it('checks a found interpreter or a typed path before using it, for this folder 
     onClose,
   };
   const view = render(
-    <InterpreterPicker {...props} experiment={store.getState().data!.experiments![0]} />,
+    <WorkspaceStoreProvider store={props.store}>
+      <InterpreterPicker {...props} experiment={store.getState().data!.experiments![0]} />
+    </WorkspaceStoreProvider>,
   );
   await user.click(await screen.findByRole('button', { name: /Python 3\.12\.9/ }));
   await waitFor(() => expect(store.getState().data?.experiments?.[0].python).toEqual(base));
   expect(store.getState().data?.experiments?.[1].python).toBeUndefined();
   expect(onClose).toHaveBeenCalledTimes(1);
   view.unmount();
-  render(<InterpreterPicker {...props} experiment={store.getState().data!.experiments![0]} />);
+  render(
+    <WorkspaceStoreProvider store={props.store}>
+      <InterpreterPicker {...props} experiment={store.getState().data!.experiments![0]} />
+    </WorkspaceStoreProvider>,
+  );
   await user.click(await screen.findByRole('button', { name: '输入解释器路径…' }));
   api.mockRejectedValue(new Error('Invalid interpreter'));
   await user.type(
@@ -135,14 +142,15 @@ it('asks for trust before looking for interpreters and closes when refused', asy
   const api = vi.spyOn(developmentApi, 'python');
   const onClose = vi.fn();
   render(
-    <InterpreterPicker
-      projectId="p1"
-      experiment={store.getState().data!.experiments![0]}
-      store={store}
-      backend={backend}
-      onStarted={vi.fn()}
-      onClose={onClose}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <InterpreterPicker
+        projectId="p1"
+        experiment={store.getState().data!.experiments![0]}
+        backend={backend}
+        onStarted={vi.fn()}
+        onClose={onClose}
+      />
+    </WorkspaceStoreProvider>,
   );
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(api).not.toHaveBeenCalled();
@@ -161,14 +169,15 @@ it('installs what the folder declares once an interpreter is chosen', async () =
   });
   const user = userEvent.setup();
   render(
-    <InterpreterPicker
-      projectId="p1"
-      experiment={store.getState().data!.experiments![0]}
-      store={store}
-      backend={backend}
-      onStarted={vi.fn()}
-      onClose={vi.fn()}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <InterpreterPicker
+        projectId="p1"
+        experiment={store.getState().data!.experiments![0]}
+        backend={backend}
+        onStarted={vi.fn()}
+        onClose={vi.fn()}
+      />
+    </WorkspaceStoreProvider>,
   );
   expect(screen.queryByRole('button', { name: /pip install -e/ })).toBeNull();
   await user.click(await screen.findByRole('button', { name: '安装 requirements.txt 中的依赖' }));
@@ -193,23 +202,24 @@ it('creates a venv from the status bar, shows it preparing and uses it when read
     const [view, setView] = useState('files');
     const [path, setPath] = useState<string | null>(null);
     return (
-      <ExperimentWorkspace
-        project={project}
-        store={store}
-        backend={backend}
-        executions={[]}
-        runtimeError=""
-        view={view}
-        onView={setView}
-        activePath={path}
-        onOpen={setPath}
-        onSelect={() => {}}
-        onContext={() => {}}
-        sidebarOpen
-        onSidebarToggle={() => {}}
-        width={220}
-        resize={null}
-      />
+      <WorkspaceStoreProvider store={store}>
+        <ExperimentWorkspace
+          project={project}
+          backend={backend}
+          executions={[]}
+          runtimeError=""
+          view={view}
+          onView={setView}
+          activePath={path}
+          onOpen={setPath}
+          onSelect={() => {}}
+          onContext={() => {}}
+          sidebarOpen
+          onSidebarToggle={() => {}}
+          width={220}
+          resize={null}
+        />
+      </WorkspaceStoreProvider>
     );
   }
   const user = userEvent.setup();

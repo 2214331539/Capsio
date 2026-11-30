@@ -4,6 +4,7 @@ import { t, translateError } from '../../i18n';
 import { Button } from '../../components/primitives';
 import type { StorageLocation } from '../../platform/desktop';
 import type { WorkspaceStore } from '../../stores/workspace';
+import { useWorkspaceStore } from '../../stores/context';
 
 /** `D:\data` rather than the `\\?\D:\data` form Windows uses internally. */
 const plainPath = (path: string) =>
@@ -84,7 +85,8 @@ export async function restartApp() {
 }
 
 /** The data section's location rows in settings. */
-export function DataLocationRows({ store }: { store: WorkspaceStore }) {
+export function DataLocationRows() {
+  const store = useWorkspaceStore();
   const data = useDataLocation(store);
   return (
     <>

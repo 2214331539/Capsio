@@ -5,6 +5,7 @@ import { emptyWorkspace, type Project, type Workspace } from '../../domain/works
 import type { WorkspaceBackend } from '../../platform/desktop';
 import { createWorkspaceStore, type WorkspaceStore } from '../../stores/workspace';
 import { ExperimentRuns } from './ExperimentRuns';
+import { WorkspaceStoreProvider } from '../../stores/context';
 
 afterEach(cleanup);
 const project: Project = {
@@ -32,14 +33,15 @@ async function setup(data = emptyWorkspace()) {
 /** The record form opens from the runs list, its only host. */
 function renderRuns(store: WorkspaceStore) {
   render(
-    <ExperimentRuns
-      project={project}
-      store={store}
-      executions={[]}
-      onSelect={vi.fn()}
-      onContext={vi.fn()}
-      onRerun={vi.fn()}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <ExperimentRuns
+        project={project}
+        executions={[]}
+        onSelect={vi.fn()}
+        onContext={vi.fn()}
+        onRerun={vi.fn()}
+      />
+    </WorkspaceStoreProvider>,
   );
 }
 

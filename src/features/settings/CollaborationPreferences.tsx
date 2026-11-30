@@ -1,14 +1,15 @@
 import { useEffect } from 'react';
 import { useStore } from 'zustand';
 import { t } from '../../i18n';
-import type { WorkspaceStore } from '../../stores/workspace';
 import { maskPhone } from '../account/account';
 import { classifyCloud, refreshCloud, useCloud } from '../projects/cloud';
 import { roleName } from '../projects/ProjectDialogs';
 import { ProjectSyncControl } from '../projects/ProjectSyncControl';
+import { useWorkspaceStore } from '../../stores/context';
 
 /** Settings → 协作: the team projects I am in, my role and who else is there. */
-export function CollaborationPreferences({ store }: { store: WorkspaceStore }) {
+export function CollaborationPreferences() {
+  const store = useWorkspaceStore();
   const data = useStore(store, (s) => s.data);
   const cloud = useCloud();
   useEffect(() => {
@@ -35,7 +36,7 @@ export function CollaborationPreferences({ store }: { store: WorkspaceStore }) {
                   : t('你是{role}', { role: roleName(remote.role) })}
               </small>
             </div>
-            {local ? <ProjectSyncControl project={local} store={store} /> : null}
+            {local ? <ProjectSyncControl project={local} /> : null}
           </header>
           <ul aria-label={t('成员')}>
             {(members ?? []).map((member) => (

@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import { isTauri } from '../../platform/native';
 import { Button } from '../../components/primitives';
 import { t, translateError } from '../../i18n';
-import type { WorkspaceStore } from '../../stores/workspace';
 import { restartApp, useDataLocation } from '../settings/DataLocation';
 import { Tour, type TourStep } from './Tour';
 import { storageKeys } from '../../domain/storage-keys';
 import { on } from '../../platform/events';
+import { useWorkspaceStore } from '../../stores/context';
 
 // The project tour shows again once when its pages change (v2: five modules, 2026-11).
 const KEYS = { center: storageKeys.tourCenter, project: storageKeys.tourProject };
@@ -28,7 +28,8 @@ function remember(which: Which) {
 }
 
 /** On a fresh installation: where the data will live, before anything is in it. */
-function DataChoice({ store }: { store: WorkspaceStore }) {
+function DataChoice() {
+  const store = useWorkspaceStore();
   const data = useDataLocation(store);
   if (!data.ready) return null;
   return (
@@ -59,12 +60,12 @@ function DataChoice({ store }: { store: WorkspaceStore }) {
   );
 }
 
-export function centerSteps(store: WorkspaceStore, fresh: boolean): TourStep[] {
+export function centerSteps(fresh: boolean): TourStep[] {
   return [
     {
       title: t('欢迎使用 Capsio'),
       body: t('读文献、写代码、写论文，都在一个窗口里。花一分钟认识一下。'),
-      content: fresh ? <DataChoice store={store} /> : undefined,
+      content: fresh ? <DataChoice /> : undefined,
     },
     {
       target: '[data-tour="new-project"]',
@@ -126,17 +127,16 @@ export function projectSteps(): TourStep[] {
  * the inside of a project the first time one is open. Help → 功能导览 replays.
  */
 export function Onboarding({
-  store,
   ready,
   inProject,
   auto = import.meta.env.MODE !== 'test',
 }: {
-  store: WorkspaceStore;
   ready: boolean;
   inProject: boolean;
   /** Start by itself the first time; tests of other screens turn it off. */
   auto?: boolean;
 }) {
+  const store = useWorkspaceStore();
   const which: Which = inProject ? 'project' : 'center';
   const [running, setRunning] = useState<Which | null>(null);
   const [fresh, setFresh] = useState(false);
@@ -164,7 +164,7 @@ export function Onboarding({
     <Tour
       key={running}
       label={t('功能导览')}
-      steps={running === 'center' ? centerSteps(store, fresh) : projectSteps()}
+      steps={running === 'center' ? centerSteps(fresh) : projectSteps()}
       onFinish={() => {
         remember(running);
         setRunning(null);

@@ -9,6 +9,7 @@ import { createWorkspaceStore } from '../../stores/workspace';
 import type { WorkspaceBackend } from '../../platform/desktop';
 import type { ResearchBackend } from '../../platform/research';
 import { FileResources, FileWorkspace } from './FileWorkspace';
+import { WorkspaceStoreProvider } from '../../stores/context';
 
 vi.mock('../../editor/CodeEditor', () => ({
   CodeEditor: ({
@@ -39,22 +40,40 @@ vi.mock('../../editor/CodeEditor', () => ({
 afterEach(cleanup);
 it('reselecting an open file from the tree remembers it across page unmounts', async () => {
   const props = setup();
-  const view = render(<FileWorkspace {...props} activePath="paper.md" />);
+  const view = render(
+    <WorkspaceStoreProvider store={props.store}>
+      <FileWorkspace {...props} activePath="paper.md" />
+    </WorkspaceStoreProvider>,
+  );
   await screen.findByRole('textbox', { name: '编辑 paper.md' });
-  view.rerender(<FileWorkspace {...props} activePath="notes.md" />);
+  view.rerender(
+    <WorkspaceStoreProvider store={props.store}>
+      <FileWorkspace {...props} activePath="notes.md" />
+    </WorkspaceStoreProvider>,
+  );
   await screen.findByRole('textbox', { name: '编辑 notes.md' });
-  view.rerender(<FileWorkspace {...props} activePath="paper.md" />);
+  view.rerender(
+    <WorkspaceStoreProvider store={props.store}>
+      <FileWorkspace {...props} activePath="paper.md" />
+    </WorkspaceStoreProvider>,
+  );
   expect(getFileRuntime(props.backend).active.get(JSON.stringify(['p1', 'writing', '']))).toBe(
     'paper.md',
   );
   view.unmount();
-  render(<FileWorkspace {...props} />);
+  render(
+    <WorkspaceStoreProvider store={props.store}>
+      <FileWorkspace {...props} />
+    </WorkspaceStoreProvider>,
+  );
   expect(await screen.findByRole('textbox', { name: '编辑 paper.md' })).toBeTruthy();
 });
 it('same-named worktree files keep independent selection and AI context even with identical content', async () => {
   const props = setup();
   const view = render(
-    <FileWorkspace {...props} mode="experiments" activePath="train.py" workspaceRoot="F:/main" />,
+    <WorkspaceStoreProvider store={props.store}>
+      <FileWorkspace {...props} mode="experiments" activePath="train.py" workspaceRoot="F:/main" />
+    </WorkspaceStoreProvider>,
   );
   const editor = await screen.findByRole('textbox', { name: '编辑 train.py' });
   (editor as HTMLTextAreaElement).setSelectionRange(2, 7);
@@ -65,7 +84,9 @@ it('same-named worktree files keep independent selection and AI context even wit
     ),
   );
   view.rerender(
-    <FileWorkspace {...props} mode="experiments" activePath="train.py" workspaceRoot="F:/other" />,
+    <WorkspaceStoreProvider store={props.store}>
+      <FileWorkspace {...props} mode="experiments" activePath="train.py" workspaceRoot="F:/other" />
+    </WorkspaceStoreProvider>,
   );
   await waitFor(() =>
     expect(props.onContext).toHaveBeenLastCalledWith(
@@ -116,7 +137,11 @@ function setup() {
 it('retries a failed disk reread from the error action', async () => {
   const props = setup();
   const user = userEvent.setup();
-  render(<FileWorkspace {...props} activePath="paper.md" />);
+  render(
+    <WorkspaceStoreProvider store={props.store}>
+      <FileWorkspace {...props} activePath="paper.md" />
+    </WorkspaceStoreProvider>,
+  );
   await screen.findByRole('textbox', { name: '编辑 paper.md' });
   vi.mocked(props.backend.readFile).mockRejectedValueOnce(new Error('暂时无法读取'));
   await user.click(screen.getByRole('button', { name: '重新读取文件' }));
@@ -188,11 +213,19 @@ it('names new files and folders in the explorer, inside the selected folder', as
 it('preserves an edited buffer on navigation remount and shares it with experiments', async () => {
   const props = setup();
   const user = userEvent.setup();
-  const view = render(<FileWorkspace {...props} activePath="paper.md" />);
+  const view = render(
+    <WorkspaceStoreProvider store={props.store}>
+      <FileWorkspace {...props} activePath="paper.md" />
+    </WorkspaceStoreProvider>,
+  );
   const editor = await screen.findByRole('textbox', { name: '编辑 paper.md' });
   await user.type(editor, '\nConclusion');
   view.unmount();
-  render(<FileWorkspace {...props} mode="experiments" activePath="paper.md" />);
+  render(
+    <WorkspaceStoreProvider store={props.store}>
+      <FileWorkspace {...props} mode="experiments" activePath="paper.md" />
+    </WorkspaceStoreProvider>,
+  );
   expect(
     ((await screen.findByRole('textbox', { name: '编辑 paper.md' })) as HTMLTextAreaElement).value,
   ).toBe('# Draft\nConclusion');
@@ -203,7 +236,11 @@ it('saves a conflict copy with the current buffer and never silently overwrites 
   const props = setup();
   const user = userEvent.setup();
   vi.mocked(props.backend.writeFile).mockRejectedValueOnce(new Error('版本冲突'));
-  render(<FileWorkspace {...props} activePath="paper.md" />);
+  render(
+    <WorkspaceStoreProvider store={props.store}>
+      <FileWorkspace {...props} activePath="paper.md" />
+    </WorkspaceStoreProvider>,
+  );
   const editor = await screen.findByRole('textbox', { name: '编辑 paper.md' });
   await user.clear(editor);
   await user.type(editor, '# My important conclusion');
@@ -228,7 +265,11 @@ it('saves a conflict copy with the current buffer and never silently overwrites 
 it('requires explicit discard before a reread replaces an unsaved buffer', async () => {
   const props = setup();
   const user = userEvent.setup();
-  render(<FileWorkspace {...props} activePath="paper.md" />);
+  render(
+    <WorkspaceStoreProvider store={props.store}>
+      <FileWorkspace {...props} activePath="paper.md" />
+    </WorkspaceStoreProvider>,
+  );
   await user.type(await screen.findByRole('textbox', { name: '编辑 paper.md' }), ' unsaved');
   vi.mocked(props.backend.readFile).mockResolvedValue({
     path: 'paper.md',

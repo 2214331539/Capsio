@@ -83,6 +83,7 @@ import {
   type Location,
 } from './session';
 import { useCloseProtection } from './useCloseProtection';
+import { WorkspaceStoreProvider } from '../stores/context';
 import { useCloudSync } from './useCloudSync';
 import { usePreviews } from './usePreviews';
 import { useTrail } from './useTrail';
@@ -112,17 +113,28 @@ const settingsSection = {
   models: 'models',
   account: 'account',
 } as const;
-export function App({
-  store = workspaceStore,
-  backend = nativeResearch,
-  windowMode = 'browser',
-}: {
+type AppProps = {
   store?: WorkspaceStore;
   backend?: ResearchBackend;
   preview?: boolean;
   /** `main` is the desktop window; `browser` is the preview and the tests. */
   windowMode?: 'main' | 'browser';
-}) {
+};
+
+/** The window: its workspace store, given to everything inside, and the shell around it. */
+export function App({ store = workspaceStore, ...props }: AppProps) {
+  return (
+    <WorkspaceStoreProvider store={store}>
+      <AppWindow store={store} {...props} />
+    </WorkspaceStoreProvider>
+  );
+}
+
+function AppWindow({
+  store,
+  backend = nativeResearch,
+  windowMode = 'browser',
+}: AppProps & { store: WorkspaceStore }) {
   const experiments = useExecutions(store, true);
   useDevelopmentRuntime(store, true);
   useEffect(() => {
@@ -607,7 +619,6 @@ export function App({
   ) : !project ? (
     ui.page === 'mine' ? (
       <ProjectLibrary
-        store={store}
         onOpen={openProject}
         onNew={() => openDialog({ kind: 'project' })}
         onEdit={(p) => openDialog({ kind: 'project', project: p })}
@@ -615,7 +626,6 @@ export function App({
       />
     ) : (
       <TeamProjects
-        store={store}
         onOpenRemote={openRemoteProject}
         onNewTeamProject={() => openDialog({ kind: 'project', mode: 'team' })}
         onCollaborationSettings={() => openDialog({ kind: 'collaboration' })}
@@ -625,7 +635,6 @@ export function App({
     <LocalLiterature
       key={project.id}
       project={project}
-      store={store}
       backend={backend}
       requestedPaper={location.paperId}
       requestedBrowser={location.browserId}
@@ -653,7 +662,6 @@ export function App({
     <DocsWorkspace
       key={project.id}
       project={project}
-      store={store}
       backend={backend}
       activePage={location.paths?.notes}
       onOpenPage={openFile}
@@ -664,7 +672,6 @@ export function App({
     <ExperimentWorkspace
       key={project.id}
       project={project}
-      store={store}
       backend={backend}
       executions={experiments.runs}
       runtimeError={experiments.error}
@@ -711,7 +718,6 @@ export function App({
     <WritingWorkspace
       key={project.id}
       project={project}
-      store={store}
       backend={backend}
       view={view}
       onView={(next) => patchLocation({ view: next })}
@@ -782,7 +788,6 @@ export function App({
       <ProjectSyncControl
         key={project.id}
         project={project}
-        store={store}
         automatic={windowMode === 'main'}
         trigger="share"
       />
@@ -826,7 +831,6 @@ export function App({
           notifications={
             ready ? (
               <Notifications
-                store={store}
                 projectId={project?.id}
                 onOpenRemote={openRemoteProject}
                 onOpenSource={(source) => emit('capsio-open-source', source)}
@@ -891,11 +895,10 @@ export function App({
         <>
           <UpgradeHost />
           {dialog?.kind === 'project' && dialog.project ? (
-            <ProjectForm store={store} project={dialog.project} onClose={() => setDialog(null)} />
+            <ProjectForm project={dialog.project} onClose={() => setDialog(null)} />
           ) : null}
           {dialog?.kind === 'project' && !dialog.project ? (
             <NewProjectWizard
-              store={store}
               mode={dialog.mode ?? 'personal'}
               onClose={() => setDialog(null)}
               onCreated={(id) => {
@@ -906,7 +909,6 @@ export function App({
           ) : null}
           {dialog && dialog.kind in settingsSection ? (
             <SettingsDialog
-              store={store}
               backend={backend}
               initialSection={settingsSection[dialog.kind as keyof typeof settingsSection]}
               onClose={() => setDialog(null)}
@@ -914,7 +916,6 @@ export function App({
           ) : null}
           {dialog?.kind === 'search' && data ? (
             <SearchDialog
-              store={store}
               onClose={() => setDialog(null)}
               onNavigate={goToTarget}
               {...(project ? { projectId: project.id } : {})}
@@ -971,7 +972,6 @@ export function App({
           ) : null}
           {sharing && data ? (
             <ShareProjectDialog
-              store={store}
               projectId={sharing}
               onClose={() => setSharing(null)}
               onShared={() => setSharing(null)}
@@ -985,7 +985,6 @@ export function App({
         {ready && (
           <GlobalDock
             key={epoch}
-            store={store}
             backend={backend}
             tool={ui.dock}
             open={ui.dockOpen && !!project}
@@ -1024,9 +1023,7 @@ export function App({
           />
         )}
       </SidebarSlotProvider>
-      {windowMode === 'main' ? (
-        <Onboarding store={store} ready={!!ready} inProject={!!project} />
-      ) : null}
+      {windowMode === 'main' ? <Onboarding ready={!!ready} inProject={!!project} /> : null}
     </AppFrame>
   );
 }

@@ -3,7 +3,7 @@ import { useStore } from 'zustand';
 import { Dropdown, Input } from '../../components/primitives';
 import { t } from '../../i18n';
 import type { NetworkSettings } from '../../domain/workspace';
-import type { WorkspaceStore } from '../../stores/workspace';
+import { useWorkspaceStore } from '../../stores/context';
 
 const MODES: [NetworkSettings['proxy'], string][] = [
   ['system', '跟随系统'],
@@ -24,7 +24,8 @@ export function proxyAddress(raw: string): string | null {
 }
 
 /** The proxy every connection goes through: AI, translation, search, sync and the browser. */
-export function NetworkPreferences({ store }: { store: WorkspaceStore }) {
+export function NetworkPreferences() {
+  const store = useWorkspaceStore();
   const saved = useStore(store, (s) => s.data?.settings.network);
   const busy = useStore(store, (s) => s.busy);
   const ready = useStore(store, (s) => !!s.data);

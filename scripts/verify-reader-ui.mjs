@@ -83,6 +83,7 @@ const {default:PdfReader}=await import('/src/reader/PdfReader.tsx');
 const {AssistantPanel}=await import('/src/features/assistant/AssistantPanel.tsx');
 const {emptyWorkspace}=await import('/src/domain/workspace.ts');
 const {createWorkspaceStore}=await import('/src/stores/workspace.ts');
+const {WorkspaceStoreProvider}=await import('/src/stores/context.tsx');
 const backend={readPdf:async()=>new Uint8Array(${JSON.stringify([...Buffer.from(pdf)])})};
 window.externalLinks=[];
 window.open=url=>{window.externalLinks.push(url);return null;};
@@ -101,7 +102,7 @@ window.chatRequests=[];
 const chatBackend={askAI:async request=>{window.chatRequests.push(request);return 'Fixture answer';}};
 createRoot(document.getElementById('root')).render(React.createElement(React.Fragment,null,
   React.createElement('div',{id:'reader',style:{width:355,height:'100%',flexShrink:0}},React.createElement(PdfReader,{assetId:'fixture',title:'PDF Fixture',projectId:'fixture',paperId:'fixture',backend,onContext:()=>{},onTool:()=>{},compact:true})),
-  React.createElement('div',{style:{width:340,height:'100%'}},React.createElement(AssistantPanel,{store,backend:chatBackend,scope:'fixture',context:{workspace:'literature',title:'PDF fixture'}}))
+  React.createElement('div',{style:{width:340,height:'100%'}},React.createElement(WorkspaceStoreProvider,{store},React.createElement(AssistantPanel,{backend:chatBackend,scope:'fixture',context:{workspace:'literature',title:'PDF fixture'}})))
 ));
 </script></body></html>`,
   );

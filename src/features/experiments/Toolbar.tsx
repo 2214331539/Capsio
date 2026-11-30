@@ -27,11 +27,11 @@ import { Menu, type MenuAnchor } from '../../components/primitives/Menu';
 import { Modal } from '../../components/Modal';
 import type { Experiment } from '../../domain/workspace';
 import type { GitSnapshot } from '../../platform/git';
-import type { WorkspaceStore } from '../../stores/workspace';
 import { t, translateError } from '../../i18n';
 import { displayPath } from '../../platform/os';
 import { errorMessage } from '../../domain/errors';
 import type { RunConfiguration } from './runtime';
+import { useWorkspaceStore } from '../../stores/context';
 
 const below = (event: MouseEvent<HTMLElement>): MenuAnchor => {
   const rect = event.currentTarget.getBoundingClientRect();
@@ -378,14 +378,13 @@ export function RunWidget({
 
 /** VS Code's "Clone Repository": an address, then where to put it. */
 export function CloneDialog({
-  store,
   onClose,
   onClone,
 }: {
-  store: WorkspaceStore;
   onClose(): void;
   onClone(url: string, parent?: string): Promise<void>;
 }) {
+  const store = useWorkspaceStore();
   const [url, setUrl] = useState('');
   const [parent, setParent] = useState('');
   const [busy, setBusy] = useState(false);

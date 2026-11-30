@@ -34,7 +34,6 @@ import { confirmAction, requestText } from '../../components/prompts';
 import type { Project, Experiment } from '../../domain/workspace';
 import type { WorkContext } from '../../domain/context';
 import type { ResearchBackend } from '../../platform/research';
-import type { WorkspaceStore } from '../../stores/workspace';
 import { getFileRuntime, getFileSession } from '../../editor/sessions';
 import { manuscriptsOf } from '../writing/manuscripts';
 import {
@@ -80,6 +79,7 @@ import './development.css';
 import './workbench.css';
 import { storageKeys } from '../../domain/storage-keys';
 import { ConfigurationForm } from './ConfigurationForm';
+import { useWorkspaceStore } from '../../stores/context';
 const TerminalPanel = lazy(() =>
   import('./TerminalPanel').then((module) => ({ default: module.TerminalPanel })),
 );
@@ -109,7 +109,6 @@ const sideViews: { id: SideView; label: string; icon: typeof Files; keys?: strin
  */
 export function ExperimentWorkspace({
   project,
-  store,
   backend,
   executions,
   runtimeError,
@@ -127,7 +126,6 @@ export function ExperimentWorkspace({
   onProjectRun,
 }: {
   project: Project;
-  store: WorkspaceStore;
   backend: ResearchBackend;
   executions: Execution[];
   runtimeError: string;
@@ -144,6 +142,7 @@ export function ExperimentWorkspace({
   resize: ReactNode;
   onProjectRun?: (projectId: string, runId: string) => void;
 }) {
+  const store = useWorkspaceStore();
   const readOnly = !canEditProject(project, 'code');
   const viewActive = useActiveView();
   const data = useStore(store, (state) => state.data);
@@ -644,7 +643,6 @@ export function ExperimentWorkspace({
             <ExperimentRuns
               project={project}
               experimentId={experiment.id}
-              store={store}
               executions={ownRuns}
               selectedId={selectedRunId}
               onSelect={onSelect}
@@ -662,7 +660,6 @@ export function ExperimentWorkspace({
             <GitWorkspace
               projectId={project.id}
               backend={backend}
-              store={store}
               code={code}
               view={gitView}
               views={['history', 'branches', 'stashes', 'worktrees']}
@@ -677,14 +674,7 @@ export function ExperimentWorkspace({
       return {
         title: t('管理文件夹'),
         icon: <FolderClosed size={14} />,
-        render: () => (
-          <ExperimentManager
-            project={project}
-            store={store}
-            executions={executions}
-            onOpen={pick}
-          />
-        ),
+        render: () => <ExperimentManager project={project} executions={executions} onOpen={pick} />,
       };
     const diff = /^capsio:diff:(index|work):(.+)$/.exec(id);
     if (diff)
@@ -765,7 +755,6 @@ export function ExperimentWorkspace({
             <SourceControl
               projectId={project.id}
               backend={backend}
-              store={store}
               code={code}
               onOpenFile={openPath}
               onOpenDiff={(path, staged) => openPath(diffTab(path, staged))}
@@ -931,7 +920,6 @@ export function ExperimentWorkspace({
             {code.ready ? (
               <FileWorkspace
                 project={project}
-                store={store}
                 backend={backend}
                 mode="experiments"
                 view="files"
@@ -1103,7 +1091,6 @@ export function ExperimentWorkspace({
           key={editConfig?.id || 'new'}
           project={project}
           experimentId={experiment?.id}
-          store={store}
           initial={editConfig}
           onClose={() => setDialog(null)}
           onSaved={(id) => {
@@ -1116,7 +1103,6 @@ export function ExperimentWorkspace({
         <InterpreterPicker
           projectId={project.id}
           experiment={experiment}
-          store={store}
           backend={backend}
           root={root}
           onStarted={(task) => {
@@ -1127,7 +1113,7 @@ export function ExperimentWorkspace({
         />
       )}
       {dialog === 'clone' && (
-        <CloneDialog store={store} onClose={() => setDialog(null)} onClone={cloneRepository} />
+        <CloneDialog onClose={() => setDialog(null)} onClone={cloneRepository} />
       )}
       {dialog === 'tasks' && (
         <Modal title={t('后台任务')} onClose={() => setDialog(null)}>

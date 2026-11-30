@@ -47,7 +47,6 @@ import { collaboration, officialModelProblem } from '../../platform/collaboratio
 import { radar } from '../../platform/radar';
 import { OfficialModelNotice, openAccountSettings } from './OfficialModelNotice';
 import { startersFor } from './starters';
-import type { WorkspaceStore } from '../../stores/workspace';
 import type { AIProtocol } from '../../domain/workspace';
 import { hasPendingWork, initialAgentSession } from './agent-session';
 import { getAgentRuntime } from './agent-runtime';
@@ -76,9 +75,9 @@ import {
 } from './model';
 import { ChatOptionsMenu, GoalBar, ModelMenu, PermissionMenu } from './AssistantMenus';
 import { on, type AppEvents } from '../../platform/events';
+import { useWorkspaceStore } from '../../stores/context';
 
 interface Props {
-  store: WorkspaceStore;
   backend: ResearchBackend;
   scope: string;
   context: WorkContext;
@@ -90,7 +89,6 @@ interface Props {
 }
 
 export function AssistantPanel({
-  store,
   backend,
   scope,
   context,
@@ -98,6 +96,7 @@ export function AssistantPanel({
   agent = nativeAgent,
   credentials = nativeCredentials,
 }: Props) {
+  const store = useWorkspaceStore();
   const data = useStore(store, (state) => state.data);
   const rememberedRoot = useStore(codeContext, (state) => state.roots[scope]);
   const rememberedExperiment = useStore(codeContext, (state) => state.experiments[scope]);

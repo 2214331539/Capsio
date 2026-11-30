@@ -3,7 +3,6 @@ import { useStore } from 'zustand';
 import { Check, RotateCcw, Trash2 } from 'lucide-react';
 import { Button } from '../../components/primitives';
 import { t } from '../../i18n';
-import type { WorkspaceStore } from '../../stores/workspace';
 import {
   cloneShortcutSettings,
   detectShortcutConflicts,
@@ -14,6 +13,7 @@ import {
   type ShortcutBinding,
 } from '../../platform/shortcuts';
 import './shortcuts.css';
+import { useWorkspaceStore } from '../../stores/context';
 
 const SCOPE_NAMES = {
   global: '全局',
@@ -22,13 +22,8 @@ const SCOPE_NAMES = {
   recommendations: '推荐',
 } as const;
 
-export function ShortcutsSettings({
-  store,
-  onDirtyChange,
-}: {
-  store: WorkspaceStore;
-  onDirtyChange?: (dirty: boolean) => void;
-}) {
+export function ShortcutsSettings({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
+  const store = useWorkspaceStore();
   const data = useStore(store, (state) => state.data);
   const [draft, setDraft] = useState<ShortcutBinding[]>(
     () => cloneShortcutSettings(data?.settings.shortcuts).bindings,

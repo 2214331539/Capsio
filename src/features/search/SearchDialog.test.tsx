@@ -10,6 +10,7 @@ import { SearchDialog, searchWorkspace } from './SearchDialog';
 import { memoryDocs } from '../../platform/docs';
 import { newPage } from '../docs/model';
 import { Keyboard } from 'lucide-react';
+import { WorkspaceStoreProvider } from '../../stores/context';
 
 const conclusion = () => {
   const page = newPage({ parent: null, order: 'V', title: '实验结论' });
@@ -83,7 +84,9 @@ it('navigates to a matching document with its project and page', async () => {
   const user = userEvent.setup();
   const page = conclusion();
   render(
-    <SearchDialog store={store} onClose={close} onNavigate={navigate} docs={memoryDocs([page])} />,
+    <WorkspaceStoreProvider store={store}>
+      <SearchDialog onClose={close} onNavigate={navigate} docs={memoryDocs([page])} />
+    </WorkspaceStoreProvider>,
   );
   await user.type(screen.getByLabelText('搜索项目、文献和文档'), '主要发现');
   await user.click(await screen.findByRole('button', { name: /实验结论/ }));
@@ -141,14 +144,15 @@ it('finds PDFs in the literature folder by file name and opens the one picked', 
   const close = vi.fn();
   const user = userEvent.setup();
   render(
-    <SearchDialog
-      store={store}
-      onClose={close}
-      onNavigate={navigate}
-      projectId="p1"
-      library={library}
-      docs={memoryDocs()}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <SearchDialog
+        onClose={close}
+        onNavigate={navigate}
+        projectId="p1"
+        library={library}
+        docs={memoryDocs()}
+      />
+    </WorkspaceStoreProvider>,
   );
   await user.type(screen.getByLabelText('搜索项目、文献和文档'), 'attention');
   const paper = await screen.findByRole('button', { name: /Attention Is All You Need/ });
@@ -183,22 +187,23 @@ it('lists commands with their shortcuts and runs one after closing', async () =>
   await store.getState().load();
   const order: string[] = [];
   render(
-    <SearchDialog
-      store={store}
-      onClose={() => order.push('close')}
-      onNavigate={() => {}}
-      docs={memoryDocs()}
-      commands={[
-        {
-          id: 'shortcuts',
-          label: '快捷键',
-          Icon: Keyboard,
-          keys: '?',
-          run: () => order.push('run'),
-        },
-        { id: 'models', label: '模型设置', Icon: Keyboard, run: () => {} },
-      ]}
-    />,
+    <WorkspaceStoreProvider store={store}>
+      <SearchDialog
+        onClose={() => order.push('close')}
+        onNavigate={() => {}}
+        docs={memoryDocs()}
+        commands={[
+          {
+            id: 'shortcuts',
+            label: '快捷键',
+            Icon: Keyboard,
+            keys: '?',
+            run: () => order.push('run'),
+          },
+          { id: 'models', label: '模型设置', Icon: Keyboard, run: () => {} },
+        ]}
+      />
+    </WorkspaceStoreProvider>,
   );
   expect(screen.getByRole('button', { name: /快捷键/ }).textContent).toContain('?');
   await user.type(screen.getByLabelText('搜索项目、文献和文档'), '快捷');
