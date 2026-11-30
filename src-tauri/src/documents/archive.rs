@@ -298,6 +298,9 @@ mod tests {
     }
 
     /// The system bsdtar on Windows and macOS reads zip files; GNU tar elsewhere does not.
+    /// Windows' tar reads names in the system code page and ignores the UTF-8 flag, so on an
+    /// English system it cannot read a Chinese name; the names here are ASCII, and UTF-8 names
+    /// are checked by `written_archives_read_back`.
     #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn other_tools_unpack_written_archives() {
@@ -309,7 +312,7 @@ mod tests {
                 "\\documentclass{article}\n".repeat(50).as_bytes(),
             )
             .unwrap();
-        writer.add("paper/图.png", &[1, 2, 3]).unwrap();
+        writer.add("paper/figure.png", &[1, 2, 3]).unwrap();
         std::fs::write(temp.path().join("out.zip"), writer.finish().unwrap()).unwrap();
         let tar = if cfg!(windows) {
             std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap())
@@ -326,7 +329,7 @@ mod tests {
         let main = std::fs::read_to_string(temp.path().join("paper/main.tex")).unwrap();
         assert_eq!(main, "\\documentclass{article}\n".repeat(50));
         assert_eq!(
-            std::fs::read(temp.path().join("paper/图.png")).unwrap(),
+            std::fs::read(temp.path().join("paper/figure.png")).unwrap(),
             [1, 2, 3]
         );
     }

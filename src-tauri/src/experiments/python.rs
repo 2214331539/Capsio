@@ -58,17 +58,16 @@ pub(crate) fn find_program(name: &str) -> Result<PathBuf, String> {
     Err(format!("找不到 {name}，请检查安装及 PATH。"))
 }
 fn executable_file(path: &Path) -> bool {
-    if !path.is_file() {
-        return false;
-    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        path.metadata()
-            .is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+        path.is_file()
+            && path
+                .metadata()
+                .is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
     }
     #[cfg(not(unix))]
-    true
+    path.is_file()
 }
 fn program_directories() -> Vec<PathBuf> {
     #[allow(unused_mut)]
