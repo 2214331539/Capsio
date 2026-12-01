@@ -197,7 +197,7 @@ fn provider_overrides(endpoint: &str) -> [String; 5] {
 /// Environment entries the engine process needs.
 pub fn environment(connection: &Connection<'_>) -> Vec<(String, String)> {
     if connection.provider == CHATGPT {
-        return crate::network::environment(true);
+        return crate::platform::network::environment(true);
     }
     let key = connection
         .api_key
@@ -205,7 +205,7 @@ pub fn environment(connection: &Connection<'_>) -> Vec<(String, String)> {
         .filter(|key| !key.is_empty())
         .unwrap_or("local-no-key");
     let mut set = vec![(KEY_ENV.to_string(), key.to_string())];
-    set.extend(crate::network::environment(false));
+    set.extend(crate::platform::network::environment(false));
     set
 }
 

@@ -63,7 +63,7 @@ fn execute(request: &Path) -> Result<i32, String> {
     }
     let mut child = command.spawn().map_err(|e| e.to_string())?;
     #[cfg(unix)]
-    let mut group = crate::unix_process::Group::new(child.id());
+    let mut group = crate::platform::unix_process::Group::new(child.id());
     #[cfg(windows)]
     let _job = match job::Job::attach(&child) {
         Ok(job) => job,

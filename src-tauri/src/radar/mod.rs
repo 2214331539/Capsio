@@ -610,7 +610,7 @@ mod live {
         let settings = crate::ai::text_connection(&data).unwrap();
         let field = |name: &str| settings[name].as_str().unwrap_or_default().to_string();
         let model = TextModel {
-            api_key: crate::credentials::load_for_model(
+            api_key: crate::platform::credentials::load_for_model(
                 &workspace,
                 &field("provider"),
                 &field("endpoint"),

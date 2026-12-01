@@ -77,7 +77,7 @@ impl Work {
 }
 
 fn client() -> Result<reqwest::Client, String> {
-    crate::network::client(reqwest::Client::builder())
+    crate::platform::network::client(reqwest::Client::builder())
         .user_agent(AGENT)
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(30))

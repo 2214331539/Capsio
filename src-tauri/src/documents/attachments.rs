@@ -200,7 +200,7 @@ mod tests {
 
 #[cfg(test)]
 mod name_rules {
-    use crate::path_cases::name_cases;
+    use crate::testing::path_cases::name_cases;
 
     /// Unlike capsio-core's `valid_id`, attachments take project ids of any length.
     #[test]

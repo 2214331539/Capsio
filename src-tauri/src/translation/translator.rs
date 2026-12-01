@@ -287,7 +287,7 @@ pub(crate) fn runnable(
 }
 
 fn base<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {
-    app.state::<crate::data_location::DataLocation>()
+    app.state::<crate::platform::data_location::DataLocation>()
         .container
         .join("translator")
 }

@@ -16,11 +16,11 @@ pub fn seed_ui(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>>
     fs::create_dir_all(root.join("References"))?;
     fs::write(
         root.join("sample.pdf"),
-        include_bytes!("../tests/fixtures/mvp.pdf"),
+        include_bytes!("../../tests/fixtures/mvp.pdf"),
     )?;
     fs::write(
         root.join("References/second.pdf"),
-        include_bytes!("../tests/fixtures/mvp.pdf"),
+        include_bytes!("../../tests/fixtures/mvp.pdf"),
     )?;
     let mut data = capsio_core::workspace::empty();
     data["revision"] = 1.into();
@@ -70,7 +70,7 @@ fn run(app: &tauri::AppHandle) -> Result<Vec<crate::browser::BrowserTab>, String
     fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     fs::write(
         root.join("smoke.pdf"),
-        include_bytes!("../tests/fixtures/mvp.pdf"),
+        include_bytes!("../../tests/fixtures/mvp.pdf"),
     )
     .map_err(|e| e.to_string())?;
     let service = app

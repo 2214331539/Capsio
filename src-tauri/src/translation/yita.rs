@@ -72,7 +72,7 @@ fn launchable<R: tauri::Runtime>(
         Sha256::digest(format!("{}-{modified}", app.package_info().version).as_bytes())
     );
     let copies = app
-        .state::<crate::data_location::DataLocation>()
+        .state::<crate::platform::data_location::DataLocation>()
         .container
         .join("yita");
     let dir = crate::translation::translator::runnable(dir, Path::new(name), &stamp, &copies)?;
@@ -127,7 +127,7 @@ async fn ensure_started<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<
     command
         .env(
             "CAPSIO_TRANSLATION_DATA",
-            crate::local_process::process_path(&directory),
+            crate::platform::local_process::process_path(&directory),
         )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -188,13 +188,13 @@ async fn ensure_started<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<
                                 });
                             }
                             Some("reply") => {
-                                crate::tray::update(&host, &message["result"]);
+                                crate::platform::tray::update(&host, &message["result"]);
                                 if let Some(reply) = pending.lock().map_err(|e| e.to_string())?.remove(&id) {
                                     let result = if let Some(error) = message["error"].as_str() { Err(error.to_string()) } else { Ok(message["result"].clone()) };
                                     let _ = reply.send(result);
                                 }
                             }
-                            Some("status") => { crate::tray::update(&host, &message["result"]); }
+                            Some("status") => { crate::platform::tray::update(&host, &message["result"]); }
                             Some("completion") => {
                                 if cancellations.contains_key(&id) { return Err("翻译请求标识重复。".into()); }
                                 if cancellations.len() >= 16 {
@@ -315,7 +315,11 @@ async fn model_request<R: tauri::Runtime>(
     };
     let key = match &official {
         Some(token) => Some(token.clone()),
-        None => crate::credentials::load_for_model(state.storage.directory(), provider, &endpoint)?,
+        None => crate::platform::credentials::load_for_model(
+            state.storage.directory(),
+            provider,
+            &endpoint,
+        )?,
     };
     let request = serde_json::from_value(json!({"provider":provider,"endpoint":endpoint,"apiKey":key,"model":model["model"],"messages":body["messages"],"max_tokens":body["max_tokens"],"temperature":body["temperature"]}))
         .map_err(|_| "翻译请求格式错误。")?;

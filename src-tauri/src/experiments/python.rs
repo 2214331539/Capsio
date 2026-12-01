@@ -1,5 +1,5 @@
 use super::trust;
-use crate::{agent::process::EventSink, local_process, AppState};
+use crate::{agent::process::EventSink, platform::local_process, AppState};
 use capsio_core::storage::Storage;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

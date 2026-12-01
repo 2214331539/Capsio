@@ -5,7 +5,7 @@
 //! store provider keys — a file the user can read, replace, or delete by hand —
 //! and it is deliberately not encrypted, so the file must stay on this machine.
 
-use super::AppState;
+use crate::AppState;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

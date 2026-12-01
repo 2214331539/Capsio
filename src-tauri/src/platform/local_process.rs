@@ -27,7 +27,7 @@ pub(crate) fn process_path(path: &Path) -> PathBuf {
 struct OwnedChild {
     child: Child,
     #[cfg(unix)]
-    group: crate::unix_process::Group,
+    group: crate::platform::unix_process::Group,
     #[cfg(windows)]
     job: crate::experiments::runner::job::Job,
 }
@@ -56,7 +56,7 @@ impl OwnedChild {
         };
         Ok(Self {
             #[cfg(unix)]
-            group: crate::unix_process::Group::new(child.id()),
+            group: crate::platform::unix_process::Group::new(child.id()),
             child,
             #[cfg(windows)]
             job,

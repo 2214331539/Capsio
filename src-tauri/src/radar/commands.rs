@@ -506,7 +506,7 @@ pub async fn radar_save<R: tauri::Runtime>(
 }
 
 async fn download_pdf(url: &str) -> Result<Vec<u8>, String> {
-    let response = crate::network::client(reqwest::Client::builder())
+    let response = crate::platform::network::client(reqwest::Client::builder())
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(120))
         .build()
@@ -625,7 +625,7 @@ mod tests {
 
 #[cfg(test)]
 mod name_rules {
-    use crate::path_cases::name_cases;
+    use crate::testing::path_cases::name_cases;
 
     /// What this cleaner makes of each name today, pinned before the cleaners are merged.
     #[test]

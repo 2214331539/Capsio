@@ -26,7 +26,11 @@ pub(super) fn run_engine(
     } else {
         model.api_key.clone()
     };
-    let path = |p: &Path| crate::local_process::process_path(p).display().to_string();
+    let path = |p: &Path| {
+        crate::platform::local_process::process_path(p)
+            .display()
+            .to_string()
+    };
     let args: Vec<String> = [
         path(&runner),
         path(&source),
@@ -82,18 +86,19 @@ pub(super) fn run_engine(
         env.remove(name);
     }
     // The proxy set in Settings → Network; following the system, Python reads it itself.
-    env.extend(crate::network::environment(false));
+    env.extend(crate::platform::network::environment(false));
     let log = work.join("run.log");
     let last = Mutex::new(-1.0f64);
-    let code = crate::local_process::run_logged(python, &args, &work, &env, &log, stop, || {
-        if let (Some(value), _) = read_events(&log) {
-            let mut seen = last.lock().unwrap_or_else(|e| e.into_inner());
-            if (value - *seen).abs() >= 1.0 {
-                *seen = value;
-                progress(value);
+    let code =
+        crate::platform::local_process::run_logged(python, &args, &work, &env, &log, stop, || {
+            if let (Some(value), _) = read_events(&log) {
+                let mut seen = last.lock().unwrap_or_else(|e| e.into_inner());
+                if (value - *seen).abs() >= 1.0 {
+                    *seen = value;
+                    progress(value);
+                }
             }
-        }
-    })?;
+        })?;
     if stop.load(Ordering::SeqCst) {
         return Err("已停止。".into());
     }

@@ -6,11 +6,11 @@
 
 use std::collections::BTreeSet;
 
-const LIB: &str = include_str!("lib.rs");
-const BUILD: &str = include_str!("../build.rs");
+const LIB: &str = include_str!("../lib.rs");
+const BUILD: &str = include_str!("../../build.rs");
 const CAPABILITIES: [&str; 2] = [
-    include_str!("../capabilities/main.json"),
-    include_str!("../capabilities/workspace-window.json"),
+    include_str!("../../capabilities/main.json"),
+    include_str!("../../capabilities/workspace-window.json"),
 ];
 
 /// The text between `start` and the first `end` after it.

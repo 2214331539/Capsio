@@ -489,7 +489,7 @@ impl ExperimentState {
                 if let Some(environment) = environment.filter(|info| info.trusted) {
                     let mut env = environment.variables;
                     env.insert("CAPSIO_RUN_DIR".into(), artifacts.display().to_string());
-                    let result = crate::local_process::run_logged(
+                    let result = crate::platform::local_process::run_logged(
                         &executable,
                         &config.args,
                         &cwd,
@@ -503,7 +503,7 @@ impl ExperimentState {
                         },
                     );
                     if let Err(error) = &result {
-                        crate::local_process::append_error(&log_path, error);
+                        crate::platform::local_process::append_error(&log_path, error);
                     }
                     return result.map(|code| serde_json::json!({"exitCode":code}));
                 }
@@ -1125,7 +1125,7 @@ mod tests {
 
 #[cfg(test)]
 mod path_rules {
-    use crate::path_cases::{cases, outcomes};
+    use crate::testing::path_cases::{cases, outcomes};
 
     /// What this check accepts today, pinned before the path checks are merged.
     #[test]
@@ -1136,8 +1136,9 @@ mod path_rules {
         );
         #[cfg(windows)]
         assert_eq!(
-            outcomes(&crate::path_cases::windows_cases(), |p| super::relative(p)
-                .is_ok()),
+            outcomes(&crate::testing::path_cases::windows_cases(), |p| {
+                super::relative(p).is_ok()
+            }),
             "100"
         );
     }

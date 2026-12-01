@@ -1,6 +1,6 @@
 //! Exercises actual commands and generated ACL without opening a native window.
 //! The mock runtime does not replace a packaged WebView2 end-to-end check.
-use super::*;
+use crate::*;
 // Tauri normally applies the Common-Controls v6 manifest only to its app binary.
 // Referencing the test runtime also links native menu/dialog imports, so the test
 // executable needs that same generated manifest even though it opens no window.
@@ -846,7 +846,7 @@ fn ipc_acl_and_local_file_pdf_workflow_are_wired() {
     // The picker is intentionally bypassed to avoid interacting with the desktop;
     // the actual managed import and binary IPC read still operate on real files.
     let source = temporary.path().join("sample.pdf");
-    let bytes = include_bytes!("../tests/fixtures/mvp.pdf");
+    let bytes = include_bytes!("../../tests/fixtures/mvp.pdf");
     std::fs::write(&source, bytes).unwrap();
     let asset = files.import_pdf(&source).unwrap();
     std::fs::remove_file(&source).unwrap();
@@ -962,7 +962,7 @@ fn storage_location_commands_are_local_only_and_schedule_without_replacing_servi
     );
     let location = locator.prepare().unwrap();
     let app = mock_builder()
-        .manage(data_location::DataLocation {
+        .manage(platform::data_location::DataLocation {
             locator: Some(locator),
             container: location.directory.clone(),
         })
@@ -971,9 +971,9 @@ fn storage_location_commands_are_local_only_and_schedule_without_replacing_servi
             location.directory.join("workspace/experiments"),
         ))
         .invoke_handler(tauri::generate_handler![
-            data_location::storage_location,
-            data_location::storage_schedule,
-            data_location::storage_cancel
+            platform::data_location::storage_location,
+            platform::data_location::storage_schedule,
+            platform::data_location::storage_cancel
         ])
         .build(crate::app_context())
         .unwrap();
@@ -998,7 +998,8 @@ fn storage_location_commands_are_local_only_and_schedule_without_replacing_servi
         }
     }
     assert_eq!(
-        app.state::<data_location::DataLocation>().container,
+        app.state::<platform::data_location::DataLocation>()
+            .container,
         location.directory
     );
 }

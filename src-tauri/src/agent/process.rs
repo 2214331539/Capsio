@@ -37,7 +37,9 @@ fn spawn_engine(command: &mut Command, home: &Path) -> Result<Child, String> {
     std::fs::create_dir_all(&temp).map_err(|e| e.to_string())?;
     // Windows short aliases and long paths must resolve to the same sandbox
     // root. Pass an existing, canonical directory to the upstream engine.
-    let temp = crate::local_process::process_path(&temp.canonicalize().map_err(|e| e.to_string())?);
+    let temp = crate::platform::local_process::process_path(
+        &temp.canonicalize().map_err(|e| e.to_string())?,
+    );
     command
         .env("TEMP", &temp)
         .env("TMP", &temp)

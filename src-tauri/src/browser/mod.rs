@@ -69,7 +69,7 @@ fn configure_browser_proxy<R: tauri::Runtime>(
 ) -> Result<WebviewBuilder<R>, String> {
     match std::env::var("CAPSIO_BROWSER_PROXY") {
         Ok(raw) if !raw.trim().is_empty() => Ok(builder.proxy_url(parse_proxy_url(&raw)?)),
-        _ => Ok(match crate::network::browser() {
+        _ => Ok(match crate::platform::network::browser() {
             Some(url) => builder.proxy_url(url),
             None => builder,
         }),
@@ -421,7 +421,7 @@ pub(crate) fn navigate(
     // filters that keep them away from app-owned origins.
     let protected = Arc::new(AtomicBool::new(!cfg!(windows)));
     let ready = protected.clone();
-    let builder = configure_browser_proxy(crate::webview_profile::browser(
+    let builder = configure_browser_proxy(crate::platform::webview_profile::browser(
         WebviewBuilder::new(
             &tab.id,
             WebviewUrl::External(tauri::Url::parse("about:blank").map_err(|e| e.to_string())?),

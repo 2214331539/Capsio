@@ -12,7 +12,9 @@ use std::{
 pub const WINDOWS_SANDBOX_OVERRIDE: &str = "windows.sandbox=\"unelevated\"";
 
 pub(crate) fn canonical_path(path: &Path) -> PathBuf {
-    crate::local_process::process_path(&path.canonicalize().unwrap_or_else(|_| path.to_path_buf()))
+    crate::platform::local_process::process_path(
+        &path.canonicalize().unwrap_or_else(|_| path.to_path_buf()),
+    )
 }
 
 /// Writes stay inside the project (and the turn's scratch folder); the network is

@@ -148,7 +148,7 @@ pub async fn translation_window<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ipc_smoke::invoke;
+    use crate::testing::ipc_smoke::invoke;
     use serde_json::json;
 
     #[test]

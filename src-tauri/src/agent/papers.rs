@@ -556,7 +556,7 @@ fn validate_result(result: &Value, job: &Value) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ipc_smoke::invoke;
+    use crate::testing::ipc_smoke::invoke;
     use tauri::test::MockRuntime;
 
     fn origin() -> &'static str {

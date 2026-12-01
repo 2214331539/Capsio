@@ -924,7 +924,7 @@ mod tests {
 
 #[cfg(test)]
 mod path_rules {
-    use crate::path_cases::{cases, outcomes};
+    use crate::testing::path_cases::{cases, outcomes};
 
     /// What this check accepts today, pinned before the path checks are merged.
     #[test]
@@ -935,8 +935,9 @@ mod path_rules {
         );
         #[cfg(windows)]
         assert_eq!(
-            outcomes(&crate::path_cases::windows_cases(), |p| super::relative(p)
-                .is_ok()),
+            outcomes(&crate::testing::path_cases::windows_cases(), |p| {
+                super::relative(p).is_ok()
+            }),
             "100"
         );
     }
@@ -944,7 +945,7 @@ mod path_rules {
 
 #[cfg(test)]
 mod name_rules {
-    use crate::path_cases::name_cases;
+    use crate::testing::path_cases::name_cases;
 
     /// What this cleaner makes of each name today, pinned before the cleaners are merged.
     #[test]

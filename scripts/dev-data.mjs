@@ -189,7 +189,7 @@ export function relocateWorkspace(workspace, from, to) {
   }
 }
 
-/** The same rule as `development_directory` in `src-tauri/src/data_location.rs`. */
+/** The same rule as `development_directory` in `src-tauri/src/platform/data_location.rs`. */
 export function developmentWorkspace(env = process.env, root = checkout) {
   if (env.CAPSIO_DATA_DIR) return resolve(env.CAPSIO_DATA_DIR);
   return join(dirname(root), 'CapsioDevData', 'workspace');

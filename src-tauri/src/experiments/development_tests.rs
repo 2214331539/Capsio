@@ -1,5 +1,5 @@
 use super::*;
-use crate::{ipc_smoke::invoke, AppState};
+use crate::{testing::ipc_smoke::invoke, AppState};
 use capsio_core::{research::ResearchFiles, storage::Storage};
 use serde_json::{json, Value};
 use std::{
@@ -161,7 +161,7 @@ fn real_python_environment_terminal_and_formal_run_work_without_a_model() {
     let wheel = root.join("capsio_fixture-0.1.0-py3-none-any.whl");
     let mut command = std::process::Command::new(&base);
     command.args(["-c", wheel_script, wheel.to_str().unwrap()]);
-    crate::local_process::capture(&mut command, Duration::from_secs(10)).unwrap();
+    crate::platform::local_process::capture(&mut command, Duration::from_secs(10)).unwrap();
     std::fs::write(
         root.join("requirements.txt"),
         "./capsio_fixture-0.1.0-py3-none-any.whl\n",

@@ -35,7 +35,7 @@ struct Controls {
     writer: Box<dyn Write + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
     #[cfg(unix)]
-    group: crate::unix_process::Group,
+    group: crate::platform::unix_process::Group,
     #[cfg(windows)]
     job: crate::experiments::runner::job::Job,
 }
@@ -52,7 +52,7 @@ impl Terminal {
                 {
                     if let Some(pid) = owned.master.process_group_leader() {
                         if pid > 1 {
-                            crate::unix_process::Group::new(pid as u32).stop();
+                            crate::platform::unix_process::Group::new(pid as u32).stop();
                         }
                     }
                     owned.group.stop();
@@ -188,11 +188,12 @@ impl TerminalState {
         let pair = native_pty_system()
             .openpty(PtySize::default())
             .map_err(|e| e.to_string())?;
-        let mut command = CommandBuilder::new(crate::local_process::process_path(program));
+        let mut command =
+            CommandBuilder::new(crate::platform::local_process::process_path(program));
         command.args(args);
-        command.cwd(crate::local_process::process_path(std::path::Path::new(
-            &info.root,
-        )));
+        command.cwd(crate::platform::local_process::process_path(
+            std::path::Path::new(&info.root),
+        ));
         for (key, value) in env {
             command.env(key, value);
         }
@@ -232,7 +233,7 @@ impl TerminalState {
             }),
             controls: Mutex::new(Some(Controls {
                 #[cfg(unix)]
-                group: crate::unix_process::Group::new(child.process_id().unwrap_or(0)),
+                group: crate::platform::unix_process::Group::new(child.process_id().unwrap_or(0)),
                 master: pair.master,
                 writer,
                 killer: child.clone_killer(),

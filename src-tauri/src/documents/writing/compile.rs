@@ -68,7 +68,7 @@ pub(super) fn run_step(
         }
     };
     #[cfg(unix)]
-    let mut group = crate::unix_process::Group::new(child.id());
+    let mut group = crate::platform::unix_process::Group::new(child.id());
     let stdout = tail_reader(child.stdout.take().ok_or("无法读取输出。")?);
     let stderr = tail_reader(child.stderr.take().ok_or("无法读取输出。")?);
     #[allow(unused_mut)]

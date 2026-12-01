@@ -170,7 +170,7 @@ async fn request_json(
     payload: Option<Value>,
 ) -> Result<Value, String> {
     let url = format!("{}/v1{}", endpoint.trim_end_matches('/'), path);
-    let client = crate::network::client(reqwest::Client::builder())
+    let client = crate::platform::network::client(reqwest::Client::builder())
         .connect_timeout(std::time::Duration::from_secs(10))
         .timeout(std::time::Duration::from_secs(30))
         .build()
@@ -968,7 +968,7 @@ pub async fn collaboration_sync_project<R: tauri::Runtime>(
     let library = app.state::<crate::literature::library::LibraryState>();
     // New literature folders stay with the rest of the data, on the disk the user chose.
     let documents = app
-        .state::<crate::data_location::DataLocation>()
+        .state::<crate::platform::data_location::DataLocation>()
         .container
         .join("Literature");
     let device = sync::Device {

@@ -190,7 +190,7 @@ fn client(url: &Url) -> Result<Client, String> {
     builder = if local(url) {
         builder.no_proxy()
     } else {
-        crate::network::client(builder)
+        crate::platform::network::client(builder)
     };
     builder.build().map_err(|_| "网络客户端初始化失败。".into())
 }
@@ -717,8 +717,12 @@ pub(crate) fn background_model<R: tauri::Runtime>(
             stale,
         ))?
     } else {
-        crate::credentials::load_for_model(state.storage.directory(), &provider, &endpoint)?
-            .unwrap_or_default()
+        crate::platform::credentials::load_for_model(
+            state.storage.directory(),
+            &provider,
+            &endpoint,
+        )?
+        .unwrap_or_default()
     };
     Ok(TextModel {
         provider,

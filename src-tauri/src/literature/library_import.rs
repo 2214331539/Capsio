@@ -712,7 +712,7 @@ mod tests {
 
 #[cfg(test)]
 mod name_rules {
-    use crate::path_cases::name_cases;
+    use crate::testing::path_cases::name_cases;
 
     /// What this cleaner makes of each name today, pinned before the cleaners are merged.
     #[test]

@@ -66,7 +66,7 @@ const PAGES: [(&str, &str); 6] = [
 const LISTED: usize = 6;
 
 fn show(path: &Path) -> String {
-    crate::local_process::process_path(path)
+    crate::platform::local_process::process_path(path)
         .display()
         .to_string()
 }
@@ -460,7 +460,7 @@ mod tests {
 
 #[cfg(test)]
 mod path_rules {
-    use crate::path_cases::{cases, outcomes};
+    use crate::testing::path_cases::{cases, outcomes};
 
     /// What this check accepts today, pinned before the path checks are merged.
     #[test]
@@ -471,8 +471,9 @@ mod path_rules {
         );
         #[cfg(windows)]
         assert_eq!(
-            outcomes(&crate::path_cases::windows_cases(), |p| super::relative(p)
-                .is_some()),
+            outcomes(&crate::testing::path_cases::windows_cases(), |p| {
+                super::relative(p).is_some()
+            }),
             "100"
         );
     }

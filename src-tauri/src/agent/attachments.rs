@@ -122,7 +122,7 @@ pub(super) fn attachment_name(name: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod name_rules {
-    use crate::path_cases::name_cases;
+    use crate::testing::path_cases::name_cases;
 
     /// What the agent makes of each attachment name today (a refused name gives "!"), pinned
     /// before the name cleaners are merged.

@@ -185,7 +185,7 @@ pub(crate) fn check_literature(
         if overlaps(literature, &root) {
             return Err(format!(
                 "文献文件夹不能和{name}（{}）相同或互相包含，请另选一个只放文献的文件夹。",
-                crate::local_process::process_path(&root).display()
+                crate::platform::local_process::process_path(&root).display()
             ));
         }
     }
@@ -350,7 +350,7 @@ pub async fn research_open_system(
             .ok_or_else(|| "只能打开项目文件夹里的文件。".to_string())
     })
     .await?;
-    let shown = crate::local_process::process_path(&file)
+    let shown = crate::platform::local_process::process_path(&file)
         .display()
         .to_string();
     app.opener()
@@ -417,7 +417,7 @@ pub async fn project_folders(
         .flatten();
     crate::ipc::blocking(move || {
         let show = |path: PathBuf| {
-            crate::local_process::process_path(&path)
+            crate::platform::local_process::process_path(&path)
                 .display()
                 .to_string()
         };

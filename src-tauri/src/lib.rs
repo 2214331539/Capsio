@@ -7,37 +7,23 @@ use tauri_plugin_dialog::DialogExt;
 mod agent;
 mod ai;
 mod browser;
+mod code;
 mod collaboration;
-mod credentials;
-mod data_location;
 mod documents;
 mod error;
-mod literature;
-mod translation;
-mod tray;
-mod updates;
-mod webview_profile;
-pub use data_location::migrate_offline as migrate_storage_offline;
-mod code;
 mod experiments;
 mod git;
 mod ipc;
-mod local_process;
-#[cfg(unix)]
-mod unix_process;
-pub use experiments::runner::run as run_managed_experiment;
-#[cfg(test)]
-mod command_registry;
-#[cfg(test)]
-mod ipc_smoke;
-#[cfg(debug_assertions)]
-mod literature_smoke;
-mod network;
-#[cfg(test)]
-mod path_cases;
+mod literature;
+mod platform;
 mod radar;
 mod remote;
 mod research;
+mod testing;
+mod translation;
+
+pub use experiments::runner::run as run_managed_experiment;
+pub use platform::data_location::migrate_offline as migrate_storage_offline;
 
 struct AppState {
     storage: Arc<Storage>,
@@ -59,7 +45,7 @@ async fn workspace_load(state: State<'_, AppState>) -> Result<LoadResult, String
     let legacy = state.legacy.clone();
     crate::ipc::blocking(move || {
         let workspace = storage.load()?;
-        network::update(workspace.as_ref());
+        platform::network::update(workspace.as_ref());
         Ok(LoadResult {
             workspace,
             directory: storage.directory().display().to_string(),
@@ -104,7 +90,7 @@ async fn workspace_save<R: tauri::Runtime>(
         app.state::<experiments::ExperimentState>()
             .protect(current.as_ref(), Some(&workspace))?;
         let saved = storage.save(workspace, expected_revision)?;
-        network::update(Some(&saved));
+        platform::network::update(Some(&saved));
         if ["model", "translation", "translationModel"]
             .iter()
             .any(|key| {
@@ -301,7 +287,7 @@ pub fn run() {
             }
         })
         .setup(move |app| {
-            let (directory, location) = data_location::prepare().map_err(|error| {
+            let (directory, location) = platform::data_location::prepare().map_err(|error| {
                 rfd::MessageDialog::new()
                     .set_title("Capsio 数据位置")
                     .set_level(rfd::MessageLevel::Error)
@@ -336,7 +322,7 @@ pub fn run() {
                 legacy,
             });
             // Background work may start before the window loads the workspace.
-            network::update(
+            platform::network::update(
                 app.state::<AppState>()
                     .storage
                     .load()
@@ -351,27 +337,27 @@ pub fn run() {
                     return Err("native smoke requires an isolated test directory".into());
                 }
                 if std::env::var_os("CAPSIO_NATIVE_UI").is_some() {
-                    literature_smoke::seed_ui(app.handle())?;
+                    testing::literature_smoke::seed_ui(app.handle())?;
                 }
             }
             tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
                 .data_directory(profile)
                 .build()?;
             if !isolated_smoke {
-                tray::install(app.handle())?;
+                platform::tray::install(app.handle())?;
                 translation::translator::start(app.handle());
                 radar::worker::start(app.handle());
             }
             translation::yita::refresh(app.handle());
             #[cfg(debug_assertions)]
             if isolated_smoke && std::env::var_os("CAPSIO_NATIVE_UI").is_none() {
-                literature_smoke::start(app.handle().clone());
+                testing::literature_smoke::start(app.handle().clone());
             }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            updates::updates_configured,
-            updates::updates_prepare,
+            platform::updates::updates_configured,
+            platform::updates::updates_prepare,
             literature::library::library_choose,
             literature::library::library_command,
             literature::library::library_open,
@@ -424,12 +410,12 @@ pub fn run() {
             workspace_import,
             workspace_export,
             choose_directory,
-            data_location::storage_location,
-            data_location::renamed_app,
-            data_location::uninstall_renamed_app,
-            data_location::storage_schedule,
-            data_location::storage_cancel,
-            data_location::storage_adopt,
+            platform::data_location::storage_location,
+            platform::data_location::renamed_app,
+            platform::data_location::uninstall_renamed_app,
+            platform::data_location::storage_schedule,
+            platform::data_location::storage_cancel,
+            platform::data_location::storage_adopt,
             research::research_list_files,
             research::research_read_file,
             research::research_write_file,
@@ -514,9 +500,9 @@ pub fn run() {
             agent::agent_events,
             agent::agent_respond,
             agent::agent_release,
-            credentials::secret_save,
-            credentials::secret_load,
-            credentials::secret_clear,
+            platform::credentials::secret_save,
+            platform::credentials::secret_load,
+            platform::credentials::secret_clear,
             collaboration::collaboration_status,
             collaboration::collaboration_configure,
             collaboration::collaboration_health,

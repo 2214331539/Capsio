@@ -1043,7 +1043,7 @@ pub async fn agent_start_turn(
             place::plan(around, &entry.handle, place.as_ref(), |path| crate::git::protect_internal_data(&state.storage, path).is_err())
         });
         let root = plan.as_ref().map_or(bound, |plan| plan.root.as_path());
-        let scratch = scratch::Scratch::new(&app.state::<crate::data_location::DataLocation>().container, &project_id, &conversation_id)?;
+        let scratch = scratch::Scratch::new(&app.state::<crate::platform::data_location::DataLocation>().container, &project_id, &conversation_id)?;
         if let Some(plan) = &plan { input.push(json!({"type":"text","text":plan.context,"text_elements":[]})); }
         input.push(json!({"type":"text","text":scratch.instruction(),"text_elements":[]}));
         let input = skills::append(&mut entry.session, bound, input, skills.unwrap_or_default())?;

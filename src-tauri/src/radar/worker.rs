@@ -171,7 +171,7 @@ impl Outside for Live {
 }
 
 async fn read_feed(url: &str) -> Result<String, String> {
-    let response = crate::network::client(reqwest::Client::builder())
+    let response = crate::platform::network::client(reqwest::Client::builder())
         .user_agent(FEED_AGENT)
         .connect_timeout(Duration::from_secs(8))
         // Some feed servers are slow: one takes 25 seconds for 400 KB.
@@ -207,7 +207,7 @@ pub struct RadarState {
 }
 
 pub(super) fn folder<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {
-    app.state::<crate::data_location::DataLocation>()
+    app.state::<crate::platform::data_location::DataLocation>()
         .container
         .join("radar")
 }
