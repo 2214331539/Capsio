@@ -4,6 +4,7 @@ import { Button } from '../components/primitives';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { isTauri, listen, getCurrentWindow } from '../platform/native';
+import { writeStorageJson } from '../platform/storage';
 import { migrateTheme, usePreferences } from '../i18n/preferences';
 import { applyAppearance } from '../platform/appearance';
 import { SidebarSlotProvider } from '../components/layout/SidebarSlot';
@@ -189,11 +190,7 @@ function AppWindow({
   // The AI's document tools are answered by this window.
   useEffect(() => listenDocsAgent(), []);
   useEffect(() => {
-    try {
-      localStorage.setItem(sessionKey, JSON.stringify(ui));
-    } catch {
-      /* Layout persistence must not block work. */
-    }
+    writeStorageJson(sessionKey, ui);
   }, [ui, sessionKey]);
   useEffect(() => {
     if (!isTauri()) return;

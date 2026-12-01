@@ -5,6 +5,7 @@ import type { WorkspaceStore } from '../../stores/workspace';
 import { t } from '../../i18n';
 import { detectCompiler, isMainDocument } from './latex';
 import { storageKeys } from '../../domain/storage-keys';
+import { readStorage } from '../../platform/storage';
 
 export type Compiler = 'pdflatex' | 'xelatex' | 'lualatex';
 /** A LaTeX folder inside the project; `folder` is relative to the project folder ('' is the folder itself). */
@@ -86,12 +87,7 @@ export const manuscriptChoiceKey = storageKeys.manuscript;
 /** The manuscript the writing page shows: the one picked last, else the first ('*' is the file view). */
 export function currentManuscript(project: Project | undefined): Manuscript | null {
   const list = manuscriptsOf(project);
-  let choice = '';
-  try {
-    choice = (project && localStorage.getItem(manuscriptChoiceKey(project.id))) || '';
-  } catch {
-    /* Preferences are optional. */
-  }
+  const choice = (project && readStorage(manuscriptChoiceKey(project.id))) || '';
   return choice === '*' ? null : (list.find((item) => item.id === choice) ?? list[0] ?? null);
 }
 

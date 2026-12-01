@@ -1,4 +1,5 @@
 import { canEditProject } from '../../platform/collaboration';
+import { readStorage, writeStorage } from '../../platform/storage';
 import { EmptySteps } from '../../components/EmptyState';
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -267,13 +268,9 @@ export function ExperimentWorkspace({
   const [panelOpen, setPanelOpen] = useState(true);
   const [panelMaximized, setPanelMaximized] = useState(false);
   // The panel's height, dragged at its top edge and kept across sessions.
-  const [panelHeight, setPanelHeight] = useState(() => {
-    try {
-      return Number(localStorage.getItem(storageKeys.experimentsPanelHeight)) || 225;
-    } catch {
-      return 225;
-    }
-  });
+  const [panelHeight, setPanelHeight] = useState(
+    () => Number(readStorage(storageKeys.experimentsPanelHeight)) || 225,
+  );
   const codeArea = useRef<HTMLDivElement>(null);
   const [panelTab, setPanelTab] = useState<'terminal' | 'runs'>('runs');
   const [logRun, setLogRun] = useState('');
@@ -962,11 +959,7 @@ export function ExperimentWorkspace({
               }}
               onOpen={setPanelOpen}
               onEnd={(height) => {
-                try {
-                  localStorage.setItem(storageKeys.experimentsPanelHeight, String(height));
-                } catch {
-                  /* The height is only a preference. */
-                }
+                writeStorage(storageKeys.experimentsPanelHeight, String(height));
               }}
             />
             <header>

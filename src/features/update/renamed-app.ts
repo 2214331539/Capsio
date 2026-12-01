@@ -5,6 +5,7 @@ import { toast, toastError } from '../../components/feedback';
 import { t, translateError } from '../../i18n';
 import { storageKeys } from '../../domain/storage-keys';
 import { emit } from '../../platform/events';
+import { readStorage, writeStorage } from '../../platform/storage';
 import {
   findRenamedApp,
   uninstallRenamedApp as uninstall,
@@ -39,18 +40,10 @@ export async function uninstallRenamedApp() {
 
 /** The first start that finds Scientify still installed says so, with a way to remove it. */
 export async function noticeRenamedApp() {
-  try {
-    if (localStorage.getItem(storageKeys.renamedNoticed)) return;
-  } catch {
-    return;
-  }
+  if (readStorage(storageKeys.renamedNoticed, '1')) return;
   const old = await renamedApp();
   if (!old) return;
-  try {
-    localStorage.setItem(storageKeys.renamedNoticed, '1');
-  } catch {
-    /* Shown again next time, which is harmless. */
-  }
+  writeStorage(storageKeys.renamedNoticed, '1');
   if (old.dataInside)
     toast(
       t('Scientify 已更名为 Capsio。旧版目录里还有正在用的数据，要卸载旧版，先把数据搬到别处。'),

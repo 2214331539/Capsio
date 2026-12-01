@@ -40,6 +40,7 @@ import { confirmAction } from '../../components/prompts';
 import type { WorkContext } from '../../domain/context';
 import type { Project } from '../../domain/workspace';
 import { isTauri } from '../../platform/native';
+import { readStorage, writeStorage } from '../../platform/storage';
 import { projectFolders, withWorkspaceRoot, type ResearchBackend } from '../../platform/research';
 import {
   writingApi,
@@ -121,19 +122,9 @@ const SIDES: { id: Side; label: string; icon: typeof FilesIcon }[] = [
   { id: 'review', label: '审阅', icon: MessageSquare },
   { id: 'history', label: '历史', icon: History },
 ];
-const remembered = (key: string, fallback: string) => {
-  try {
-    return localStorage.getItem(key) ?? fallback;
-  } catch {
-    return fallback;
-  }
-};
+const remembered = (key: string, fallback: string) => readStorage(key) ?? fallback;
 const remember = (key: string, value: string) => {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    /* Preferences are optional. */
-  }
+  writeStorage(key, value);
 };
 const below = (event: React.MouseEvent<HTMLElement>): MenuAnchor => {
   const rect = event.currentTarget.getBoundingClientRect();

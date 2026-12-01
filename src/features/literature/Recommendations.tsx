@@ -17,6 +17,7 @@ import { eventToShortcut, normalizeShortcut } from '../../platform/shortcuts';
 import { dismissBrief } from '../recommendations/briefs';
 import './recommendations.css';
 import { storageKeys } from '../../domain/storage-keys';
+import { readStorage, writeStorage } from '../../platform/storage';
 
 /** While the first brief is being prepared, the page looks again this often. */
 const POLL = 60_000;
@@ -95,7 +96,7 @@ export function Recommendations({
   const [error, setError] = useState('');
   const [saving, setSaving] = useState<string | null>(null);
   const [hinted, setHinted] = useState(
-    () => localStorage.getItem(storageKeys.recommendationsHinted) === '1',
+    () => readStorage(storageKeys.recommendationsHinted) === '1',
   );
   const [filter, setFilter] = useState<Filter>('all');
   const [selected, setSelected] = useState<string | null>(focus ?? null);
@@ -517,7 +518,7 @@ export function Recommendations({
             iconOnly
             aria-label={t('知道了')}
             onClick={() => {
-              localStorage.setItem(storageKeys.recommendationsHinted, '1');
+              writeStorage(storageKeys.recommendationsHinted, '1');
               setHinted(true);
             }}
           >

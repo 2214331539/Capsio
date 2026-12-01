@@ -36,6 +36,7 @@ import './reader.css';
 import { PdfOutlinePanel } from './PdfOutlinePanel';
 import { storageKeys } from '../domain/storage-keys';
 import { emit, on } from '../platform/events';
+import { readStorage, writeStorage } from '../platform/storage';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 type ReadingMode = 'paged' | 'continuous';
@@ -97,16 +98,8 @@ export default function PdfReader({
     const cached = readingPositions.get(backend)?.get(positionKey);
     let page = cached?.page ?? 1,
       mode: ReadingMode = cached?.mode ?? 'paged';
-    try {
-      page = Math.max(
-        1,
-        Math.trunc(Number(localStorage.getItem(storageKeys.readerPage(assetId))) || page),
-      );
-      if (!cached && localStorage.getItem(storageKeys.readerMode) === 'continuous')
-        mode = 'continuous';
-    } catch {
-      /* Optional reading preferences. */
-    }
+    page = Math.max(1, Math.trunc(Number(readStorage(storageKeys.readerPage(assetId))) || page));
+    if (!cached && readStorage(storageKeys.readerMode) === 'continuous') mode = 'continuous';
     resumedAt.current = !cached && page > 1 ? page : 0;
     return {
       page,
@@ -290,11 +283,7 @@ export default function PdfReader({
     const next: ReadingMode = mode === 'paged' ? 'continuous' : 'paged';
     pendingScroll.current = { ...position.current, mode: next };
     setMode(next);
-    try {
-      localStorage.setItem(storageKeys.readerMode, next);
-    } catch {
-      /* Optional preference. */
-    }
+    writeStorage(storageKeys.readerMode, next);
   }
   const changeZoom = useCallback((value: number, anchor = { x: 0, y: 0 }) => {
     const source = pendingScroll.current ?? position.current;
@@ -471,11 +460,7 @@ export default function PdfReader({
       page,
       text: text || undefined,
     });
-    try {
-      localStorage.setItem(storageKeys.readerPage(assetId), String(page));
-    } catch {
-      /* Optional location. */
-    }
+    writeStorage(storageKeys.readerPage(assetId), String(page));
   }, [page, projectId, paperId, title, assetId]);
   useEffect(() => {
     if (!document) return;

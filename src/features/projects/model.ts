@@ -2,6 +2,7 @@ import type { Workspace, Project } from '../../domain/workspace';
 import { isSyncedProject } from '../../platform/collaboration';
 import { locale } from '../../i18n';
 import { storageKeys } from '../../domain/storage-keys';
+import { readStorageJson, writeStorageJson } from '../../platform/storage';
 
 /** Local space of projects that are shared with other people. */
 export const COLLABORATION_TEAM_ID = 'capsio-collaboration';
@@ -94,21 +95,15 @@ export function coverTone(project: Pick<Project, 'id' | 'color'>) {
 
 /** When each project was last opened from this window; kept per device. */
 export function readOpened(): Record<string, string> {
-  try {
-    const value = JSON.parse(localStorage.getItem(storageKeys.projectsOpened) ?? '{}');
-    return value && typeof value === 'object' ? value : {};
-  } catch {
-    return {};
-  }
+  const value = readStorageJson<unknown>(storageKeys.projectsOpened, {});
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, string>)
+    : {};
 }
 export function markOpened(id: string) {
   const opened = readOpened();
   opened[id] = new Date().toISOString();
-  try {
-    localStorage.setItem(storageKeys.projectsOpened, JSON.stringify(opened));
-  } catch {
-    /* Ordering is optional. */
-  }
+  writeStorageJson(storageKeys.projectsOpened, opened);
 }
 
 export function lastActive(project: Project, opened: Record<string, string>) {

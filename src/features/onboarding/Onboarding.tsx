@@ -6,6 +6,7 @@ import { restartApp, useDataLocation } from '../settings/DataLocation';
 import { Tour, type TourStep } from './Tour';
 import { storageKeys } from '../../domain/storage-keys';
 import { on } from '../../platform/events';
+import { readStorage, writeStorage } from '../../platform/storage';
 import { useWorkspaceStore } from '../../stores/context';
 
 // The project tour shows again once when its pages change (v2: five modules, 2026-11).
@@ -13,18 +14,10 @@ const KEYS = { center: storageKeys.tourCenter, project: storageKeys.tourProject 
 type Which = keyof typeof KEYS;
 
 function seen(which: Which) {
-  try {
-    return localStorage.getItem(KEYS[which]) === 'done';
-  } catch {
-    return true;
-  }
+  return readStorage(KEYS[which], 'done') === 'done';
 }
 function remember(which: Which) {
-  try {
-    localStorage.setItem(KEYS[which], 'done');
-  } catch {
-    /* A tour that cannot be remembered may show again. */
-  }
+  writeStorage(KEYS[which], 'done');
 }
 
 /** On a fresh installation: where the data will live, before anything is in it. */

@@ -25,6 +25,7 @@ import {
   type TemplateId,
 } from './model';
 import { storageKeys } from '../../domain/storage-keys';
+import { readStorageJson, writeStorageJson } from '../../platform/storage';
 
 export type OpenPage = {
   page: Page;
@@ -50,20 +51,14 @@ type Prefs = Pick<DocsState, 'recent' | 'starred' | 'expanded'>;
 
 const SAVE_DELAY = 700;
 function loadPrefs(projectId: string): Prefs {
-  try {
-    const value = JSON.parse(
-      localStorage.getItem(storageKeys.docs(projectId)) ?? '{}',
-    ) as Partial<Prefs>;
-    const list = (items: unknown) =>
-      Array.isArray(items) ? items.filter((item): item is string => typeof item === 'string') : [];
-    return {
-      recent: list(value.recent),
-      starred: list(value.starred),
-      expanded: list(value.expanded),
-    };
-  } catch {
-    return { recent: [], starred: [], expanded: [] };
-  }
+  const value = readStorageJson<Partial<Prefs>>(storageKeys.docs(projectId), {});
+  const list = (items: unknown) =>
+    Array.isArray(items) ? items.filter((item): item is string => typeof item === 'string') : [];
+  return {
+    recent: list(value.recent),
+    starred: list(value.starred),
+    expanded: list(value.expanded),
+  };
 }
 
 export class DocsRuntime {
@@ -93,18 +88,11 @@ export class DocsRuntime {
         state.expanded === previous.expanded
       )
         return;
-      try {
-        localStorage.setItem(
-          storageKeys.docs(projectId),
-          JSON.stringify({
-            recent: state.recent,
-            starred: state.starred,
-            expanded: state.expanded,
-          }),
-        );
-      } catch {
-        /* Preferences are optional. */
-      }
+      writeStorageJson(storageKeys.docs(projectId), {
+        recent: state.recent,
+        starred: state.starred,
+        expanded: state.expanded,
+      });
     });
   }
 

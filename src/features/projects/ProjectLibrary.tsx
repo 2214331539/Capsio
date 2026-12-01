@@ -37,6 +37,7 @@ import {
 } from './model';
 import './project-library.css';
 import { storageKeys } from '../../domain/storage-keys';
+import { readStorage, writeStorage } from '../../platform/storage';
 import { useWorkspaceStore } from '../../stores/context';
 
 const sortLabels: Record<ProjectSort, string> = {
@@ -47,19 +48,11 @@ const sortLabels: Record<ProjectSort, string> = {
 };
 
 function readSetting<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
-  try {
-    const value = localStorage.getItem(key) as T | null;
-    return value && allowed.includes(value) ? value : fallback;
-  } catch {
-    return fallback;
-  }
+  const value = readStorage(key) as T | null;
+  return value && allowed.includes(value) ? value : fallback;
 }
 function writeSetting(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    /* Optional display preference. */
-  }
+  writeStorage(key, value);
 }
 
 type Dialog = { kind: 'delete'; project: Project } | { kind: 'share'; project: Project };

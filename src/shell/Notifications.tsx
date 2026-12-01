@@ -47,15 +47,12 @@ import {
 import './notifications.css';
 import { storageKeys } from '../domain/storage-keys';
 import { emit } from '../platform/events';
+import { readStorageJson, writeStorageJson } from '../platform/storage';
 import { useWorkspaceStore } from '../stores/context';
 
 function readDismissed(): string[] {
-  try {
-    const value = JSON.parse(localStorage.getItem(storageKeys.homeDismissed) ?? '[]');
-    return Array.isArray(value) ? value : [];
-  } catch {
-    return [];
-  }
+  const value = readStorageJson<unknown>(storageKeys.homeDismissed, []);
+  return Array.isArray(value) ? value : [];
 }
 
 const roleNames: Record<string, string> = {
@@ -104,11 +101,7 @@ export function Notifications({
   function dismiss(key: string) {
     const next = [...dismissed, key];
     setDismissed(next);
-    try {
-      localStorage.setItem(storageKeys.homeDismissed, JSON.stringify(next.slice(-200)));
-    } catch {
-      /* Dismissal is a convenience. */
-    }
+    writeStorageJson(storageKeys.homeDismissed, next.slice(-200));
   }
   const items: Item[] = [];
   if (

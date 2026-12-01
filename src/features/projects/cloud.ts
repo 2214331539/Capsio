@@ -14,6 +14,7 @@ import {
 } from '../../platform/collaboration';
 import { isTeamProject } from './model';
 import { storageKeys } from '../../domain/storage-keys';
+import { readStorageJson, writeStorageJson } from '../../platform/storage';
 
 /** What the project center knows about cloud projects; shared by the sidebar and every page. */
 export type CloudSnapshot = {
@@ -30,13 +31,17 @@ export type CloudSnapshot = {
 };
 
 function cached(): Pick<CloudSnapshot, 'projects' | 'members' | 'fetchedAt'> {
-  try {
-    const value = JSON.parse(localStorage.getItem(storageKeys.cloudCache) ?? 'null');
-    if (value && Array.isArray(value.projects))
-      return { projects: value.projects, members: value.members ?? {}, fetchedAt: value.fetchedAt };
-  } catch {
-    /* A missing cache only means there is nothing to show offline. */
-  }
+  const value = readStorageJson<{
+    projects?: unknown;
+    members?: CloudSnapshot['members'];
+    fetchedAt?: string | null;
+  } | null>(storageKeys.cloudCache, null);
+  if (value && Array.isArray(value.projects))
+    return {
+      projects: value.projects as CollaborationProject[],
+      members: value.members ?? {},
+      fetchedAt: value.fetchedAt ?? null,
+    };
   return { projects: [], members: {}, fetchedAt: null };
 }
 
@@ -119,14 +124,7 @@ export function refreshCloud(local: Project[]): Promise<void> {
         loading: false,
       });
       remember(projects);
-      try {
-        localStorage.setItem(
-          storageKeys.cloudCache,
-          JSON.stringify({ projects, members, fetchedAt }),
-        );
-      } catch {
-        /* The cache only helps offline. */
-      }
+      writeStorageJson(storageKeys.cloudCache, { projects, members, fetchedAt });
     } catch (reason) {
       // A session ended on the server is a sign-out here, not being offline.
       if (String(reason).includes(sessionEnded)) {
@@ -200,19 +198,11 @@ export function classifyCloud(snapshot: CloudSnapshot, local: Project[]) {
 }
 
 function readSeen(): string[] | null {
-  try {
-    const value = JSON.parse(localStorage.getItem(storageKeys.cloudSeen) ?? 'null');
-    return Array.isArray(value) ? value : null;
-  } catch {
-    return null;
-  }
+  const value = readStorageJson<unknown>(storageKeys.cloudSeen, null);
+  return Array.isArray(value) ? value : null;
 }
 function writeSeen(ids: string[]) {
-  try {
-    localStorage.setItem(storageKeys.cloudSeen, JSON.stringify(ids));
-  } catch {
-    /* Without storage every project counts as seen. */
-  }
+  writeStorageJson(storageKeys.cloudSeen, ids);
 }
 /** The first list on a device marks everything as known; later additions count as new. */
 function remember(projects: CollaborationProject[]) {

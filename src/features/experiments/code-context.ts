@@ -7,19 +7,16 @@ import type { Project, Experiment } from '../../domain/workspace';
 import { errorMessage } from '../../domain/errors';
 import { storageKeys } from '../../domain/storage-keys';
 import { on } from '../../platform/events';
+import { readStorageJson, writeStorageJson } from '../../platform/storage';
 // Selection is navigation state. Persisted native conversations own their original cwd.
 function rememberedRoots(key: string = storageKeys.codeWorktrees): Record<string, string> {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(key) ?? '{}');
-    if (value && typeof value === 'object' && !Array.isArray(value))
-      return Object.fromEntries(
-        Object.entries(value).filter(
-          (entry): entry is [string, string] => typeof entry[1] === 'string',
-        ),
-      );
-  } catch {
-    /* Navigation preferences are optional. */
-  }
+  const value = readStorageJson<unknown>(key, {});
+  if (value && typeof value === 'object' && !Array.isArray(value))
+    return Object.fromEntries(
+      Object.entries(value).filter(
+        (entry): entry is [string, string] => typeof entry[1] === 'string',
+      ),
+    );
   return {};
 }
 export const codeContext = createStore<{
@@ -30,12 +27,8 @@ export const codeContext = createStore<{
   experiments: rememberedRoots(storageKeys.codeExperiments),
 }));
 codeContext.subscribe((state) => {
-  try {
-    localStorage.setItem(storageKeys.codeWorktrees, JSON.stringify(state.roots));
-    localStorage.setItem(storageKeys.codeExperiments, JSON.stringify(state.experiments));
-  } catch {
-    /* The current selection stays usable. */
-  }
+  writeStorageJson(storageKeys.codeWorktrees, state.roots);
+  writeStorageJson(storageKeys.codeExperiments, state.experiments);
 });
 export function selectCodeRoot(project: string, root: string) {
   codeContext.setState((state) => ({ roots: { ...state.roots, [project]: root } }));

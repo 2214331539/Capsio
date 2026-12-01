@@ -20,6 +20,12 @@ import {
 } from '../../platform/updates';
 import { t } from '../../i18n';
 import { storageKeys } from '../../domain/storage-keys';
+import {
+  readStorage,
+  readStorageJson,
+  writeStorage,
+  writeStorageJson,
+} from '../../platform/storage';
 
 export type UpdatePhase =
   | 'off'
@@ -57,30 +63,20 @@ const EVERY = 6 * 3600_000;
 type Prefs = { autoDownload: boolean; skipped?: string };
 
 export function updatePrefs(): Prefs {
-  try {
-    const value = JSON.parse(localStorage.getItem(storageKeys.update) ?? '{}');
-    return { autoDownload: value.autoDownload !== false, skipped: value.skipped };
-  } catch {
-    return { autoDownload: true };
-  }
+  const value = readStorageJson<Partial<Prefs>>(storageKeys.update, {});
+  return { autoDownload: value.autoDownload !== false, skipped: value.skipped };
 }
 
 export function setUpdatePrefs(change: Partial<Prefs>) {
-  try {
-    localStorage.setItem(storageKeys.update, JSON.stringify({ ...updatePrefs(), ...change }));
-  } catch {
-    /* Preferences are a convenience. */
-  }
+  writeStorageJson(storageKeys.update, { ...updatePrefs(), ...change });
 }
 
 function deviceId() {
+  const stored = readStorage(storageKeys.device, 'device');
+  if (stored) return stored;
   try {
-    let id = localStorage.getItem(storageKeys.device);
-    if (!id) {
-      id = crypto.randomUUID();
-      localStorage.setItem(storageKeys.device, id);
-    }
-    return id;
+    const id = crypto.randomUUID();
+    return writeStorage(storageKeys.device, id) ? id : 'device';
   } catch {
     return 'device';
   }

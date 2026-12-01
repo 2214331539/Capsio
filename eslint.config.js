@@ -65,11 +65,46 @@ export default defineConfig(
           ],
         },
       ],
+      // Browser storage lives behind src/platform/storage.ts (i18n/ sits below platform/).
+      'no-restricted-globals': [
+        'error',
+        {
+          name: 'localStorage',
+          message:
+            'Use helpers from src/platform/storage.ts instead of accessing localStorage directly.',
+        },
+      ],
+      'no-restricted-properties': [
+        'error',
+        {
+          object: 'window',
+          property: 'localStorage',
+          message:
+            'Use helpers from src/platform/storage.ts instead of accessing localStorage directly.',
+        },
+        {
+          object: 'globalThis',
+          property: 'localStorage',
+          message:
+            'Use helpers from src/platform/storage.ts instead of accessing localStorage directly.',
+        },
+      ],
     },
   },
   {
     files: ['src/platform/**/*.{ts,tsx}', 'src/**/*.test.{ts,tsx}', 'src/test/**'],
-    rules: { 'no-restricted-imports': 'off' },
+    rules: {
+      'no-restricted-imports': 'off',
+      'no-restricted-globals': 'off',
+      'no-restricted-properties': 'off',
+    },
+  },
+  {
+    files: ['src/i18n/preferences.ts'],
+    rules: {
+      'no-restricted-globals': 'off',
+      'no-restricted-properties': 'off',
+    },
   },
   // Tests put layers together, as the app does.
   {

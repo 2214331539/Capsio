@@ -14,6 +14,7 @@ import { t } from '../../i18n';
 import type { LibraryEntry, LibraryPaper, PaperReference } from '../../platform/library';
 import './library-table.css';
 import { storageKeys } from '../../domain/storage-keys';
+import { readStorage } from '../../platform/storage';
 
 const filename = (path: string) => path.split(/[\\/]/).at(-1) ?? path;
 const folderOf = (path: string) => path.split('/').slice(0, -1).join('/');
@@ -27,11 +28,7 @@ function size(bytes: number) {
 /** The page a paper was last read at, kept by the reader on this device. */
 function lastPage(paperId: string | null) {
   if (!paperId) return 0;
-  try {
-    return Math.trunc(Number(localStorage.getItem(storageKeys.readerPage(paperId)))) || 0;
-  } catch {
-    return 0;
-  }
+  return Math.trunc(Number(readStorage(storageKeys.readerPage(paperId)))) || 0;
 }
 
 /** "Vaswani, Shazeer et al. · 2017": who and when, as a reference list shows them. */

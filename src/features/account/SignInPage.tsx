@@ -10,6 +10,7 @@ import { describeError, isPhone, maskPhone, normalizePhone } from './account';
 import './sign-in.css';
 import { storageKeys } from '../../domain/storage-keys';
 import { emit } from '../../platform/events';
+import { readStorage, writeStorage } from '../../platform/storage';
 
 /** The server lets one number ask for a new code once a minute. */
 const RESEND_SECONDS = 60;
@@ -39,7 +40,7 @@ export function SignInPage() {
   const passwordRef = useRef<HTMLInputElement>(null);
   const [view, setView] = useState<View>('login');
   const [method, setMethod] = useState<Method>(() =>
-    localStorage.getItem(storageKeys.signInMethod) === 'password' ? 'password' : 'code',
+    readStorage(storageKeys.signInMethod) === 'password' ? 'password' : 'code',
   );
   const [endpoint, setEndpoint] = useState('');
   const [phone, setPhone] = useState('');
@@ -89,7 +90,7 @@ export function SignInPage() {
   }
   function choose(next: Method) {
     setMethod(next);
-    localStorage.setItem(storageKeys.signInMethod, next);
+    writeStorage(storageKeys.signInMethod, next);
     setError('');
   }
 

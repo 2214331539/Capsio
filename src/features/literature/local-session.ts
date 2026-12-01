@@ -6,6 +6,7 @@ import {
   type FileSession,
 } from '../../editor/sessions';
 import { nativeLibrary, noteFiles, type LibraryBackend } from '../../platform/library';
+import { readStorageJson, writeStorageJson } from '../../platform/storage';
 import { storageKeys } from '../../domain/storage-keys';
 
 export type LocalTab = {
@@ -37,41 +38,33 @@ export const emptyLocalSession = (): LocalSession => ({
 const liveSessions = new Map<string, LocalSession>();
 export function saveLocalSession(project: string, session: LocalSession) {
   liveSessions.set(project, session);
-  try {
-    localStorage.setItem(storageKeys.library(project), JSON.stringify(session));
-  } catch {
-    /* Optional state. */
-  }
+  writeStorageJson(storageKeys.library(project), session);
 }
 export function readLocalSession(project: string): LocalSession {
   const live = liveSessions.get(project);
   if (live) return live;
-  try {
-    const s = JSON.parse(localStorage.getItem(storageKeys.library(project)) ?? 'null');
-    if (s && Array.isArray(s.tabs) && Array.isArray(s.notes))
-      return {
-        ...emptyLocalSession(),
-        ...s,
-        tabs: s.tabs.filter(
-          (t: LocalTab) =>
-            t &&
-            typeof t.id === 'string' &&
-            typeof t.title === 'string' &&
-            (t.kind === 'recommendations' ||
-              (t.kind === 'pdf' && typeof t.paperId === 'string') ||
-              (t.kind === 'text' && typeof t.path === 'string') ||
-              (t.kind === 'web' && (!t.url || typeof t.url === 'string'))),
-        ),
-        root: typeof s.root === 'string' ? s.root : null,
-        active: typeof s.active === 'string' ? s.active : null,
-        activeNote: typeof s.activeNote === 'string' ? s.activeNote : null,
-        notes: s.notes.filter((id: unknown) => typeof id === 'string'),
-        // The reader narrows a wider note to fit the window.
-        noteWidth: Math.min(2400, Math.max(240, Number(s.noteWidth) || 340)),
-      };
-  } catch {
-    /* UI state is optional. */
-  }
+  const s = readStorageJson<Partial<LocalSession> | null>(storageKeys.library(project), null);
+  if (s && Array.isArray(s.tabs) && Array.isArray(s.notes))
+    return {
+      ...emptyLocalSession(),
+      ...s,
+      tabs: s.tabs.filter(
+        (t: LocalTab) =>
+          t &&
+          typeof t.id === 'string' &&
+          typeof t.title === 'string' &&
+          (t.kind === 'recommendations' ||
+            (t.kind === 'pdf' && typeof t.paperId === 'string') ||
+            (t.kind === 'text' && typeof t.path === 'string') ||
+            (t.kind === 'web' && (!t.url || typeof t.url === 'string'))),
+      ),
+      root: typeof s.root === 'string' ? s.root : null,
+      active: typeof s.active === 'string' ? s.active : null,
+      activeNote: typeof s.activeNote === 'string' ? s.activeNote : null,
+      notes: s.notes.filter((id: unknown) => typeof id === 'string'),
+      // The reader narrows a wider note to fit the window.
+      noteWidth: Math.min(2400, Math.max(240, Number(s.noteWidth) || 340)),
+    };
   return emptyLocalSession();
 }
 export function openLocalPdf(s: LocalSession, id: string, title: string): LocalSession {

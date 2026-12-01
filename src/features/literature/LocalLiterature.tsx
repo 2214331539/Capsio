@@ -14,6 +14,7 @@ import {
 } from 'react';
 import { useStore } from 'zustand';
 import { enabledKeys } from '../../platform/shortcuts';
+import { writeStorage } from '../../platform/storage';
 import {
   FolderOpen,
   FolderPlus,
@@ -315,11 +316,7 @@ export function LocalLiterature({
     const bound = scan.papers.find((p) => p.id === id);
     if (!bound) return;
     skipResumeHint(id);
-    try {
-      localStorage.setItem(storageKeys.readerPage(id), String(spot.page));
-    } catch {
-      /* Optional location. */
-    }
+    writeStorage(storageKeys.readerPage(id), String(spot.page));
     setSession((s) => openLocalPdf(s, id, filename(bound.path)));
     showPdfSpot(id, spot);
   }
@@ -709,11 +706,7 @@ export function LocalLiterature({
     if (!bound) return;
     // The reader opens on this page by request, not as a return to where it was left.
     skipResumeHint(id);
-    try {
-      localStorage.setItem(storageKeys.readerPage(id), String(page));
-    } catch {
-      /* Optional location. */
-    }
+    writeStorage(storageKeys.readerPage(id), String(page));
     setSession((s) => openLocalPdf(s, id, filename(bound.path)));
     requestAnimationFrame(() => emit('capsio-pdf-page', { paperId: id, page }));
   }

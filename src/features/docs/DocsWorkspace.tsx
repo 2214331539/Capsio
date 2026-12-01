@@ -1,6 +1,7 @@
 import { linkImport, linkPreview } from '../../platform/weblinks';
 import { locateAttachment, pickAttachments, saveAttachment } from '../../platform/attachments';
 import { storageKeys } from '../../domain/storage-keys';
+import { readStorage, removeStorage, writeStorage } from '../../platform/storage';
 /**
  * The documents module: a project's knowledge base. The sidebar holds the page tree; the main
  * area shows the documents home or one page with its block editor.
@@ -119,23 +120,13 @@ export function DocsWorkspace({
   const store = useWorkspaceStore();
   const runtime = useMemo(() => docsRuntime(docs, project.id), [docs, project.id]);
   const dockKey = storageKeys.docsDock(project.id);
-  const [dockPage, setDockPage] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem(dockKey);
-    } catch {
-      return null;
-    }
-  });
+  const [dockPage, setDockPage] = useState<string | null>(() => readStorage(dockKey));
   const activePage = mode === 'dock' ? dockPage : modulePage;
   const onOpenPage = (id: string | null) => {
     if (mode !== 'dock') return openModulePage?.(id);
     setDockPage(id);
-    try {
-      if (id) localStorage.setItem(dockKey, id);
-      else localStorage.removeItem(dockKey);
-    } catch {
-      /* Preferences are optional. */
-    }
+    if (id) writeStorage(dockKey, id);
+    else removeStorage(dockKey);
   };
   const sidebarSlot = useSidebarSlot();
   const slot = mode === 'dock' ? null : sidebarSlot;
@@ -463,11 +454,7 @@ function DocsHome({
 
 const clampZoom = (value: number) => Math.min(2, Math.max(0.5, value));
 function savedZoom() {
-  try {
-    return clampZoom(Number(localStorage.getItem(storageKeys.docsZoom)) || 1);
-  } catch {
-    return 1;
-  }
+  return clampZoom(Number(readStorage(storageKeys.docsZoom)) || 1);
 }
 
 function DocPage({
@@ -519,11 +506,7 @@ function DocPage({
     return listenZoom(scroller, (factor) => setZoom((value) => clampZoom(value * factor)));
   }, [scroller]);
   useEffect(() => {
-    try {
-      localStorage.setItem(storageKeys.docsZoom, String(zoom));
-    } catch {
-      /* Without storage the size lasts until the app closes. */
-    }
+    writeStorage(storageKeys.docsZoom, String(zoom));
   }, [zoom]);
   const percent = Math.round(zoom * 100);
   // "Saved" shows for a moment after a save finishes, then gives way to who edited and when.

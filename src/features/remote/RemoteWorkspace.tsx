@@ -42,6 +42,12 @@ import type { Project } from '../../domain/workspace';
 import type { WorkContext } from '../../domain/context';
 import type { FileBackend } from '../../platform/research';
 import { canEditProject } from '../../platform/collaboration';
+import {
+  readStorage,
+  readStorageJson,
+  writeStorage,
+  writeStorageJson,
+} from '../../platform/storage';
 import { developmentStore } from '../experiments/development';
 import {
   disconnected,
@@ -83,23 +89,15 @@ type Place = {
 const places = createStore<Record<string, Place | undefined>>(() => ({}));
 
 function recentHosts(): Recent[] {
-  try {
-    const list = JSON.parse(localStorage.getItem(storageKeys.remoteRecent) ?? '[]');
-    return Array.isArray(list) ? list.filter((item) => typeof item?.target === 'string') : [];
-  } catch {
-    return [];
-  }
+  const list = readStorageJson<unknown>(storageKeys.remoteRecent, []);
+  return Array.isArray(list) ? list.filter((item) => typeof item?.target === 'string') : [];
 }
 function remember(target: string, folder?: string) {
   const list = [
     { target, folder },
     ...recentHosts().filter((item) => item.target !== target),
   ].slice(0, 8);
-  try {
-    localStorage.setItem(storageKeys.remoteRecent, JSON.stringify(list));
-  } catch {
-    /* Recent hosts are a convenience. */
-  }
+  writeStorageJson(storageKeys.remoteRecent, list);
 }
 
 function stableFiles(projectId: string, first: RemoteConnection, api: RemoteApi): FileBackend {
@@ -162,7 +160,7 @@ export function RemoteWorkspace({
   const [picking, setPicking] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [panelHeight, setPanelHeight] = useState(
-    () => Number(localStorage.getItem(storageKeys.remotePanelHeight)) || 240,
+    () => Number(readStorage(storageKeys.remotePanelHeight)) || 240,
   );
   const [terminalId, setTerminalId] = useState('');
   const area = useRef<HTMLDivElement>(null);
@@ -885,9 +883,7 @@ export function RemoteWorkspace({
               max={() => area.current?.clientHeight ?? 600}
               onResize={setPanelHeight}
               onOpen={setPanelOpen}
-              onEnd={(height) =>
-                localStorage.setItem(storageKeys.remotePanelHeight, String(height))
-              }
+              onEnd={(height) => writeStorage(storageKeys.remotePanelHeight, String(height))}
             />
             <header>
               <div role="tablist" aria-label={t('面板')} className="sf-ide-panel-tabs">

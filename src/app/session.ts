@@ -1,5 +1,6 @@
 import type { WorkspaceId } from '../domain/context';
 import { storageKeys } from '../domain/storage-keys';
+import { readStorage } from '../platform/storage';
 import { CENTER_PAGES, type CenterPage } from '../features/projects/model';
 
 /** Where each project was left, the open panel and the widths: the window layout people
@@ -49,9 +50,9 @@ export const MIN_CENTRAL_WIDTH = 320;
 export function readSession(storageKey: string = storageKeys.ui): UISession {
   try {
     const value = JSON.parse(
-      localStorage.getItem(storageKey) ??
-        localStorage.getItem(storageKeys.ui) ??
-        localStorage.getItem(storageKeys.uiBefore) ??
+      readStorage(storageKey) ??
+        readStorage(storageKeys.ui) ??
+        readStorage(storageKeys.uiBefore) ??
         'null',
     );
     if ([1, 2].includes(value?.version) && value.locations && typeof value.locations === 'object')

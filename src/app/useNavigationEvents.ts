@@ -7,6 +7,7 @@ import type { WorkspaceStore } from '../stores/workspace';
 import { sameCodeRoot } from '../features/experiments/catalog';
 import { selectExperiment } from '../features/experiments/code-context';
 import { storageKeys } from '../domain/storage-keys';
+import { writeStorage } from '../platform/storage';
 import { t } from '../i18n';
 
 /**
@@ -83,16 +84,10 @@ export function useNavigationEvents({
       const { page, resourceId } = source;
       if (page && resourceId) {
         const paper = data.papers.find((p) => p.id === resourceId);
-        if (typeof paper?.assetId === 'string' || w === 'literature')
-          try {
-            localStorage.setItem(
-              storageKeys.readerPage(String(paper?.assetId ?? resourceId)),
-              String(page),
-            );
-            requestAnimationFrame(() => emit('capsio-pdf-page', { paperId: resourceId, page }));
-          } catch {
-            /* Optional reading position. */
-          }
+        if (typeof paper?.assetId === 'string' || w === 'literature') {
+          writeStorage(storageKeys.readerPage(String(paper?.assetId ?? resourceId)), String(page));
+          requestAnimationFrame(() => emit('capsio-pdf-page', { paperId: resourceId, page }));
+        }
       }
     };
     const openRun = (detail: AppEvents['capsio-open-run']) => {
