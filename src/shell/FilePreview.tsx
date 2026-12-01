@@ -8,7 +8,7 @@ import { nativeResearch, openWithSystem } from '../platform/research';
 import { browserCommand, type BrowserTab } from '../platform/browser-pane';
 import { displayPath } from '../platform/os';
 import { BinaryView, NotebookView, TableView, fileKind } from '../features/files/viewers';
-import MarkdownPreview, { markdownImageLoader } from '../features/files/MarkdownPreview';
+import MarkdownPreview, { markdownImageLoader } from '../components/markdown/MarkdownPreview';
 import { BrowserPane } from '../features/literature/BrowserPane';
 import { DocxView, PptxView } from '../features/files/OfficeViews';
 import '../features/files/files.css';

@@ -34,7 +34,7 @@ import { Mascot } from '../../../components/ai/Mascot';
 import { docExtensions } from './extensions';
 import { LinkPasteMenu, isLink, type PastedLink } from './LinkPaste';
 import { LinkBubble } from './LinkBubble';
-import { blockLink, parseBlockLink } from '../blockLink';
+import { blockLink, parseBlockLink } from '../../../platform/doc-links';
 import type { EditorView } from '@tiptap/pm/view';
 
 const TEXT_COLORS: [string, string | null][] = [

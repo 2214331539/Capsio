@@ -4,7 +4,7 @@ import { RefreshCw, FileText } from 'lucide-react';
 import { Button } from '../../components/primitives';
 import { t, translateError } from '../../i18n';
 import type { LibraryBackend } from '../../platform/library';
-import TextMarkdownPreview from '../files/MarkdownPreview';
+import TextMarkdownPreview from '../../components/markdown/MarkdownPreview';
 import { errorMessage } from '../../domain/errors';
 
 export function LocalTextFile({

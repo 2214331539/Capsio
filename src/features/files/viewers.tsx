@@ -6,7 +6,7 @@ import type { PdfBackend, ResearchBackend } from '../../platform/research';
 import { t, translateError } from '../../i18n';
 import { fileSize } from '../../i18n/format';
 import { errorMessage } from '../../domain/errors';
-import MarkdownPreview from './MarkdownPreview';
+import MarkdownPreview from '../../components/markdown/MarkdownPreview';
 import { DocxView, PptxView } from './OfficeViews';
 
 const PdfReader = lazy(() => import('../../reader/PdfReader'));

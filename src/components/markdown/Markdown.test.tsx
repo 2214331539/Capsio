@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Markdown } from './Markdown';
-import MarkdownPreview from '../files/MarkdownPreview';
+import MarkdownPreview from './MarkdownPreview';
 
 afterEach(cleanup);
 

@@ -13,11 +13,11 @@ import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { EditorView, keymap, drawSelection } from '@codemirror/view';
 import { search, searchKeymap, openSearchPanel } from '@codemirror/search';
 import { Bold, Italic, ImagePlus, ListTree, Search, Code, Undo2, Redo2 } from 'lucide-react';
-import { Button, Dropdown } from '../../components/primitives';
-import { t, translateError } from '../../i18n';
-import type { NoteImages } from '../../platform/note-images';
+import { Button, Dropdown } from '../components/primitives';
+import { t, translateError } from '../i18n';
+import type { NoteImages } from '../platform/note-images';
 import type { Heading } from './markdown-document';
-import { bindingFor, shortcutToCodeMirror, type ShortcutSettings } from '../../platform/shortcuts';
+import { bindingFor, shortcutToCodeMirror, type ShortcutSettings } from '../platform/shortcuts';
 import { livePreview, previewFocus, previewSource } from './live-preview';
 import './markdown-editor.css';
 

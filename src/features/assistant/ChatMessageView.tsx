@@ -2,7 +2,7 @@ import { memo, useDeferredValue, useEffect, useRef, useState } from 'react';
 import { Check, Copy, Pencil, RotateCcw } from 'lucide-react';
 import { t } from '../../i18n';
 import { usePreferences } from '../../i18n/preferences';
-import { Markdown } from '../notes/Markdown';
+import { Markdown } from '../../components/markdown/Markdown';
 import { Button } from '../../components/primitives';
 import { StateLabel } from '../../components/feedback';
 import type { AgentSkillRef } from '../../platform/agent';

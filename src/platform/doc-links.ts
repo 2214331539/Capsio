@@ -2,7 +2,7 @@
 // capsio://docs/<project>/<page>#<block>. Opening one goes to the page and
 // brings the block into view.
 
-import { emit } from '../../platform/events';
+import { emit } from './events';
 
 export type DocTarget = { projectId: string; pageId: string; blockId?: string };
 

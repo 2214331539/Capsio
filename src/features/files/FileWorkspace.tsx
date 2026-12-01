@@ -52,7 +52,7 @@ import {
   notifyFileRuntime,
   type FileSession,
 } from '../../editor/sessions';
-import MarkdownPreview, { markdownImageLoader } from './MarkdownPreview';
+import MarkdownPreview, { markdownImageLoader } from '../../components/markdown/MarkdownPreview';
 import { BinaryView, fileKind, NotebookView, TableView } from './viewers';
 import { errorMessage } from '../../domain/errors';
 import './files.css';

@@ -1,13 +1,13 @@
 import { t } from '../../i18n';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Button } from '../../components/primitives';
-import { CodeBlock, hastText } from '../../components/ai/CodeBlock';
-import { LocalImage } from '../../components/ai/LocalImage';
-import { FileChip } from '../../components/ai/FileChip';
+import { Button } from '../primitives';
+import { CodeBlock, hastText } from '../ai/CodeBlock';
+import { LocalImage } from '../ai/LocalImage';
+import { FileChip } from '../ai/FileChip';
 import { Children, isValidElement, useMemo, useRef, type ReactNode } from 'react';
 import { mathRemarkPlugins, mathRehypePlugins, normalizeMathDelimiters } from './math';
-import { openDocTarget, parseBlockLink } from '../docs/blockLink';
+import { openDocTarget, parseBlockLink } from '../../platform/doc-links';
 
 /** The text inside a link's children. */
 function plainText(node: ReactNode): string {

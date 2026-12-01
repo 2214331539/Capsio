@@ -7,7 +7,7 @@
 import { isTauri } from '../../platform/native';
 import type { NoteImages } from '../../platform/note-images';
 import { locateFile, nativeResearch } from '../../platform/research';
-import { localImagePath, localPath } from '../notes/Markdown';
+import { localImagePath, localPath } from '../../components/markdown/Markdown';
 
 const EXT_MIME: Record<string, string> = {
   png: 'image/png',

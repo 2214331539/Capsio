@@ -62,7 +62,7 @@ import {
   parseBlockLink,
   revealBlock,
   takePendingBlock,
-} from './blockLink';
+} from '../../platform/doc-links';
 import { defaultCover, PageCover } from './cover';
 import { imageForWord, pageToDocx } from './docx';
 import { readDocImage } from './images';

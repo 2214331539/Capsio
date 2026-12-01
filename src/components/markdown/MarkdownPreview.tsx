@@ -2,11 +2,11 @@ import { useMemo, useRef } from 'react';
 import { t } from '../../i18n';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { LocalImage } from '../../components/ai/LocalImage';
+import { LocalImage } from '../ai/LocalImage';
 import { isTauri } from '../../platform/native';
 import { locateFile, type ResearchBackend } from '../../platform/research';
-import { localImagePath, localPath } from '../notes/Markdown';
-import { mathRemarkPlugins, mathRehypePlugins, normalizeMathDelimiters } from '../notes/math';
+import { localImagePath, localPath } from './Markdown';
+import { mathRemarkPlugins, mathRehypePlugins, normalizeMathDelimiters } from './math';
 
 const remarkPlugins = [remarkGfm, ...mathRemarkPlugins];
 const IMAGE_MIME: Record<string, string> = {

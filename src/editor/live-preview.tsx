@@ -1,9 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
-import { Markdown } from './Markdown';
+import { Markdown } from '../components/markdown/Markdown';
 import { parseMarkdown, type MarkdownBlock } from './markdown-document';
-import type { NoteImages } from '../../platform/note-images';
+import type { NoteImages } from '../platform/note-images';
 
 export const previewFocus = StateEffect.define<boolean>();
 export const previewSource = StateEffect.define<boolean>();

@@ -2,7 +2,7 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import type { Root, RootContent } from 'mdast';
-import { mathRemarkPlugins } from './math';
+import { mathRemarkPlugins } from '../components/markdown/math';
 
 const parser = unified().use(remarkParse).use(remarkGfm).use(mathRemarkPlugins);
 export type Heading = { from: number; level: number; title: string };

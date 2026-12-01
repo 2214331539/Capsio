@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { blockLink, parseBlockLink } from './blockLink';
+import { blockLink, parseBlockLink } from './doc-links';
 
 it('links to a page or one of its blocks, and reads the link back', () => {
   const block = { projectId: 'p1', pageId: 'a1b2', blockId: 'x9' };

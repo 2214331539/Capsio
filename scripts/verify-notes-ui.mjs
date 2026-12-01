@@ -16,7 +16,7 @@ try {
     `<!doctype html><html><body><div id="root" style="height:100vh"><script type="module">
 import React from 'react'; import {createRoot} from 'react-dom/client';
 import '/src/styles.css'; import '/src/components/layout/layout.css';
-import {MarkdownLiveEditor} from '/src/features/notes/MarkdownLiveEditor.tsx';
+import {MarkdownLiveEditor} from '/src/editor/MarkdownLiveEditor.tsx';
 const source='# Results\\n\\n## Formula\\n\\n$$\\nE = mc^2\\n$$\\n\\n| A | B |\\n| --- | --- |\\n| 1 | 2 |\\n\\n- [ ] Check';
 const images={save:async()=> 'images/figure.png',read:async()=> 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWZkAAAAASUVORK5CYII='};
 window.changes=[]; createRoot(document.getElementById('root')).render(React.createElement(MarkdownLiveEditor,{value:source,images,ariaLabel:'笔记正文',onChange:v=>window.changes.push(v),onSave:()=>{}}));

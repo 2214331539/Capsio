@@ -2,7 +2,7 @@ import { useEditorState, type Editor } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import { Copy, ExternalLink, FileText, Pencil, Unlink } from 'lucide-react';
 import { t } from '../../../i18n';
-import { parseBlockLink } from '../blockLink';
+import { parseBlockLink } from '../../../platform/doc-links';
 import type { DocEnv } from './env';
 
 /**
