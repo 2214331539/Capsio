@@ -1,6 +1,4 @@
 import {
-  lazy,
-  Suspense,
   useEffect,
   useRef,
   useState,
@@ -11,43 +9,22 @@ import {
 import { createPortal } from 'react-dom';
 import { createStore } from 'zustand/vanilla';
 import { useStore } from 'zustand';
-import {
-  ChevronsDownUp,
-  ChevronUp,
-  ChevronDown,
-  FilePlus2,
-  FileText,
-  FolderOpen,
-  FolderPlus,
-  KeyRound,
-  Plug,
-  RefreshCw,
-  Server,
-  SquareTerminal,
-  Unplug,
-  X,
-} from 'lucide-react';
-import { Button, Input } from '../../components/primitives';
-import { Menu, menuAnchor, type MenuAnchor } from '../../components/primitives/Menu';
-import { Collapse, Spinner, StateLabel } from '../../components/feedback';
+import { FilePlus2, FileText, FolderOpen, SquareTerminal, X } from 'lucide-react';
+import { Button } from '../../components/primitives';
+import type { MenuAnchor } from '../../components/primitives/Menu';
 import { confirmAction } from '../../components/prompts';
 import { DocumentTabs } from '../../components/workspace/DocumentTabs';
-import { PanelSash } from '../../components/workspace/PanelSash';
-import { TreeView, type TreeItem } from '../../components/workspace/TreeView';
+import type { TreeItem } from '../../components/workspace/TreeView';
 import { useActiveView } from '../../components/workspace/ViewTransition';
 import { useSidebarSlot } from '../../components/layout/SidebarSlot';
 import { getFileRuntime, getFileSession } from '../../editor/sessions';
 import { t } from '../../i18n';
 import type { Project } from '../../domain/workspace';
 import type { WorkContext } from '../../domain/context';
+import { storageKeys } from '../../domain/storage-keys';
 import type { FileBackend } from '../../platform/research';
 import { canEditProject } from '../../platform/collaboration';
-import {
-  readStorage,
-  readStorageJson,
-  writeStorage,
-  writeStorageJson,
-} from '../../platform/storage';
+import { readStorage, readStorageJson, writeStorageJson } from '../../platform/storage';
 import { developmentStore } from '../../stores/development';
 import {
   disconnected,
@@ -66,14 +43,14 @@ import {
 import '../../components/workspace/workbench.css';
 import '../../components/workspace/files.css';
 import './remote.css';
-import { storageKeys } from '../../domain/storage-keys';
 import { HostList, FolderPicker, RemoteEditor, type Recent } from './RemoteParts';
-
-const TerminalPanel = lazy(() =>
-  import('../../components/workspace/TerminalPanel').then((module) => ({
-    default: module.TerminalPanel,
-  })),
-);
+import { RemoteSidebar, type RemoteDraft } from './RemoteSidebar';
+import {
+  RemoteBottomPanel,
+  RemoteConnectView,
+  RemoteFileMenu,
+  RemoteLostBanner,
+} from './RemoteViews';
 
 /** One project's connection, kept while the page is away so coming back finds it as left. */
 type Place = {
@@ -145,14 +122,7 @@ export function RemoteWorkspace({
   const [entries, setEntries] = useState<Record<string, RemoteEntry[] | 'loading' | undefined>>({});
   const [selected, setSelected] = useState<string | null>(null);
   // A new file or folder is named in place in the tree, as in the experiments page.
-  const [draft, setDraft] = useState<{
-    /** Set when an existing row is being renamed in place. */
-    id?: string;
-    kind: 'file' | 'folder';
-    parent: string;
-    value: string;
-    error?: string;
-  } | null>(null);
+  const [draft, setDraft] = useState<RemoteDraft | null>(null);
   const [creating, setCreating] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const [reconnectPassword, setReconnectPassword] = useState<string | null>(null);
@@ -403,7 +373,7 @@ export function RemoteWorkspace({
     });
   }
 
-  async function commitRename(current: NonNullable<typeof draft> & { id: string }) {
+  async function commitRename(current: RemoteDraft & { id: string }) {
     if (!connection || !place) return;
     const path = current.id;
     const name = current.value.trim();
@@ -523,151 +493,53 @@ export function RemoteWorkspace({
   );
 
   const side: ReactNode = (
-    <div className="sf-ide-side remote-side">
-      <div className="sf-ide-view-title">{connection ? t('资源管理器') : t('云主机')}</div>
-      {place && connection ? (
-        <>
-          <div className="sf-file-resources">
-            <div className="sf-resource-heading">
-              <span title={place.folder}>{nameOf(place.folder)}</span>
-              {!readOnly ? (
-                <>
-                  <Button
-                    variant="ghost"
-                    iconOnly
-                    aria-label={t('新建文件')}
-                    tooltip={t('新建文件…')}
-                    onClick={() => void make(false)}
-                  >
-                    <FilePlus2 size={13} />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    iconOnly
-                    aria-label={t('新建文件夹')}
-                    tooltip={t('新建文件夹…')}
-                    onClick={() => void make(true)}
-                  >
-                    <FolderPlus size={13} />
-                  </Button>
-                </>
-              ) : null}
-              <Button
-                variant="ghost"
-                iconOnly
-                aria-label={t('打开文件夹')}
-                tooltip={t('打开文件夹…')}
-                onClick={() => setPicking(true)}
-              >
-                <FolderOpen size={13} />
-              </Button>
-              <Button
-                variant="ghost"
-                iconOnly
-                aria-label={t('折叠所有文件夹')}
-                onClick={() => patch(project.id, { expanded: [] })}
-              >
-                <ChevronsDownUp size={13} />
-              </Button>
-              <Button
-                variant="ghost"
-                iconOnly
-                aria-label={t('刷新')}
-                onClick={() => {
-                  void load(place.folder);
-                  for (const path of place.expanded) void load(path);
-                }}
-              >
-                <RefreshCw size={13} />
-              </Button>
-            </div>
-            <div
-              className="sf-resource-tree"
-              onPointerEnter={() => refreshTree.current()}
-              onClick={(event) => {
-                if (!(event.target as Element).closest('[data-tree-id], button')) setSelected(null);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'F2' && !readOnly && !draft) {
-                  const focused = (event.target as HTMLElement | null)?.closest<HTMLElement>(
-                    '[data-tree-id]',
-                  )?.dataset.treeId;
-                  const target = focused || selected;
-                  if (target) {
-                    event.preventDefault();
-                    renameItem(target);
-                  }
-                }
-              }}
-            >
-              {entries[place.folder] === 'loading' || entries[place.folder] === undefined ? (
-                <p>{t('正在读取…')}</p>
-              ) : items(place.folder).length || draft ? (
-                <TreeView
-                  label={t('云主机文件')}
-                  items={items(place.folder)}
-                  draft={
-                    draft
-                      ? {
-                          ...draft,
-                          // The tree's top level has no parent id.
-                          parent: draft.parent === place.folder ? '' : draft.parent,
-                          label: t(draft.kind === 'file' ? '文件名称' : '文件夹名称'),
-                          onChange: (value) => setDraft({ ...draft, value, error: undefined }),
-                          onCommit: () => void commitDraft(),
-                          onCancel: () => setDraft(null),
-                        }
-                      : null
-                  }
-                  selectedId={selected ?? place.active}
-                  collapsed={collapsed}
-                  onToggle={toggle}
-                  onOpen={(id) => {
-                    setSelected(id);
-                    const entry = Object.values(entries)
-                      .flatMap((list) => (Array.isArray(list) ? list : []))
-                      .find((item) => item.path === id);
-                    if (!entry) return;
-                    if (entry.kind === 'directory') toggle(id);
-                    else openFile(id);
-                  }}
-                  onContextMenu={(id, event) => {
-                    event.preventDefault();
-                    setSelected(id);
-                    setMenu({ anchor: menuAnchor(event), path: id });
-                  }}
-                />
-              ) : (
-                <p>{t('这个文件夹是空的')}</p>
-              )}
-            </div>
-          </div>
-          <div className="remote-host-bar">
-            <span
-              className="remote-dot"
-              data-state={place.lost ? (reconnecting ? 'connecting' : 'lost') : 'connected'}
-              aria-hidden
-            />
-            <span title={connection.target}>SSH: {connection.target}</span>
-            <Button
-              variant="ghost"
-              iconOnly
-              aria-label={t('断开连接')}
-              tooltip={t('断开连接')}
-              onClick={() => {
-                void api.disconnect(connection.id).catch(() => {});
-                setTarget(connection.target);
-                patch(project.id, null);
-              }}
-            >
-              <Unplug size={13} />
-            </Button>
-          </div>
-        </>
-      ) : (
-        <div className="remote-side-hosts">{hostsBlock}</div>
-      )}
-    </div>
+    <RemoteSidebar
+      connection={connection}
+      folder={place?.folder}
+      active={place?.active}
+      lost={place?.lost}
+      reconnecting={reconnecting}
+      readOnly={readOnly}
+      entries={entries}
+      items={items}
+      draft={draft}
+      selected={selected}
+      collapsed={collapsed}
+      hostsBlock={hostsBlock}
+      onMake={(directory) => void make(directory)}
+      onPickFolder={() => setPicking(true)}
+      onCollapseAll={() => patch(project.id, { expanded: [] })}
+      onRefresh={() => {
+        if (!place) return;
+        void load(place.folder);
+        for (const path of place.expanded) void load(path);
+      }}
+      onRefreshTree={() => refreshTree.current()}
+      onSelect={setSelected}
+      onRename={renameItem}
+      onDraftChange={(value) =>
+        setDraft((current) => (current ? { ...current, value, error: undefined } : null))
+      }
+      onCommitDraft={() => void commitDraft()}
+      onCancelDraft={() => setDraft(null)}
+      onToggle={toggle}
+      onOpen={(id) => {
+        setSelected(id);
+        const entry = Object.values(entries)
+          .flatMap((list) => (Array.isArray(list) ? list : []))
+          .find((item) => item.path === id);
+        if (!entry) return;
+        if (entry.kind === 'directory') toggle(id);
+        else openFile(id);
+      }}
+      onContextMenu={setMenu}
+      onDisconnect={() => {
+        if (!connection) return;
+        void api.disconnect(connection.id).catch(() => {});
+        setTarget(connection.target);
+        patch(project.id, null);
+      }}
+    />
   );
 
   const menuEntry =
@@ -683,130 +555,32 @@ export function RemoteWorkspace({
     <div className="remote-workspace">
       {slot ? (viewActive ? createPortal(side, slot) : null) : side}
       {!place || !connection ? (
-        <div className="remote-connect">
-          <div className="remote-connect-card">
-            <span className="remote-connect-icon">
-              <Server size={22} />
-            </span>
-            <h2>{t('连接云主机')}</h2>
-            <p>{t('通过 SSH 打开主机上的文件夹，在这里浏览、编辑文件和使用终端。')}</p>
-            <form className="remote-connect-form" onSubmit={(event) => void connect(event)}>
-              <Input
-                aria-label={t('主机')}
-                placeholder={t('用户名@主机，或 SSH 配置里的主机名')}
-                value={target}
-                disabled={!!connecting}
-                onChange={(event) => {
-                  setTarget(event.target.value);
-                  setAsking(null);
-                }}
-              />
-              <Button type="submit" variant="primary" disabled={!!connecting || !target.trim()}>
-                <Plug size={14} />
-                {t('连接')}
-              </Button>
-            </form>
-            {asking ? (
-              <form
-                className="remote-connect-form"
-                onSubmit={(event) => void connect(event, asking, password)}
-              >
-                <Input
-                  type="password"
-                  autoFocus
-                  aria-label={t('密码')}
-                  placeholder={t('{target} 的密码', { target: asking })}
-                  value={password}
-                  disabled={!!connecting}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
-                <Button type="submit" disabled={!!connecting || !password}>
-                  <KeyRound size={14} />
-                  {t('登录')}
-                </Button>
-              </form>
-            ) : null}
-            {connecting ? (
-              <p className="remote-muted remote-connecting" role="status">
-                <span className="remote-dot" data-state="connecting" aria-hidden />
-                {t('正在连接 {target}…', { target: connecting })}
-              </p>
-            ) : null}
-            {error ? (
-              <p role="alert" className="error-text">
-                {error}
-              </p>
-            ) : null}
-            {/* With the sidebar showing the hosts, the center keeps only the form. */}
-            {slot ? null : <div className="remote-connect-hosts">{hostsBlock}</div>}
-          </div>
-        </div>
+        <RemoteConnectView
+          target={target}
+          onTargetChange={(value) => {
+            setTarget(value);
+            setAsking(null);
+          }}
+          password={password}
+          onPasswordChange={setPassword}
+          asking={asking}
+          connecting={connecting}
+          error={error}
+          hasSidebarSlot={!!slot}
+          hostsBlock={hostsBlock}
+          onConnect={(event, chosen, secret) => void connect(event, chosen, secret)}
+        />
       ) : (
         <div className="sf-experiment-code remote-code" ref={area}>
           <div className="sf-experiment-editor remote-editor-area">
-            <Collapse open={!!place.lost}>
-              <div className="remote-lost" role="status">
-                <span
-                  className="remote-dot"
-                  data-state={reconnecting ? 'connecting' : 'lost'}
-                  aria-hidden
-                />
-                <span className="remote-lost-text">
-                  {t('连接已断开')} · {connection.target}
-                </span>
-                {reconnectPassword !== null ? (
-                  <form
-                    className="remote-lost-password"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void reconnect(reconnectPassword);
-                    }}
-                  >
-                    <Input
-                      type="password"
-                      autoFocus
-                      aria-label={t('密码')}
-                      placeholder={t('{target} 的密码', { target: connection.target })}
-                      value={reconnectPassword}
-                      disabled={reconnecting}
-                      onChange={(event) => setReconnectPassword(event.target.value)}
-                    />
-                    <Button
-                      type="submit"
-                      variant="primary"
-                      disabled={reconnecting || !reconnectPassword}
-                    >
-                      <KeyRound size={13} />
-                      {t('登录')}
-                    </Button>
-                  </form>
-                ) : (
-                  <Button
-                    variant="primary"
-                    disabled={reconnecting}
-                    onClick={() => void reconnect()}
-                  >
-                    <StateLabel
-                      state={reconnecting ? 'busy' : 'idle'}
-                      labels={{
-                        idle: (
-                          <>
-                            <RefreshCw size={13} />
-                            {t('重新连接')}
-                          </>
-                        ),
-                        busy: (
-                          <>
-                            <Spinner />
-                            {t('重新连接')}
-                          </>
-                        ),
-                      }}
-                    />
-                  </Button>
-                )}
-              </div>
-            </Collapse>
+            <RemoteLostBanner
+              lost={!!place.lost}
+              target={connection.target}
+              reconnecting={reconnecting}
+              reconnectPassword={reconnectPassword}
+              onPasswordChange={setReconnectPassword}
+              onReconnect={(secret) => void reconnect(secret)}
+            />
             {error ? (
               <div className="inline-error" role="alert">
                 <span>{error}</span>
@@ -885,153 +659,33 @@ export function RemoteWorkspace({
               </div>
             )}
           </div>
-          <div
-            className={`sf-experiment-bottom${panelOpen ? '' : ' is-collapsed'}`}
-            style={panelOpen ? { height: panelHeight } : undefined}
-          >
-            <PanelSash
-              label={t('调整面板高度')}
-              height={panelHeight}
-              open={panelOpen}
-              max={() => area.current?.clientHeight ?? 600}
-              onResize={setPanelHeight}
-              onOpen={setPanelOpen}
-              onEnd={(height) => writeStorage(storageKeys.remotePanelHeight, String(height))}
-            />
-            <header>
-              <div role="tablist" aria-label={t('面板')} className="sf-ide-panel-tabs">
-                <Button
-                  variant="ghost"
-                  role="tab"
-                  aria-selected={panelOpen}
-                  onClick={() => (terminals.length ? setPanelOpen(true) : void newTerminal())}
-                >
-                  {t('终端')}
-                </Button>
-              </div>
-              <span className="spacer" />
-              <Button
-                variant="ghost"
-                iconOnly
-                aria-label={t(panelOpen ? '收起面板' : '展开面板')}
-                tooltip={t(panelOpen ? '收起面板' : '展开面板')}
-                onClick={() =>
-                  terminals.length ? setPanelOpen((open) => !open) : void newTerminal()
-                }
-              >
-                {panelOpen ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-              </Button>
-            </header>
-            <div className="sf-terminal-container" hidden={!panelOpen}>
-              {panelOpen && terminals.length ? (
-                <Suspense fallback={<p>{t('正在读取…')}</p>}>
-                  <TerminalPanel
-                    projectId={project.id}
-                    experimentId={`remote:${connection.id}`}
-                    terminals={terminals}
-                    activeId={terminalId}
-                    onActive={setTerminalId}
-                    onError={setError}
-                    onCreate={() => newTerminal()}
-                  />
-                </Suspense>
-              ) : null}
-            </div>
-          </div>
+          <RemoteBottomPanel
+            area={area}
+            projectId={project.id}
+            connectionId={connection.id}
+            terminals={terminals}
+            terminalId={terminalId}
+            panelOpen={panelOpen}
+            panelHeight={panelHeight}
+            onTerminalId={setTerminalId}
+            onPanelOpen={setPanelOpen}
+            onPanelHeight={setPanelHeight}
+            onError={setError}
+            onCreateTerminal={() => newTerminal()}
+          />
         </div>
       )}
-      <Menu anchor={menu?.anchor ?? null} label={t('文件操作')} onClose={() => setMenu(null)}>
-        {menu ? (
-          <>
-            {menuEntry?.kind === 'directory' && !readOnly ? (
-              <>
-                <Button
-                  role="menuitem"
-                  variant="ghost"
-                  onClick={() => {
-                    setMenu(null);
-                    void make(false, menu.path);
-                  }}
-                >
-                  {t('新建文件…')}
-                </Button>
-                <Button
-                  role="menuitem"
-                  variant="ghost"
-                  onClick={() => {
-                    setMenu(null);
-                    void make(true, menu.path);
-                  }}
-                >
-                  {t('新建文件夹…')}
-                </Button>
-                <div className="sf-menu-separator" role="separator" />
-              </>
-            ) : null}
-            {menuEntry?.kind === 'directory' ? (
-              <>
-                <Button
-                  role="menuitem"
-                  variant="ghost"
-                  onClick={() => {
-                    setMenu(null);
-                    openFolder(menu.path);
-                  }}
-                >
-                  {t('作为文件夹打开')}
-                </Button>
-                <Button
-                  role="menuitem"
-                  variant="ghost"
-                  onClick={() => {
-                    setMenu(null);
-                    void newTerminal(menu.path);
-                  }}
-                >
-                  {t('在终端中打开')}
-                </Button>
-              </>
-            ) : null}
-            <Button
-              role="menuitem"
-              variant="ghost"
-              onClick={() => {
-                setMenu(null);
-                void navigator.clipboard?.writeText(menu.path);
-              }}
-            >
-              {t('复制路径')}
-            </Button>
-            {!readOnly ? (
-              <>
-                <div className="sf-menu-separator" role="separator" />
-                <Button
-                  role="menuitem"
-                  variant="ghost"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    setMenu(null);
-                    renameItem(menu.path);
-                  }}
-                >
-                  {t('重命名…')}
-                </Button>
-                <Button
-                  role="menuitem"
-                  variant="ghost"
-                  className="sf-menu-danger"
-                  onClick={() => {
-                    setMenu(null);
-                    void deleteItem(menu.path);
-                  }}
-                >
-                  {t('删除')}
-                </Button>
-              </>
-            ) : null}
-          </>
-        ) : null}
-      </Menu>
+      <RemoteFileMenu
+        menu={menu}
+        menuEntry={menuEntry ?? undefined}
+        readOnly={readOnly}
+        onClose={() => setMenu(null)}
+        onMake={(directory, folder) => void make(directory, folder)}
+        onOpenFolder={openFolder}
+        onNewTerminal={(path) => void newTerminal(path)}
+        onRename={renameItem}
+        onDelete={(path) => void deleteItem(path)}
+      />
       {picking && place && connection ? (
         <FolderPicker
           api={api}
