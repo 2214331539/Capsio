@@ -1,23 +1,29 @@
-import { ProjectSyncControl } from '../features/projects/ProjectSyncControl';
-import { t, translateError } from '../i18n';
-import { Button } from '../components/primitives';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
-import { isTauri, listen, getCurrentWindow } from '../platform/native';
-import { writeStorageJson } from '../platform/storage';
-import { migrateTheme, usePreferences } from '../i18n/preferences';
-import { applyAppearance } from '../platform/appearance';
+import { UsersRound, X } from 'lucide-react';
+import { ResizeHandle } from '../components/layout/ResizeHandle';
 import { SidebarSlotProvider } from '../components/layout/SidebarSlot';
-import { Bot, Cpu, Keyboard, MessageSquarePlus, PanelLeft, Settings, X } from 'lucide-react';
-import { BrandMark } from '../components/layout/BrandMark';
-import { noticeRenamedApp } from '../features/update/renamed-app';
-import { reportError } from '../platform/error-reports';
 import { secondaryViews as secondary } from '../components/navigation/workspaces';
-import { WritingWorkspace } from '../features/writing/WritingWorkspace';
-import { ProjectForm } from '../features/projects/ProjectForm';
-import { ProjectLibrary } from '../features/projects/ProjectLibrary';
-import { TeamProjects } from '../features/projects/TeamProjects';
-import { NewProjectWizard, type NewProjectMode } from '../features/projects/NewProjectWizard';
+import { Button } from '../components/primitives';
+import { ViewTransition } from '../components/workspace/ViewTransition';
+import { t, translateError } from '../i18n';
+import type { WorkContext, WorkspaceId } from '../domain/context';
+import { storageKeys } from '../domain/storage-keys';
+import { openBrowserSource, hideBrowsers } from '../platform/browser-pane';
+import { canEditProject, type CollaborationProject } from '../platform/collaboration';
+import { reportError } from '../platform/error-reports';
+import { emit, on, type AppEvents } from '../platform/events';
+import { getCurrentWindow, isTauri } from '../platform/native';
+import { nativeResearch, type ResearchBackend } from '../platform/research';
+import { enabledKeys } from '../platform/shortcuts';
+import { classifyCloud, isNewCloudProject } from '../stores/cloud';
+import { WorkspaceStoreProvider } from '../stores/context';
+import { useDevelopmentRuntime } from '../stores/development';
+import { useExecutions } from '../stores/executions';
+import { workspaceStore, type WorkspaceStore } from '../stores/workspace';
+import { SignInPage } from '../features/account/SignInPage';
+import { Onboarding } from '../features/onboarding/Onboarding';
+import { ProjectSyncControl } from '../features/projects/ProjectSyncControl';
 import {
   COLLABORATION_TEAM_ID,
   ensureCollaborationTeam,
@@ -25,44 +31,11 @@ import {
   markOpened,
   type CenterPage,
 } from '../features/projects/model';
-import { classifyCloud, isNewCloudProject } from '../stores/cloud';
-import { purgeExpiredNotes } from '../stores/notes';
-import { SettingsDialog } from '../features/settings/Settings';
-import { SearchDialog, type SearchTarget } from '../features/search/SearchDialog';
-import { LocalLiterature } from '../features/literature/LocalLiterature';
-import { hideBrowsers, openBrowserSource } from '../platform/browser-pane';
-import { WebPreview } from '../shell/WebPreview';
-import { FilePreview } from '../shell/FilePreview';
-import { installPaperService } from '../reader/paper-service';
-import { ExperimentWorkspace } from '../features/experiments/ExperimentWorkspace';
-import { useExecutions } from '../stores/executions';
-import { useDevelopmentRuntime } from '../stores/development';
-import { GlobalDock } from '../shell/GlobalDock';
-import { DocsWorkspace } from '../features/docs/DocsWorkspace';
-import { docsRuntime } from '../features/docs/runtime';
-import { migrateNotes } from '../features/docs/migrate';
-import { appDocs } from '../platform/docs';
-import { listenDocsAgent } from '../features/docs/agent';
-import { ResizeHandle } from '../components/layout/ResizeHandle';
-import { getFileRuntime, notifyFileRuntime, refreshProjectSessions } from '../editor/sessions';
-import { watchAssistant } from '../features/assistant/notices';
-import { followBriefs } from '../features/recommendations/briefs';
-import { radar } from '../platform/radar';
-import type { Project } from '../domain/workspace';
-import type { WorkContext, WorkspaceId } from '../domain/context';
-import { workspaceStore, type WorkspaceStore } from '../stores/workspace';
-import { nativeResearch, type ResearchBackend } from '../platform/research';
-import { ViewTransition } from '../components/workspace/ViewTransition';
-import { enabledKeys } from '../platform/shortcuts';
-import { canEditProject, type CollaborationProject } from '../platform/collaboration';
-import { SignInPage } from '../features/account/SignInPage';
-import { UpgradeHost } from '../features/account/Upgrade';
+import type { SearchTarget } from '../features/search/SearchDialog';
 import { AppFrame } from '../shell/AppFrame';
-import { TitleBar, type Crumb } from '../shell/TitleBar';
+import { FilePreview } from '../shell/FilePreview';
+import { GlobalDock } from '../shell/GlobalDock';
 import { Notifications } from '../shell/Notifications';
-import { startUpdateChecks } from '../features/update/updater';
-import { Onboarding } from '../features/onboarding/Onboarding';
-import { RemoteWorkspace } from '../features/remote/RemoteWorkspace';
 import {
   CenterNavigation,
   ProjectNavigation,
@@ -70,11 +43,10 @@ import {
   projectModules,
   type SettingsSection,
 } from '../shell/Sidebar';
-import { ShareProjectDialog } from '../features/projects/ProjectDialogs';
-import { UsersRound } from 'lucide-react';
-import { storageKeys } from '../domain/storage-keys';
-import { emit, on, type AppEvents } from '../platform/events';
-import { translationService } from '../platform/translation-window';
+import { TitleBar, type Crumb } from '../shell/TitleBar';
+import { WebPreview } from '../shell/WebPreview';
+import { AppContent } from './AppContent';
+import { AppDialogs, settingsSection, type AppDialog } from './AppDialogs';
 import {
   locationDefault,
   MIN_CENTRAL_WIDTH,
@@ -83,37 +55,14 @@ import {
   SIDEBAR_WIDTH,
   type Location,
 } from './session';
+import { useAppLifecycle } from './useAppLifecycle';
+import { useAppShortcuts } from './useAppShortcuts';
 import { useCloseProtection } from './useCloseProtection';
-import { WorkspaceStoreProvider } from '../stores/context';
 import { useCloudSync } from './useCloudSync';
+import { useNavigationEvents } from './useNavigationEvents';
 import { usePreviews } from './usePreviews';
 import { useTrail } from './useTrail';
-import { useAppShortcuts } from './useAppShortcuts';
-import { useNavigationEvents } from './useNavigationEvents';
 
-type Dialog =
-  | { kind: 'project'; project?: Project; mode?: NewProjectMode }
-  | {
-      kind:
-        | 'data'
-        | 'profile'
-        | 'search'
-        | 'about'
-        | 'collaboration'
-        | 'shortcuts'
-        | 'models'
-        | 'account';
-    }
-  | null;
-const settingsSection = {
-  profile: 'general',
-  data: 'data',
-  about: 'about',
-  collaboration: 'collaboration',
-  shortcuts: 'shortcuts',
-  models: 'models',
-  account: 'account',
-} as const;
 type AppProps = {
   store?: WorkspaceStore;
   backend?: ResearchBackend;
@@ -138,13 +87,6 @@ function AppWindow({
 }: AppProps & { store: WorkspaceStore }) {
   const experiments = useExecutions(store, true);
   useDevelopmentRuntime(store, true);
-  useEffect(() => {
-    // Inbox chats in the project center read attached PDFs too.
-    if (windowMode === 'browser') return;
-    return installPaperService((reason) => store.setState({ error: String(reason) }));
-  }, [windowMode, store]);
-  useEffect(() => (windowMode === 'main' ? startUpdateChecks() : undefined), [windowMode]);
-  const preferences = usePreferences();
   const epoch = useStore(store, (s) => s.epoch);
   const data = useStore(store, (s) => s.data),
     phase = useStore(store, (s) => s.phase),
@@ -156,12 +98,11 @@ function AppWindow({
       if (windowMode === 'main') return { ...saved, projectId: null, dockOpen: false };
       return saved;
     }),
-    [dialog, setDialog] = useState<Dialog>(null),
+    [dialog, setDialog] = useState<AppDialog>(null),
     [sidebarExpanded, setSidebarExpanded] = useState(true),
     [sidebarOpen, setSidebarOpen] = useState(true),
     [sharing, setSharing] = useState<string | null>(null),
-    [resourceSlot, setResourceSlot] = useState<HTMLElement | null>(null),
-    [windowWidth, setWindowWidth] = useState(window.innerWidth);
+    [resourceSlot, setResourceSlot] = useState<HTMLElement | null>(null);
   const [context, setContext] = useState<WorkContext>({
     workspace: 'projects',
     title: t('项目管理'),
@@ -169,108 +110,29 @@ function AppWindow({
   const [pendingNote, setPendingNote] = useState<{ scope: string; id: string } | null>(null);
   const notesLayerRef = useRef<HTMLElement>(null);
   const [notesPlacement, setNotesPlacement] = useState(false);
+
+  const project = data?.projects.find((p) => p.id === ui.projectId);
+  const openedProject = phase === 'ready' ? project?.id : undefined;
+  const watchedProjectId = project?.id ?? null;
+
   useCloseProtection(store, backend);
-  useEffect(() => {
-    if (!epoch || store.getState().dirty) return;
-    const runtime = getFileRuntime(backend);
-    runtime.sessions.clear();
-    runtime.tabs.clear();
-    runtime.active.clear();
-    notifyFileRuntime(backend);
-  }, [epoch, backend, store]);
-  // Files the AI wrote show up in open editors and file trees when its turn ends.
-  useEffect(
-    () =>
-      on('capsio-agent-finished', (projectId) => void refreshProjectSessions(backend, projectId)),
-    [backend],
-  );
-  useEffect(() => {
-    void store.getState().load();
-  }, [store]);
-  // The AI's document tools are answered by this window.
-  useEffect(() => listenDocsAgent(), []);
-  useEffect(() => {
-    writeStorageJson(sessionKey, ui);
-  }, [ui, sessionKey]);
-  useEffect(() => {
-    if (!isTauri()) return;
-    // The agent writes notes straight to disk; show them without waiting for the turn to end.
-    const subscription = listen('notes-changed', () => void store.getState().refreshSaved());
-    return () => {
-      void subscription.then((stop) => stop());
-    };
-  }, [store]);
-  // Notes kept in the recycle bin longer than 30 days are removed once data has loaded.
-  useEffect(() => {
-    if (phase === 'ready') void purgeExpiredNotes(store);
-  }, [phase, store]);
+  const { windowWidth } = useAppLifecycle({
+    store,
+    backend,
+    windowMode,
+    epoch,
+    phase,
+    data,
+    sessionKey,
+    ui,
+    setUI,
+    setDialog,
+    openedProject,
+    watchedProjectId,
+  });
+
   const cloudWatched = phase === 'ready';
   const cloud = useCloudSync(store, cloudWatched, ui.projectId);
-  useEffect(() => {
-    const onResize = () => setWindowWidth(window.innerWidth);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
-  useLayoutEffect(() => {
-    const media = matchMedia('(prefers-color-scheme: dark)');
-    const apply = () => {
-      applyAppearance(preferences, media.matches);
-      if (isTauri()) {
-        void translationService({
-          type: 'appearance',
-          dark: preferences.theme === 'dark' || (preferences.theme === 'system' && media.matches),
-        }).catch((reason) => store.setState({ error: translateError(String(reason)) }));
-      }
-    };
-    apply();
-    media.addEventListener('change', apply);
-    return () => media.removeEventListener('change', apply);
-  }, [preferences, store]);
-  useEffect(() => {
-    if (!isTauri() || windowMode === 'browser') return;
-    void getCurrentWindow()
-      .setTitle('Capsio')
-      .catch(() => {});
-  }, [windowMode]);
-  useEffect(() => {
-    if (!isTauri() || windowMode !== 'main') return;
-    void noticeRenamedApp();
-  }, [windowMode]);
-  useEffect(() => {
-    if (data) migrateTheme(data.settings.theme);
-  }, [data]);
-  useEffect(() => {
-    if (!data) return;
-    setUI((s) => {
-      const invalidProject = s.projectId && !data.projects.some((p) => p.id === s.projectId);
-      const invalidSpace =
-        !['personal', '__teams__'].includes(s.space) && !data.teams.some((t) => t.id === s.space);
-      return invalidProject || invalidSpace || (s.space === '__teams__' && data.teams.length > 0)
-        ? {
-            ...s,
-            projectId: invalidProject ? null : s.projectId,
-            space: invalidSpace
-              ? 'personal'
-              : s.space === '__teams__' && data.teams.length
-                ? data.teams[0].id
-                : s.space,
-          }
-        : s;
-    });
-  }, [data]);
-  const project = data?.projects.find((p) => p.id === ui.projectId);
-  // A project's old notes become documents as soon as it opens, so search finds them.
-  const openedProject = phase === 'ready' ? project?.id : undefined;
-  useEffect(() => {
-    if (!openedProject) return;
-    const docs = appDocs();
-    void migrateNotes(store, docs, openedProject, docsRuntime(docs, openedProject)).catch(() => {});
-  }, [openedProject, store]);
-  // Recommendations follow the projects people open, and their briefs reach the notices.
-  useEffect(() => {
-    if (openedProject) void radar.visit(openedProject).catch(() => {});
-  }, [openedProject]);
-  useEffect(() => followBriefs(), []);
   // A brief's notice: the project whose literature module should show its recommendations.
   const [recommendationsRequest, setRecommendationsRequest] = useState<{
     projectId: string;
@@ -467,26 +329,6 @@ function AppWindow({
     };
     return on('capsio-open-conversation', open);
   }, [openTool]);
-  // Notices are for what finished out of sight: another project, a closed assistant, or a
-  // window in the tray.
-  const watchedProjectId = project?.id ?? null;
-  useEffect(() => {
-    const watched =
-      watchedProjectId && ui.dockOpen && ui.dock === 'assistant' ? watchedProjectId : null;
-    const sync = () => watchAssistant(document.hidden ? null : watched);
-    sync();
-    document.addEventListener('visibilitychange', sync);
-    return () => document.removeEventListener('visibilitychange', sync);
-  }, [watchedProjectId, ui.dockOpen, ui.dock]);
-  // The assistant opens "账号与订阅" when the official models refuse a request.
-  useEffect(
-    () =>
-      on('capsio-open-settings', (section) => {
-        if (section === 'account' || section === 'about' || section === 'data')
-          setDialog({ kind: section });
-      }),
-    [],
-  );
   function returnToProjects(page?: CenterPage) {
     setUI((s) => ({ ...s, projectId: null, page: page ?? s.page }));
   }
@@ -559,7 +401,7 @@ function AppWindow({
     setPendingNote,
     setRecommendationsRequest,
   });
-  function openDialog(next: Dialog) {
+  function openDialog(next: AppDialog) {
     store.getState().clearMessage();
     if (isTauri() && windowMode !== 'browser') void hideBrowsers().then(() => setDialog(next));
     else setDialog(next);
@@ -601,130 +443,6 @@ function AppWindow({
     ),
   );
   const resourceWidth = Math.min(ui.leftWidth, maxResourceWidth);
-  const content = !ready ? (
-    <div className="empty-state full">
-      <BrandMark />
-      {phase === 'error' ? (
-        <>
-          <h2>{t('工作区未能载入')}</h2>
-          <p role="alert">{translateError(error)}</p>
-          <Button onClick={() => void store.getState().load()}>{t('重新载入')}</Button>
-          <Button onClick={() => openDialog({ kind: 'data' })}>{t('数据与备份')}</Button>
-        </>
-      ) : (
-        <p>{t('正在打开工作区…')}</p>
-      )}
-    </div>
-  ) : !project ? (
-    ui.page === 'mine' ? (
-      <ProjectLibrary
-        onOpen={openProject}
-        onNew={() => openDialog({ kind: 'project' })}
-        onEdit={(p) => openDialog({ kind: 'project', project: p })}
-        onShared={() => showPage('team')}
-      />
-    ) : (
-      <TeamProjects
-        onOpenRemote={openRemoteProject}
-        onNewTeamProject={() => openDialog({ kind: 'project', mode: 'team' })}
-        onCollaborationSettings={() => openDialog({ kind: 'collaboration' })}
-      />
-    )
-  ) : workspace === 'literature' ? (
-    <LocalLiterature
-      key={project.id}
-      project={project}
-      backend={backend}
-      requestedPaper={location.paperId}
-      requestedBrowser={location.browserId}
-      requestedNewBrowser={browserRequest === project.id}
-      onNewBrowserHandled={() => setBrowserRequest(null)}
-      requestedRecommendations={recommendationsRequest?.projectId === project.id}
-      recommendationFocus={
-        recommendationsRequest?.projectId === project.id ? recommendationsRequest.item : undefined
-      }
-      onRecommendationsHandled={() => setRecommendationsRequest(null)}
-      width={resourceWidth}
-      resize={
-        <ResizeHandle
-          value={resourceWidth}
-          min={180}
-          max={maxResourceWidth}
-          side="left"
-          label={t('调整资源宽度')}
-          onChange={(leftWidth) => setUI((s) => ({ ...s, leftWidth }))}
-        />
-      }
-      onContext={receiveContext}
-    />
-  ) : workspace === 'notes' ? (
-    <DocsWorkspace
-      key={project.id}
-      project={project}
-      backend={backend}
-      activePage={location.paths?.notes}
-      onOpenPage={openFile}
-      onContext={receiveContext}
-      onTool={openTool}
-    />
-  ) : workspace === 'experiments' ? (
-    <ExperimentWorkspace
-      key={project.id}
-      project={project}
-      backend={backend}
-      executions={experiments.runs}
-      runtimeError={experiments.error}
-      view={view}
-      onView={(view) => patchLocation({ view })}
-      activePath={location.paths?.experiments}
-      onOpen={openFile}
-      selectedRunId={location.runId}
-      onSelect={(runId) => patchLocation({ runId })}
-      onContext={receiveContext}
-      sidebarOpen={sidebarExpanded}
-      onProjectRun={(projectId, runId) =>
-        setUI((s) => ({
-          ...s,
-          projectId,
-          space: data.projects.find((p) => p.id === projectId)?.space ?? s.space,
-          locations: {
-            ...s.locations,
-            [projectId]: {
-              ...(s.locations[projectId] ?? locationDefault),
-              workspace: 'experiments',
-              view: 'runs',
-              runId,
-            },
-          },
-        }))
-      }
-      onSidebarToggle={() => setSidebarExpanded((v) => !v)}
-      width={resourceWidth}
-      resize={
-        <ResizeHandle
-          value={resourceWidth}
-          min={180}
-          max={maxResourceWidth}
-          side="left"
-          label={t('调整资源宽度')}
-          onChange={(leftWidth) => setUI((s) => ({ ...s, leftWidth }))}
-        />
-      }
-    />
-  ) : workspace === 'remote' ? (
-    <RemoteWorkspace key={project.id} project={project} onContext={receiveContext} />
-  ) : (
-    <WritingWorkspace
-      key={project.id}
-      project={project}
-      backend={backend}
-      view={view}
-      onView={(next) => patchLocation({ view: next })}
-      activePath={location.paths?.writing}
-      onOpen={openFile}
-      onContext={receiveContext}
-    />
-  );
   const central = (
     <main className="central-area" aria-hidden={notesWorkspace || undefined} inert={notesWorkspace}>
       {error && ready && !dialog && (
@@ -749,7 +467,36 @@ function AppWindow({
             if (!notesWorkspace) setNotesPlacement(false);
           }}
         >
-          {content}
+          <AppContent
+            store={store}
+            backend={backend}
+            phase={phase}
+            data={data}
+            error={error}
+            ui={ui}
+            setUI={setUI}
+            project={project}
+            workspace={workspace}
+            view={view}
+            location={location}
+            experiments={experiments}
+            sidebarExpanded={sidebarExpanded}
+            setSidebarExpanded={setSidebarExpanded}
+            resourceWidth={resourceWidth}
+            maxResourceWidth={maxResourceWidth}
+            browserRequest={browserRequest}
+            setBrowserRequest={setBrowserRequest}
+            recommendationsRequest={recommendationsRequest}
+            setRecommendationsRequest={setRecommendationsRequest}
+            openProject={openProject}
+            openRemoteProject={openRemoteProject}
+            openDialog={openDialog}
+            showPage={showPage}
+            openFile={openFile}
+            openTool={openTool}
+            patchLocation={patchLocation}
+            receiveContext={receiveContext}
+          />
         </ViewTransition>
         {filePreview && project && filePreview.projectId === project.id ? (
           <FilePreview target={filePreview} onClose={() => setFilePreview(null)} />
@@ -760,8 +507,8 @@ function AppWindow({
             onClose={() => setPreview(null)}
             onKeep={(url) => {
               setPreview(null);
-              void openBrowserSource(project.id, url).catch((error) =>
-                store.setState({ error: translateError(String(error)) }),
+              void openBrowserSource(project.id, url).catch((reason) =>
+                store.setState({ error: translateError(String(reason)) }),
               );
             }}
           />
@@ -891,92 +638,21 @@ function AppWindow({
         )
       }
       dialogs={
-        <>
-          <UpgradeHost />
-          {dialog?.kind === 'project' && dialog.project ? (
-            <ProjectForm project={dialog.project} onClose={() => setDialog(null)} />
-          ) : null}
-          {dialog?.kind === 'project' && !dialog.project ? (
-            <NewProjectWizard
-              mode={dialog.mode ?? 'personal'}
-              onClose={() => setDialog(null)}
-              onCreated={(id) => {
-                setDialog(null);
-                openProject(id);
-              }}
-            />
-          ) : null}
-          {dialog && dialog.kind in settingsSection ? (
-            <SettingsDialog
-              backend={backend}
-              initialSection={settingsSection[dialog.kind as keyof typeof settingsSection]}
-              onClose={() => setDialog(null)}
-            />
-          ) : null}
-          {dialog?.kind === 'search' && data ? (
-            <SearchDialog
-              onClose={() => setDialog(null)}
-              onNavigate={goToTarget}
-              {...(project ? { projectId: project.id } : {})}
-              commands={[
-                ...(project
-                  ? [
-                      {
-                        id: 'assistant',
-                        label: t('打开或关闭 AI 助手'),
-                        Icon: Bot,
-                        keys: enabledKeys(data?.settings.shortcuts, 'app.openAssistant'),
-                        run: () => toggleTool('assistant'),
-                      },
-                      {
-                        id: 'conversation',
-                        label: t('新对话'),
-                        Icon: MessageSquarePlus,
-                        keys: enabledKeys(data?.settings.shortcuts, 'app.newConversation'),
-                        run: () => {
-                          openTool('assistant');
-                          emit('capsio-new-conversation');
-                        },
-                      },
-                    ]
-                  : []),
-                {
-                  id: 'sidebar',
-                  label: sidebarOpen ? t('隐藏侧边栏') : t('显示侧边栏'),
-                  Icon: PanelLeft,
-                  keys: 'Mod+\\',
-                  run: () => setSidebarOpen((open) => !open),
-                },
-                {
-                  id: 'settings',
-                  label: t('设置'),
-                  Icon: Settings,
-                  run: () => setDialog({ kind: 'profile' }),
-                },
-                {
-                  id: 'models',
-                  label: t('模型设置'),
-                  Icon: Cpu,
-                  run: () => setDialog({ kind: 'models' }),
-                },
-                {
-                  id: 'shortcuts',
-                  label: t('快捷键'),
-                  Icon: Keyboard,
-                  keys: '?',
-                  run: () => setDialog({ kind: 'shortcuts' }),
-                },
-              ]}
-            />
-          ) : null}
-          {sharing && data ? (
-            <ShareProjectDialog
-              projectId={sharing}
-              onClose={() => setSharing(null)}
-              onShared={() => setSharing(null)}
-            />
-          ) : null}
-        </>
+        <AppDialogs
+          dialog={dialog}
+          setDialog={setDialog}
+          sharing={sharing}
+          setSharing={setSharing}
+          backend={backend}
+          data={data}
+          project={project}
+          sidebarOpen={sidebarOpen}
+          setSidebarOpen={setSidebarOpen}
+          openProject={openProject}
+          goToTarget={goToTarget}
+          toggleTool={toggleTool}
+          openTool={openTool}
+        />
       }
     >
       <SidebarSlotProvider slot={project ? resourceSlot : null}>
