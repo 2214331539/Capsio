@@ -247,6 +247,8 @@ export default function PdfReader({
       if (ticket === navigationTicket.current) setError(errorMessage(reason));
     }
   }
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
   // A paper opened on a saved page says so once, and offers the first page instead.
   const resumeToast = useRef<number | null>(null);
   useEffect(() => {
@@ -255,9 +257,9 @@ export default function PdfReader({
     resumedAt.current = 0;
     if (at < 2 || !takeResumeHint(assetId)) return;
     resumeToast.current = toast(t('已回到上次读到的第 {page} 页', { page: at }), {
-      action: { label: t('从头开始'), run: () => navigate(1) },
+      action: { label: t('从头开始'), run: () => navigateRef.current(1) },
     });
-  }, [document]);
+  }, [document, assetId]);
   useEffect(
     () => () => {
       if (resumeToast.current !== null) dismissToast(resumeToast.current);
@@ -321,9 +323,9 @@ export default function PdfReader({
   useEffect(
     () =>
       on('capsio-pdf-page', (target) => {
-        if (target?.paperId === paperId) navigate(target.page);
+        if (target?.paperId === paperId) navigateRef.current(target.page);
       }),
-    [paperId, document],
+    [paperId],
   );
   // A place asked for from the other version: scroll to it and mark it for a moment.
   const [spot, setSpot] = useState<(PdfSpot & { at: number }) | null>(null);
@@ -407,6 +409,7 @@ export default function PdfReader({
   }, []);
   useEffect(() => {
     let stale = false;
+    ++navigationTicket.current;
     let task: ReturnType<typeof getDocument> | undefined;
     setLoading(true);
     setError('');
@@ -444,10 +447,15 @@ export default function PdfReader({
       });
     return () => {
       stale = true;
-      ++navigationTicket.current;
       void task?.destroy();
     };
   }, [assetId, backend]);
+  useEffect(
+    () => () => {
+      ++navigationTicket.current;
+    },
+    [],
+  );
   useEffect(() => {
     setSelection('');
     const text = texts.current.get(page) ?? '';

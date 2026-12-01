@@ -68,9 +68,12 @@ export function Tour({
   onFinish(completed: boolean): void;
 }) {
   // Decided once the window around the tour is on screen.
+  const stepsRef = useRef(steps);
   const [shown, setShown] = useState<TourStep[] | null>(null);
   useLayoutEffect(() => {
-    setShown(steps.filter((step) => !step.target || document.querySelector(step.target)));
+    setShown(
+      stepsRef.current.filter((step) => !step.target || document.querySelector(step.target)),
+    );
     // The steps are fixed for one run of the tour.
   }, []);
   const [index, setIndex] = useState(0);

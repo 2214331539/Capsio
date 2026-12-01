@@ -166,13 +166,16 @@ export function ModelConnectionForm({
     },
     [],
   );
+  const verificationRef = useRef(value.verification);
+  verificationRef.current = value.verification;
+  const discoverRef = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
     invalidate();
-    setCapability(value.verification);
+    setCapability(verificationRef.current);
   }, [profileId]);
   // Signing in is enough to pick a model.
   useEffect(() => {
-    if (account && signedIn) void discover();
+    if (account && signedIn) void discoverRef.current();
   }, [account, signedIn]);
 
   function invalidate() {
@@ -262,6 +265,7 @@ export function ModelConnectionForm({
       if (ticket === generation.current) pending.current = false;
     }
   }
+  discoverRef.current = discover;
   async function save() {
     const chosen = models.find((m) => m.id === value.model);
     if (chosen?.available === false) {

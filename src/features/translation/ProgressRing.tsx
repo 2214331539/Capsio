@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Languages, PauseCircle } from 'lucide-react';
 import { t } from '../../i18n';
 import {
@@ -75,7 +75,9 @@ export function useTranslationStatus(
 ) {
   const [status, setStatus] = useState<Record<string, TranslationStatus>>({});
   const key = papers.map((paper) => `${paper.id}:${paper.fingerprint}`).join('|');
-  const wanted = useMemo(() => papers, [key]);
+  const wantedRef = useRef({ key, papers });
+  if (wantedRef.current.key !== key) wantedRef.current = { key, papers };
+  const wanted = wantedRef.current.papers;
   useEffect(() => {
     let live = true;
     const show = (fingerprint: string, value: TranslationStatus) =>

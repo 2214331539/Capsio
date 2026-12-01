@@ -1,5 +1,5 @@
 import type { Workspace } from '../domain/workspace';
-import { useEffect, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import { locationDefault, type UISession } from './session';
 import { type AppEvents, emit, on } from '../platform/events';
 import type { WorkContext } from '../domain/context';
@@ -17,25 +17,33 @@ import { t } from '../i18n';
  */
 export function useNavigationEvents({
   data,
-  windowMode,
   store,
   setUI,
   setPendingNote,
   setRecommendationsRequest,
 }: {
   data: Workspace | null;
-  windowMode: string;
+  windowMode?: string;
   store: WorkspaceStore;
   setUI: Dispatch<SetStateAction<UISession>>;
   setPendingNote: (note: { scope: string; id: string }) => void;
   setRecommendationsRequest: (request: { projectId: string; item?: string }) => void;
 }) {
+  const latest = useRef({ data, store, setUI, setPendingNote, setRecommendationsRequest });
+  latest.current = { data, store, setUI, setPendingNote, setRecommendationsRequest };
   useEffect(() => {
     const open = (source: WorkContext) => {
-      if (!source?.projectId || !data?.projects.some((p) => p.id === source.projectId)) return;
+      const {
+        data: currentData,
+        store: currentStore,
+        setUI: updateUI,
+        setPendingNote: markPendingNote,
+      } = latest.current;
+      if (!source?.projectId || !currentData?.projects.some((p) => p.id === source.projectId))
+        return;
       const w = source.workspace === 'projects' ? 'literature' : source.workspace;
       if (w === 'experiments' && (source.experimentId || source.workspaceRoot)) {
-        const target = data.experiments?.find(
+        const target = currentData.experiments?.find(
           (experiment) =>
             experiment.project === source.projectId &&
             (experiment.id === source.experimentId ||
@@ -43,20 +51,20 @@ export function useNavigationEvents({
         );
         if (target && !target.archived) selectExperiment(source.projectId!, target);
         else if (source.path) {
-          store.setState({ error: t('此材料的实验已移除或归档，请先恢复实验登记。') });
+          currentStore.setState({ error: t('此材料的实验已移除或归档，请先恢复实验登记。') });
           return;
         }
       }
       const run =
         w === 'experiments' && !source.path
-          ? data.runs.find(
+          ? currentData.runs.find(
               (item) => item.project === source.projectId && item.id === source.resourceId,
             )
           : undefined;
-      setUI((s) => ({
+      updateUI((s) => ({
         ...s,
         projectId: source.projectId!,
-        space: data.projects.find((p) => p.id === source.projectId)?.space ?? s.space,
+        space: currentData.projects.find((p) => p.id === source.projectId)?.space ?? s.space,
         locations: {
           ...s.locations,
           [source.projectId!]: {
@@ -80,10 +88,10 @@ export function useNavigationEvents({
         },
       }));
       if (w === 'notes' && source.resourceId)
-        setPendingNote({ scope: source.projectId, id: source.resourceId });
+        markPendingNote({ scope: source.projectId, id: source.resourceId });
       const { page, resourceId } = source;
       if (page && resourceId) {
-        const paper = data.papers.find((p) => p.id === resourceId);
+        const paper = currentData.papers.find((p) => p.id === resourceId);
         if (typeof paper?.assetId === 'string' || w === 'literature') {
           writeStorage(storageKeys.readerPage(String(paper?.assetId ?? resourceId)), String(page));
           requestAnimationFrame(() => emit('capsio-pdf-page', { paperId: resourceId, page }));
@@ -91,9 +99,10 @@ export function useNavigationEvents({
       }
     };
     const openRun = (detail: AppEvents['capsio-open-run']) => {
-      const target = data?.projects.find((p) => p.id === detail?.projectId);
+      const { data: currentData, setUI: updateUI } = latest.current;
+      const target = currentData?.projects.find((p) => p.id === detail?.projectId);
       if (!target || typeof detail?.runId !== 'string') return;
-      setUI((s) => ({
+      updateUI((s) => ({
         ...s,
         projectId: target.id,
         space: target.space,
@@ -109,9 +118,10 @@ export function useNavigationEvents({
       }));
     };
     const openBrowser = (detail: AppEvents['capsio-open-browser']) => {
-      const target = data?.projects.find((p) => p.id === detail?.projectId);
+      const { data: currentData, setUI: updateUI } = latest.current;
+      const target = currentData?.projects.find((p) => p.id === detail?.projectId);
       if (!target || typeof detail?.tabId !== 'string') return;
-      setUI((s) => ({
+      updateUI((s) => ({
         ...s,
         projectId: target.id,
         space: target.space,
@@ -128,9 +138,14 @@ export function useNavigationEvents({
     };
     // A brief's notice shows that project's recommendations, in its literature module.
     const openRecommended = (detail: AppEvents['capsio-open-recommendations']) => {
-      const target = data?.projects.find((p) => p.id === detail?.projectId);
+      const {
+        data: currentData,
+        setUI: updateUI,
+        setRecommendationsRequest: requestRecommendations,
+      } = latest.current;
+      const target = currentData?.projects.find((p) => p.id === detail?.projectId);
       if (!target) return;
-      setUI((s) => ({
+      updateUI((s) => ({
         ...s,
         projectId: target.id,
         space: target.space,
@@ -143,7 +158,7 @@ export function useNavigationEvents({
           },
         },
       }));
-      setRecommendationsRequest({ projectId: target.id, item: detail.item });
+      requestRecommendations({ projectId: target.id, item: detail.item });
     };
     const stops = [
       on('capsio-open-source', open),
@@ -152,5 +167,5 @@ export function useNavigationEvents({
       on('capsio-open-run', openRun),
     ];
     return () => stops.forEach((stop) => stop());
-  }, [data, windowMode]);
+  }, []);
 }

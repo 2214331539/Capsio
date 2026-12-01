@@ -32,6 +32,8 @@ export function BrowserPane({
   currentTab.current = tab;
   const syncLayout = useRef<(() => void) | null>(null);
   callback.current = onChanged;
+  const initialUrlRef = useRef(initialUrl);
+  initialUrlRef.current = initialUrl;
   useEffect(() => {
     let active = true;
     const receive = (next: BrowserTab) => {
@@ -47,7 +49,7 @@ export function BrowserPane({
         const t = tabs.find((t) => t.id === id);
         if (t) {
           receive(t);
-          const firstAddress = initialUrl?.trim() || DEFAULT_BROWSER_URL;
+          const firstAddress = initialUrlRef.current?.trim() || DEFAULT_BROWSER_URL;
           if (!t.url)
             void browserCommand<BrowserTab>({ op: 'navigate', id, address: firstAddress })
               .then(receive)

@@ -194,7 +194,14 @@ export function AssistantPanel({
     const chat =
       savedConversation && !unsaved ? asConversation(savedConversation) : localConversation;
     return { ...chat, modelSelection: chat.modelSelection ?? localConversation.modelSelection };
-  }, [savedConversation, unsaved, localConversation, chatTask?.saveError, chatTask?.questionSaved]);
+  }, [
+    savedConversation,
+    unsaved,
+    localConversation,
+    chatTask?.saveError,
+    chatTask?.questionSaved,
+    chatTask?.seed,
+  ]);
   const runtime = getAgentRuntime(store, agent);
   useSyncExternalStore(runtime.subscribe, runtime.getSnapshot);
   const activeTask = runtime.get(scope, conversation.id);
@@ -452,19 +459,20 @@ export function AssistantPanel({
   // A saved key has to survive a restart, so fill the field from this machine
   // instead of asking for it again.
   useEffect(() => {
+    let active = true;
     const ticket = ++keyTicket.current;
     void recallKey(settings.provider, settings.endpoint, settings.serviceId)
       .then((stored) => {
-        if (ticket === keyTicket.current)
+        if (active && ticket === keyTicket.current)
           setCredential({ slot: selectedSlot, key: stored, stored: !!stored });
       })
       .catch((reason) => {
-        if (ticket !== keyTicket.current) return;
+        if (!active || ticket !== keyTicket.current) return;
         setCredential({ slot: selectedSlot, key: '', stored: false });
         setError(safeError(reason));
       });
     return () => {
-      ++keyTicket.current;
+      active = false;
     };
   }, [
     recallKey,
@@ -1214,19 +1222,23 @@ export function AssistantPanel({
     setReplacing(null);
     await runRequest(next, replacing ?? undefined);
   }
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  const attachmentCountRef = useRef(attachments?.length ?? 0);
+  attachmentCountRef.current = attachments?.length ?? 0;
   // Regenerate: the question is back in the composer; send it once React has it. A
   // question with neither text nor files stays in the composer as an edit instead of sending later.
   useEffect(() => {
     if (!submitReplacement.current || !replacing) return;
     submitReplacement.current = false;
-    if (prompt.trim() || attachments?.length) void send();
+    if (prompt.trim() || attachmentCountRef.current) void sendRef.current();
     else composerRef.current?.focus();
   }, [prompt, replacing]);
   // "继续" after an interrupted turn, the same way: the word goes in, then it is sent.
   useEffect(() => {
     if (!submitContinue.current || prompt !== t('继续')) return;
     submitContinue.current = false;
-    void send();
+    void sendRef.current();
   }, [prompt]);
   /** A question asked again comes back with the files and skills it was sent with. */
   function restoreInputs(message: ChatMessage) {
@@ -1251,6 +1263,8 @@ export function AssistantPanel({
       settings.endpoint === selection.settings.endpoint &&
       settings.model === selection.settings.model &&
       settings.serviceId === selection.settings.serviceId);
+  const resumeTargetRef = useRef({ runtime, conversation, agentConnection });
+  resumeTargetRef.current = { runtime, conversation, agentConnection };
   useEffect(() => {
     if (
       !needsReconnect ||
@@ -1260,7 +1274,8 @@ export function AssistantPanel({
     )
       return;
     reconnected.current.add(conversation.id);
-    void runtime.resume(conversation, agentConnection);
+    const target = resumeTargetRef.current;
+    void target.runtime.resume(target.conversation, target.agentConnection);
   }, [needsReconnect, credentialsReady, settingsCurrent, conversation.id]);
 
   function selectConversation(
@@ -1397,13 +1412,15 @@ export function AssistantPanel({
     else if (command === 'stop') void interruptAgent();
   }
 
+  const selectConversationRef = useRef(selectConversation);
+  selectConversationRef.current = selectConversation;
   useEffect(
     () =>
       on('capsio-new-conversation', () => {
         if (!document.querySelector('.sf-dock-session:not([hidden]) .sf-assistant-panel')) return;
-        if (!conversationActionsDisabled) selectConversation('', '');
+        if (!conversationActionsDisabled) selectConversationRef.current('', '');
       }),
-    [conversationActionsDisabled, selectConversation],
+    [conversationActionsDisabled],
   );
 
   // Points a turn on the official models used: the balance before and after it.

@@ -178,17 +178,26 @@ export function LocalLiterature({
       setSession((current) => ({ ...current, active: requestedBrowser }));
     }
   }, [requestedBrowser, session.tabs]);
+  const newBrowserRef = useRef<{
+    onNewBrowserHandled?: () => void;
+    openWebTab: () => Promise<void>;
+  }>({ onNewBrowserHandled, openWebTab: async () => {} });
   useEffect(() => {
     if (!requestedNewBrowser) return;
-    onNewBrowserHandled?.();
-    void openWebTab().catch((e) => setError(errorMessage(e)));
+    newBrowserRef.current.onNewBrowserHandled?.();
+    void newBrowserRef.current.openWebTab().catch((e) => setError(errorMessage(e)));
   }, [requestedNewBrowser]);
   const [recommendationShown, setRecommendationShown] = useState<string | null>(null);
+  const recommendationsRef = useRef<{
+    recommendationFocus?: string;
+    onRecommendationsHandled?: () => void;
+    openRecommendations: () => void;
+  }>({ recommendationFocus, onRecommendationsHandled, openRecommendations: () => {} });
   useEffect(() => {
     if (!requestedRecommendations) return;
-    setRecommendationShown(recommendationFocus ?? null);
-    onRecommendationsHandled?.();
-    openRecommendations();
+    setRecommendationShown(recommendationsRef.current.recommendationFocus ?? null);
+    recommendationsRef.current.onRecommendationsHandled?.();
+    recommendationsRef.current.openRecommendations();
   }, [requestedRecommendations]);
   const [query, setQuery] = useState(''),
     [searchOpen, setSearchOpen] = useState(false),
@@ -293,7 +302,19 @@ export function LocalLiterature({
   const [selection, setSelection] = useState<WorkContext>();
   // A paper's highlights live in its record, which follows the PDF. The paper and its
   // translation share one, so a highlight made in either shows in both.
-  const records = useMemo(() => new Map<string, RecordStore>(), [library, project.id]);
+  const recordsCache = useRef<{
+    library: LibraryBackend;
+    projectId: string;
+    map: Map<string, RecordStore>;
+  } | null>(null);
+  if (
+    !recordsCache.current ||
+    recordsCache.current.library !== library ||
+    recordsCache.current.projectId !== project.id
+  ) {
+    recordsCache.current = { library, projectId: project.id, map: new Map() };
+  }
+  const records = recordsCache.current.map;
   function recordFor(id: string | undefined) {
     if (!id || !library.record || !library.saveRecord) return undefined;
     let store = records.get(id);
@@ -344,8 +365,9 @@ export function LocalLiterature({
     }
   }
   const requestedPath = scan.papers.find((p) => p.id === requestedPaper)?.path;
+  const openPathRef = useRef<(path: string) => Promise<void>>(async () => {});
   useEffect(() => {
-    if (requestedPath) void open(requestedPath);
+    if (requestedPath) void openPathRef.current(requestedPath);
   }, [requestedPath, requestedPaper]);
   const selectedEntry = scan.entries.find((e) => e.path === selected);
   const directory = selectedEntry?.directory ? selected : parent(selected);
@@ -390,7 +412,6 @@ export function LocalLiterature({
     });
     return () => {
       alive.current = false;
-      ++generation.current;
       void events.then((stop) => stop());
       void browserLayout({ op: 'hideAll' }).catch(() => {});
     };
@@ -423,7 +444,16 @@ export function LocalLiterature({
       ...(active?.kind === 'text' && active.path ? { path: active.path } : {}),
       ...(active?.kind === 'web' ? { browser: { tabId: active.id, url: active.url ?? '' } } : {}),
     });
-  }, [active?.id, active?.kind, active?.title, active?.url, project.id, viewActive]);
+  }, [
+    active?.id,
+    active?.kind,
+    active?.title,
+    active?.url,
+    active?.paperId,
+    active?.path,
+    project.id,
+    viewActive,
+  ]);
   useEffect(() => {
     const listener = browserEvents('browser-created', (tab) => {
       if (tab.projectId !== project.id) return;
@@ -513,6 +543,7 @@ export function LocalLiterature({
       } else await library.external(project.id, path, true);
     });
   }
+  openPathRef.current = open;
   const undoMoves = useRef<(moves: { from: string; to: string }[]) => Promise<void>>(
     async () => {},
   );
@@ -622,6 +653,7 @@ export function LocalLiterature({
       active: tab.id,
     }));
   }
+  newBrowserRef.current = { onNewBrowserHandled, openWebTab };
   async function newWeb() {
     await run(openWebTab);
   }
@@ -679,6 +711,11 @@ export function LocalLiterature({
       return { ...s, tabs: [...s.tabs, tab], active: tab.id };
     });
   }
+  recommendationsRef.current = {
+    recommendationFocus,
+    onRecommendationsHandled,
+    openRecommendations,
+  };
   /** Opens a paper the recommendations just added, rescanning if it is not listed yet. */
   async function openAddedPaper(id: string) {
     const listed = scan.papers.find((paper) => paper.id === id);

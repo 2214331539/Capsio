@@ -33,12 +33,14 @@ export function ExecutionPanel({
   const followLog = useRef(true);
   // The log follows its end; scrolling up lets go and offers the way back.
   const [behind, setBehind] = useState(false);
+  const runId = run?.id;
+  const runStatus = run?.status;
   useEffect(() => {
-    if (!run || tab !== 'logs' || !outputRevision) return;
+    if (!runId || tab !== 'logs' || !outputRevision) return;
     let alive = true;
     const ticket = ++logTicket.current;
     void experimentApi
-      .log(run.id)
+      .log(runId)
       .then((text) => {
         if (alive && ticket === logTicket.current) setLog(text);
       })
@@ -48,7 +50,7 @@ export function ExecutionPanel({
     return () => {
       alive = false;
     };
-  }, [run?.id, tab, outputRevision]);
+  }, [runId, tab, outputRevision]);
   useEffect(() => {
     if (followLog.current && logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [log]);
@@ -60,32 +62,32 @@ export function ExecutionPanel({
     setStopping(false);
     followLog.current = true;
     setBehind(false);
-    if (!run) return;
+    if (!runId) return;
     let alive = true;
     let timer: ReturnType<typeof setTimeout>;
     async function read() {
       try {
         if (tab === 'logs') {
           const ticket = ++logTicket.current;
-          const text = await experimentApi.log(run!.id);
+          const text = await experimentApi.log(runId!);
           if (alive && ticket === logTicket.current) setLog(text);
         }
         if (tab === 'artifacts') {
-          const result = await experimentApi.artifacts(run!.id);
+          const result = await experimentApi.artifacts(runId!);
           if (alive) setFiles(result.filter((f) => f.kind === 'file'));
         }
         if (alive) setError('');
       } catch (e) {
         if (alive) setError(errorMessage(e));
       }
-      if (alive && run!.status === 'running') timer = setTimeout(() => void read(), 1000);
+      if (alive && runStatus === 'running') timer = setTimeout(() => void read(), 1000);
     }
     void read();
     return () => {
       alive = false;
       clearTimeout(timer);
     };
-  }, [run?.id, run?.status, tab, revision]);
+  }, [runId, runStatus, tab, revision]);
   if (!run) return <p className="sf-experiment-empty">{t('尚无本地运行')}</p>;
   return (
     <div className="sf-execution-panel">

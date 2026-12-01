@@ -469,13 +469,15 @@ function AppWindow({
   }, [openTool]);
   // Notices are for what finished out of sight: another project, a closed assistant, or a
   // window in the tray.
+  const watchedProjectId = project?.id ?? null;
   useEffect(() => {
-    const watched = project && ui.dockOpen && ui.dock === 'assistant' ? project.id : null;
+    const watched =
+      watchedProjectId && ui.dockOpen && ui.dock === 'assistant' ? watchedProjectId : null;
     const sync = () => watchAssistant(document.hidden ? null : watched);
     sync();
     document.addEventListener('visibilitychange', sync);
     return () => document.removeEventListener('visibilitychange', sync);
-  }, [project?.id, ui.dockOpen, ui.dock]);
+  }, [watchedProjectId, ui.dockOpen, ui.dock]);
   // The assistant opens "账号与订阅" when the official models refuse a request.
   useEffect(
     () =>

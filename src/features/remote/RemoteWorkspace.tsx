@@ -225,13 +225,20 @@ export function RemoteWorkspace({
       if (!quiet || disconnected(reason)) fail(reason);
     }
   }
+  const placeRef = useRef(place);
+  placeRef.current = place;
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  const placeConnectionId = place?.connection.id;
+  const placeFolder = place?.folder;
   useEffect(() => {
-    if (!place) return;
+    const current = placeRef.current;
+    if (!current || !placeConnectionId || !placeFolder) return;
     setEntries({});
-    void load(place.folder);
-    for (const path of place.expanded) void load(path);
+    void loadRef.current(placeFolder);
+    for (const path of current.expanded) void loadRef.current(path);
     // A new connection or folder reads afresh; expanding reads on its own.
-  }, [place?.connection.id, place?.folder]);
+  }, [placeConnectionId, placeFolder]);
   // The server changes behind the tree (terminal commands, other tools). Open folders are read
   // again when the window comes back, when the pointer returns to the tree and every 15 s while
   // the page is visible; each listing is an SSH round trip, so not more often than every 3 s.
@@ -244,7 +251,7 @@ export function RemoteWorkspace({
     for (const path of place.expanded) if (entries[path] !== undefined) void load(path, true);
   };
   useEffect(() => {
-    if (!place || !viewActive) return;
+    if (!placeConnectionId || !placeFolder || !viewActive) return;
     const refresh = () => refreshTree.current();
     const timer = window.setInterval(refresh, 15_000);
     window.addEventListener('focus', refresh);
@@ -254,7 +261,7 @@ export function RemoteWorkspace({
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [place?.connection.id, place?.folder, viewActive]);
+  }, [placeConnectionId, placeFolder, viewActive]);
 
   async function connect(event?: FormEvent, chosen = target, secret?: string) {
     event?.preventDefault();
@@ -465,16 +472,21 @@ export function RemoteWorkspace({
   }
 
   // The AI sees the open file on the host.
+  const onContextRef = useRef(onContext);
+  onContextRef.current = onContext;
+  const connectionId = connection?.id;
+  const connectionTarget = connection?.target;
+  const activeRemotePath = place?.active;
   useEffect(() => {
-    if (!viewActive || !connection) return;
-    onContext({
+    if (!viewActive || !connectionId || !connectionTarget) return;
+    onContextRef.current({
       projectId: project.id,
       workspace: 'remote',
-      title: place?.active ? nameOf(place.active) : connection.target,
-      resourceId: place?.active ?? undefined,
-      path: place?.active ?? undefined,
+      title: activeRemotePath ? nameOf(activeRemotePath) : connectionTarget,
+      resourceId: activeRemotePath ?? undefined,
+      path: activeRemotePath ?? undefined,
     });
-  }, [viewActive, connection?.id, place?.active]);
+  }, [viewActive, connectionId, connectionTarget, activeRemotePath, project.id]);
 
   const items = (path: string): TreeItem[] => {
     const list = entries[path];

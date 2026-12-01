@@ -106,12 +106,15 @@ export function PdfPageSurface({
   // canvas would show for a moment at the old size.
   const retiring = useRef<{ node: HTMLDivElement; scale: number; dispose(): void } | null>(null);
   const scale = Math.max(0.25, Math.min(3, width / base.width)) * zoom;
+  const titleRef = useRef(title);
+  titleRef.current = title;
   useLayoutEffect(() => {
+    const host = surface.current;
     return () => {
       painted.current?.dispose();
       painted.current = null;
       retiring.current = null;
-      surface.current?.replaceChildren();
+      host?.replaceChildren();
     };
   }, [document, page, visible]);
   useLayoutEffect(() => {
@@ -129,7 +132,7 @@ export function PdfPageSurface({
     const frame = dom.createElement('div');
     frame.className = 'pdf-page-frame';
     const node = dom.createElement('canvas');
-    node.setAttribute('aria-label', t('{title} 第 {page} 页', { title, page }));
+    node.setAttribute('aria-label', t('{title} 第 {page} 页', { title: titleRef.current, page }));
     const textNode = dom.createElement('div');
     textNode.className = 'textLayer';
     textNode.tabIndex = -1;

@@ -121,14 +121,14 @@ export function MarkdownLiveEditor({
   const insertRef = useRef(insertImages);
   insertRef.current = insertImages;
 
-  function editorKeymap() {
+  function editorKeymap(activeShortcuts = shortcuts) {
     const custom: { key: string; run: () => boolean }[] = [];
     const binding = (
       command: Parameters<typeof bindingFor>[1],
       fallback: string,
       run: () => boolean,
     ) => {
-      const current = bindingFor(shortcuts, command);
+      const current = bindingFor(activeShortcuts, command);
       const keys = shortcutToCodeMirror(
         current?.enabled === false ? '' : (current?.keys ?? fallback),
       );
@@ -153,9 +153,12 @@ export function MarkdownLiveEditor({
     });
     return [...custom, ...searchKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab];
   }
+  const editorInitRef = useRef({ value, disabled, ariaLabel, editorKeymap });
+  editorInitRef.current = { value, disabled, ariaLabel, editorKeymap };
 
   useEffect(() => {
     if (useFallback || !host.current) return;
+    const init = editorInitRef.current;
     const preview = livePreview(images, (url) => {
       if (/^capsio-page:\d+$/.test(url)) callbacks.current.onPage?.(Number(url.split(':')[1]));
       else if (/^https?:\/\//i.test(url))
@@ -173,7 +176,7 @@ export function MarkdownLiveEditor({
     });
     const view = new EditorView({
       state: EditorState.create({
-        doc: value,
+        doc: init.value,
         extensions: [
           markdown({ base: markdownLanguage }),
           history(),
@@ -183,12 +186,12 @@ export function MarkdownLiveEditor({
           preview,
           EditorView.lineWrapping,
           editable.current.of([
-            EditorView.editable.of(!disabled),
-            EditorState.readOnly.of(disabled),
+            EditorView.editable.of(!init.disabled),
+            EditorState.readOnly.of(init.disabled),
           ]),
           EditorView.contentAttributes.of({
             role: 'textbox',
-            'aria-label': ariaLabel,
+            'aria-label': init.ariaLabel,
             'aria-multiline': 'true',
             spellcheck: 'false',
           }),
@@ -225,7 +228,7 @@ export function MarkdownLiveEditor({
               return true;
             },
           }),
-          keymapCompartment.current.of(keymap.of(editorKeymap())),
+          keymapCompartment.current.of(keymap.of(init.editorKeymap())),
           EditorView.updateListener.of((update) => {
             if (!update.docChanged) return;
             for (const marker of uploads.current) {
@@ -243,7 +246,7 @@ export function MarkdownLiveEditor({
     });
     viewRef.current = view;
     setHeadings(view.state.field(preview).document.headings);
-    (view.contentDOM as HTMLDivElement & { value?: string }).value = value;
+    (view.contentDOM as HTMLDivElement & { value?: string }).value = init.value;
     return () => {
       viewRef.current = null;
       view.destroy();
@@ -252,7 +255,9 @@ export function MarkdownLiveEditor({
 
   useEffect(() => {
     viewRef.current?.dispatch({
-      effects: keymapCompartment.current.reconfigure(keymap.of(editorKeymap())),
+      effects: keymapCompartment.current.reconfigure(
+        keymap.of(editorInitRef.current.editorKeymap(shortcuts)),
+      ),
     });
   }, [shortcuts]);
 

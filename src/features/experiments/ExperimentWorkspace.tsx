@@ -296,6 +296,8 @@ export function ExperimentWorkspace({
     wasRunning.current = false;
     setOutcome(null);
   }, [experiment?.id]);
+  const latestRunStatusRef = useRef(ownRuns[0]?.status);
+  latestRunStatusRef.current = ownRuns[0]?.status;
   useEffect(() => {
     if (running) {
       wasRunning.current = true;
@@ -304,7 +306,7 @@ export function ExperimentWorkspace({
     }
     if (!wasRunning.current) return;
     wasRunning.current = false;
-    const status = ownRuns[0]?.status;
+    const status = latestRunStatusRef.current;
     const next = status === 'completed' ? 'done' : status === 'failed' ? 'failed' : null;
     if (!next) return;
     setOutcome(next);
@@ -312,10 +314,12 @@ export function ExperimentWorkspace({
     return () => clearTimeout(timer);
   }, [running]);
   const handledRun = useRef<string | null>(null);
+  const catalogRef = useRef(catalog);
+  catalogRef.current = catalog;
   useEffect(() => {
     if (selectedRunId && handledRun.current !== selectedRunId) {
       const run = executions.find((r) => r.id === selectedRunId && r.project === project.id);
-      const target = catalog.find(
+      const target = catalogRef.current.find(
         (e) => e.id === run?.experimentId || (e.root && e.root === run?.workspaceRoot),
       );
       if (target && target.id !== experiment?.id) selectExperiment(project.id, target);
@@ -326,11 +330,13 @@ export function ExperimentWorkspace({
     }
   }, [selectedRunId, project.id, executions, experiment?.id]);
   // Older locations name a page; the workbench shows each as a tab or a side view.
+  const legacyViewRef = useRef({ openPath, showSide, onView });
+  legacyViewRef.current = { openPath, showSide, onView };
   useEffect(() => {
     if (view === 'files' || !code.ready) return;
-    if (view === 'runs') openPath(RUNS_TAB);
-    else if (view === 'versions') showSide('scm');
-    onView('files');
+    if (view === 'runs') legacyViewRef.current.openPath(RUNS_TAB);
+    else if (view === 'versions') legacyViewRef.current.showSide('scm');
+    legacyViewRef.current.onView('files');
   }, [view, code.ready]);
   // A background environment task keeps one message until it ends, then says how it went.
   const taskToasts = useRef(new Map<string, number>());
@@ -383,9 +389,12 @@ export function ExperimentWorkspace({
       alive.current = false;
     };
   }, []);
+  const activeExperimentId = experiment?.id;
+  const experimentName = experiment?.name;
+  const experimentPurpose = experiment?.purpose;
   useEffect(() => {
     // The run records tab names the selected run itself.
-    if (!viewActive || !code.ready || !experiment || currentPath === RUNS_TAB) return;
+    if (!viewActive || !code.ready || !activeExperimentId || currentPath === RUNS_TAB) return;
     if (filePath)
       onContext({
         projectId: project.id,
@@ -393,17 +402,17 @@ export function ExperimentWorkspace({
         title: filePath,
         path: filePath,
         workspaceRoot: root,
-        experimentId: experiment.id,
+        experimentId: activeExperimentId,
         text: getFileSession(backend, project.id, filePath, root).getSnapshot().content,
       });
     else
       onContext({
         projectId: project.id,
         workspace: 'experiments',
-        title: experiment.name,
+        title: experimentName ?? '',
         workspaceRoot: root,
-        experimentId: experiment.id,
-        text: experiment.purpose,
+        experimentId: activeExperimentId,
+        text: experimentPurpose ?? '',
       });
   }, [
     currentPath,
@@ -414,9 +423,9 @@ export function ExperimentWorkspace({
     viewActive,
     root,
     code.ready,
-    experiment?.id,
-    experiment?.name,
-    experiment?.purpose,
+    activeExperimentId,
+    experimentName,
+    experimentPurpose,
   ]);
   async function run(configuration = config) {
     if (!code.ready || !experiment) return;

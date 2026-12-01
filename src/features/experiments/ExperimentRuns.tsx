@@ -83,21 +83,23 @@ export function ExperimentRuns({
       .join('\n'),
     text(selected?.conclusion),
   ].join('\n\n');
+  const selectedRunId = selected?.id;
+  const selectedName = selected?.name;
   useEffect(() => {
-    if (viewActive && selected)
+    if (viewActive && selectedRunId)
       onContext({
         projectId: project.id,
         workspace: 'experiments',
-        resourceId: selected.id,
-        title: text(selected.name),
+        resourceId: selectedRunId,
+        title: text(selectedName),
         experimentId,
         workspaceRoot: execution?.workspaceRoot,
         text: contextText,
       });
   }, [
     project.id,
-    selected?.id,
-    selected?.name,
+    selectedRunId,
+    selectedName,
     contextText,
     onContext,
     viewActive,

@@ -82,6 +82,7 @@ export function useCodeWorkspace(project: Project, experiment?: Experiment) {
       window.removeEventListener('focus', refresh);
     };
   }, [project.id, refresh]);
+  const experimentId = experiment?.id;
   useEffect(() => {
     if (!gitApi.available()) return;
     let alive = true;
@@ -94,9 +95,9 @@ export function useCodeWorkspace(project: Project, experiment?: Experiment) {
         setLoaded({ key, snapshot: value });
         setError(value.error ?? '');
         if (root !== value.root) selectCodeRoot(project.id, value.root);
-        if (experiment && selected !== experiment.id)
+        if (experimentId && selected !== experimentId)
           codeContext.setState((state) => ({
-            experiments: { ...state.experiments, [project.id]: experiment.id },
+            experiments: { ...state.experiments, [project.id]: experimentId },
           }));
       })
       .catch((e) => {
@@ -111,7 +112,7 @@ export function useCodeWorkspace(project: Project, experiment?: Experiment) {
     return () => {
       alive = false;
     };
-  }, [project.id, project.path, project.repo, root, revision, key, experiment?.id, selected]);
+  }, [project.id, project.path, project.repo, root, revision, key, experimentId, selected]);
   const snapshot = loaded?.key === key && loaded.snapshot.root === root ? loaded.snapshot : null;
   return { root, snapshot, ready: !gitApi.available() || !!snapshot, error, loading, refresh };
 }

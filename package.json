@@ -21,7 +21,7 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "check": "tsc --noEmit",
-    "lint": "eslint src",
+    "lint": "eslint src --max-warnings=0",
     "test": "vitest run",
     "pretest:ui": "node scripts/prepare-icons.mjs && node scripts/prepare-pdf.mjs",
     "test:ui": "node scripts/verify-ui.mjs",

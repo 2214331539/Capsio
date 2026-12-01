@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { Button } from '../../components/primitives';
 import { t, translateError } from '../../i18n';
@@ -47,7 +47,7 @@ export function ChatGPTAccount({
   const report = useRef(onAccount);
   report.current = onAccount;
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
     try {
       const current = await backend.account();
       setAccount(current);
@@ -59,7 +59,7 @@ export function ChatGPTAccount({
         (previous) => previous ?? { signedIn: false, email: null, plan: null, waiting: false },
       );
     }
-  }
+  }, [backend]);
   useEffect(() => {
     let live = true;
     void refresh();
@@ -76,7 +76,7 @@ export function ChatGPTAccount({
       live = false;
       void stop.then((unlisten) => unlisten());
     };
-  }, [backend]);
+  }, [backend, refresh]);
 
   async function act(work: () => Promise<void>, waiting = false) {
     setBusy(true);

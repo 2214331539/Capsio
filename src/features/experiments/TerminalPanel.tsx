@@ -192,8 +192,10 @@ function controller(info: TerminalInfo, onError: (error: string) => void) {
 }
 function TerminalSurface({ info, onError }: { info: TerminalInfo; onError(error: string): void }) {
   const host = useRef<HTMLDivElement>(null);
+  const terminalInitRef = useRef({ info, onError });
+  terminalInitRef.current = { info, onError };
   useEffect(() => {
-    const view = controller(info, onError);
+    const view = controller(terminalInitRef.current.info, terminalInitRef.current.onError);
     host.current?.append(view.element);
     const theme = () => {
       view.terminal.options.theme = terminalTheme();

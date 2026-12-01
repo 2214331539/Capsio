@@ -95,7 +95,7 @@ export function useToasts() {
   );
 }
 
-function lifetime(item: Toast) {
+function lifetime(item: Pick<Toast, 'duration' | 'tone' | 'progress' | 'action'>) {
   if (item.duration !== undefined) return item.duration;
   if (item.tone === 'error' || item.progress !== undefined) return Infinity;
   return item.action ? WITH_ACTION : AUTO;
@@ -103,10 +103,11 @@ function lifetime(item: Toast) {
 
 function ToastView({ item }: { item: Toast }) {
   const paused = useRef(false);
+  const { duration, tone, progress, action } = item;
   const remaining = useRef(lifetime(item));
   useEffect(() => {
-    remaining.current = lifetime(item);
-  }, [item.duration, item.tone, item.progress, item.action]);
+    remaining.current = lifetime({ duration, tone, progress, action });
+  }, [duration, tone, progress, action]);
   useEffect(() => {
     if (item.leaving || !Number.isFinite(remaining.current)) return;
     let last = performance.now();

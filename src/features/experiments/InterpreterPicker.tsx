@@ -72,11 +72,13 @@ export function InterpreterPicker({
     state.tasks.find((task) => task.experimentId === experiment.id && task.status === 'running'),
   );
   const alive = useRef(true);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     alive.current = true;
     void (async () => {
       try {
-        if (!(await ensureExecutionTrust(projectId, experiment.id))) return onClose();
+        if (!(await ensureExecutionTrust(projectId, experiment.id))) return onCloseRef.current();
         const found = await developmentApi.python<{
           interpreters: Interpreter[];
           condaAvailable: boolean;
@@ -100,7 +102,7 @@ export function InterpreterPicker({
     return () => {
       alive.current = false;
     };
-  }, [projectId, experiment.id, root]);
+  }, [projectId, experiment.id, root, backend]);
   async function perform(operation: () => Promise<void>) {
     setBusy(true);
     setError('');

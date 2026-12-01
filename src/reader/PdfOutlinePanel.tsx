@@ -110,9 +110,14 @@ export function PdfOutlinePanel({
       });
     return () => {
       controller.abort();
-      ++session.current;
     };
   }, [pdf, fingerprint, reload]);
+  useEffect(
+    () => () => {
+      ++session.current;
+    },
+    [],
+  );
 
   useEffect(() => {
     let stale = false;

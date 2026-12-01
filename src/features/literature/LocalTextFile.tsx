@@ -51,10 +51,13 @@ export function LocalTextFile({
   }, [library, path, project]);
   useEffect(() => {
     void load();
-    return () => {
-      ++generation.current;
-    };
   }, [load]);
+  useEffect(
+    () => () => {
+      ++generation.current;
+    },
+    [],
+  );
   return (
     <div className="local-text-file">
       <div className="local-text-toolbar">

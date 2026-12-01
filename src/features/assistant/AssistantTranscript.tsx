@@ -176,7 +176,15 @@ export function AssistantTranscript({
   useEffect(() => {
     const pane = messagesRef.current;
     if (pane && pinnedToBottom.current) pane.scrollTop = pane.scrollHeight;
-  }, [messages.length, conversation.id, agentState.agentText, agentPending, busy, chatTask?.text]);
+  }, [
+    messages.length,
+    conversation.id,
+    agentState.agentText,
+    agentPending,
+    busy,
+    chatTask?.text,
+    pinnedToBottom,
+  ]);
   useEffect(() => {
     if (typeof ResizeObserver === 'undefined' || !transcriptRef.current) return;
     const observer = new ResizeObserver(() => {
@@ -185,7 +193,7 @@ export function AssistantTranscript({
     });
     observer.observe(transcriptRef.current);
     return () => observer.disconnect();
-  }, []);
+  }, [pinnedToBottom]);
   const toBottom = () => {
     const pane = messagesRef.current;
     if (!pane) return;

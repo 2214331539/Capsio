@@ -197,9 +197,11 @@ export function Recommendations({
   }
   // The one being read, and the next one so it is ready when reached.
   const next = current ? entries[entries.indexOf(current) + 1] : undefined;
+  const wantPairRef = useRef({ current, next, want });
+  wantPairRef.current = { current, next, want };
   useEffect(() => {
-    want(current ?? undefined);
-    want(next);
+    wantPairRef.current.want(wantPairRef.current.current ?? undefined);
+    wantPairRef.current.want(wantPairRef.current.next);
   }, [current?.id, next?.id]);
   function retry(item: Recommendation) {
     asked.current.delete(item.id);

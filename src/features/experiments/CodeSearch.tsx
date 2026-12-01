@@ -75,16 +75,20 @@ export function CodeSearch({
     if (active) input.current?.focus();
   }, [active]);
   useEffect(() => {
+    generation.current++;
     setBusy(false);
     setHits([]);
     setSearched(false);
     setSkipped(0);
     setLimited(false);
     setError('');
-    return () => {
-      generation.current++;
-    };
   }, [projectId, root, backend]);
+  useEffect(
+    () => () => {
+      generation.current++;
+    },
+    [],
+  );
   function stop() {
     generation.current++;
     setBusy(false);

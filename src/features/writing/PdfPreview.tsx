@@ -213,11 +213,22 @@ export function PdfPreview({
     for (let n = 1; n < number; n++) offset += (sizes[n - 1]?.height ?? 0) * scale + 16;
     return offset;
   };
+  const highlightScrollRef = useRef({ highlight, sizes, scale, top });
+  highlightScrollRef.current = { highlight, sizes, scale, top };
   useEffect(() => {
     const element = scroller.current;
-    if (!highlight || !element || !sizes[highlight.page - 1]) return;
+    const {
+      highlight: activeHighlight,
+      sizes: pageSizes,
+      scale: pageScale,
+      top: pageTop,
+    } = highlightScrollRef.current;
+    if (!activeHighlight || !element || !pageSizes[activeHighlight.page - 1]) return;
     element.scrollTo({
-      top: Math.max(0, top(highlight.page) + highlight.y * scale - element.clientHeight / 3),
+      top: Math.max(
+        0,
+        pageTop(activeHighlight.page) + activeHighlight.y * pageScale - element.clientHeight / 3,
+      ),
       behavior: 'smooth',
     });
   }, [highlight?.at]);

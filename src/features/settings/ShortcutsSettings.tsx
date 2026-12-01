@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { Check, RotateCcw, Trash2 } from 'lucide-react';
 import { Button } from '../../components/primitives';
@@ -65,14 +65,18 @@ export function ShortcutsSettings({ onDirtyChange }: { onDirtyChange?: (dirty: b
     return () => window.removeEventListener('keydown', onKey, true);
   }, [capturing]);
 
+  const hasData = !!data;
+  const storedShortcuts = data?.settings.shortcuts;
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
   useEffect(() => {
-    if (!data) return;
-    const next = cloneShortcutSettings(data.settings.shortcuts).bindings;
-    if (!dirty) {
+    if (!hasData) return;
+    const next = cloneShortcutSettings(storedShortcuts).bindings;
+    if (!dirtyRef.current) {
       setDraft(next);
       setSaved(next);
     }
-  }, [data?.settings.shortcuts]);
+  }, [hasData, storedShortcuts]);
 
   async function save() {
     if (conflicts.size) {

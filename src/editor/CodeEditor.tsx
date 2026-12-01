@@ -99,6 +99,10 @@ export function CodeEditor({
   const cursorCallback = useRef(onCursor);
   cursorCallback.current = onCursor;
   const shortcutsKeymap = useRef(new Compartment());
+  const shortcutsRef = useRef(shortcuts);
+  shortcutsRef.current = shortcuts;
+  const extraRef = useRef(extra);
+  extraRef.current = extra;
   useEffect(() => {
     if (!host.current) return;
     const path = session.path.toLowerCase();
@@ -119,7 +123,7 @@ export function CodeEditor({
       fallback: string,
       run: (view: EditorView) => boolean,
     ) => {
-      const current = bindingFor(shortcuts, command);
+      const current = bindingFor(shortcutsRef.current, command);
       const key = shortcutToCodeMirror(
         current?.enabled === false ? '' : (current?.keys ?? fallback),
       );
@@ -144,7 +148,7 @@ export function CodeEditor({
       history(),
       syntaxHighlighting(highlighting),
       language,
-      extra ?? [],
+      extraRef.current ?? [],
       theme,
       search({ top: true }),
       wrap.of(session.editorWrap ? EditorView.lineWrapping : []),

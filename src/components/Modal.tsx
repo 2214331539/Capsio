@@ -99,7 +99,7 @@ export function Modal({
         if (trigger?.isConnected) trigger.focus({ preventScroll: true });
       });
     };
-  }, []);
+  }, [trigger]);
   function close() {
     if (busy || discard) return;
     if (dirty) setDiscard(true);

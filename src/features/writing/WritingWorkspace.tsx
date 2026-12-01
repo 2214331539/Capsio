@@ -269,12 +269,14 @@ function WritingWorkspaceView({
   // A file of a manuscript opened from the project files view goes to that manuscript,
   // where it compiles and shows the PDF.
   const folders = manuscripts.map((item) => `${item.id}\n${item.folder}`).join('\n');
+  const manuscriptPickerRef = useRef({ manuscripts, choose });
+  manuscriptPickerRef.current = { manuscripts, choose };
   useEffect(() => {
     if (choice !== '*' || !activePath) return;
-    const owner = manuscripts.find(
+    const owner = manuscriptPickerRef.current.manuscripts.find(
       (item) => item.folder && activePath.startsWith(item.folder + '/'),
     );
-    if (owner) choose(owner.id);
+    if (owner) manuscriptPickerRef.current.choose(owner.id);
   }, [activePath, choice, folders]); // `folders` stands for `manuscripts`
   const [side, setSide] = useState<Side>('files');
   const [layout, setLayoutState] = useState(() => remembered(storageKeys.writingLayout, 'split'));
@@ -320,6 +322,8 @@ function WritingWorkspaceView({
     wasRunning.current = false;
     setOutcome(null);
   }, [key]);
+  const buildOutcomeRef = useRef({ error: build.error, status: build.result?.status });
+  buildOutcomeRef.current = { error: build.error, status: build.result?.status };
   useEffect(() => {
     if (build.running) {
       wasRunning.current = true;
@@ -328,9 +332,9 @@ function WritingWorkspaceView({
     }
     if (!wasRunning.current) return;
     wasRunning.current = false;
-    const status = build.result?.status;
+    const { error: buildError, status } = buildOutcomeRef.current;
     const next =
-      build.error || status === 'failed' ? 'failed' : status === 'success' ? 'done' : null;
+      buildError || status === 'failed' ? 'failed' : status === 'success' ? 'done' : null;
     if (!next) return;
     setOutcome(next);
     const timer = setTimeout(() => setOutcome(null), 2400);
