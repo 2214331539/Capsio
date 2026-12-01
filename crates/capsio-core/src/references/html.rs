@@ -75,9 +75,15 @@ pub fn to_markdown(html: &str) -> String {
     let mut links: Vec<Option<String>> = vec![];
     let mut pre = 0usize;
     let mut rest = html;
-    let push = |buffers: &mut Vec<String>, text: &str| buffers.last_mut().unwrap().push_str(text);
+    let push = |buffers: &mut Vec<String>, text: &str| {
+        if let Some(out) = buffers.last_mut() {
+            out.push_str(text);
+        }
+    };
     let block = |buffers: &mut Vec<String>| {
-        let out = buffers.last_mut().unwrap();
+        let Some(out) = buffers.last_mut() else {
+            return;
+        };
         let trimmed = out.trim_end_matches(' ').len();
         out.truncate(trimmed);
         if !out.is_empty() && !out.ends_with("\n\n") {
@@ -137,26 +143,28 @@ pub fn to_markdown(html: &str) -> String {
                     }
                     _ => "- ".to_string(),
                 };
-                let out = buffers.last_mut().unwrap();
-                if !out.is_empty() && !out.ends_with('\n') {
-                    out.push('\n');
+                if let Some(out) = buffers.last_mut() {
+                    if !out.is_empty() && !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    out.push_str(&"  ".repeat(depth));
+                    out.push_str(&marker);
                 }
-                out.push_str(&"  ".repeat(depth));
-                out.push_str(&marker);
             }
             ("blockquote", false) => {
                 block(&mut buffers);
                 buffers.push(String::new());
             }
             ("blockquote", true) if buffers.len() > 1 => {
-                let inner = buffers.pop().unwrap();
-                let quoted: Vec<String> = inner
-                    .trim()
-                    .lines()
-                    .map(|line| format!("> {line}").trim_end().to_string())
-                    .collect();
-                push(&mut buffers, &quoted.join("\n"));
-                block(&mut buffers);
+                if let Some(inner) = buffers.pop() {
+                    let quoted: Vec<String> = inner
+                        .trim()
+                        .lines()
+                        .map(|line| format!("> {line}").trim_end().to_string())
+                        .collect();
+                    push(&mut buffers, &quoted.join("\n"));
+                    block(&mut buffers);
+                }
             }
             ("strong" | "b", _) => push(&mut buffers, "**"),
             ("em" | "i", _) => push(&mut buffers, "*"),
@@ -187,8 +195,9 @@ pub fn to_markdown(html: &str) -> String {
         }
     }
     while buffers.len() > 1 {
-        let inner = buffers.pop().unwrap();
-        push(&mut buffers, &inner);
+        if let Some(inner) = buffers.pop() {
+            push(&mut buffers, &inner);
+        }
     }
     let text = buffers.pop().unwrap_or_default();
     let mut out = String::new();

@@ -39,7 +39,7 @@ pub fn gate(home: &Path) -> Arc<Mutex<()>> {
     GATES
         .get_or_init(Mutex::default)
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .entry(home.to_path_buf())
         .or_default()
         .clone()

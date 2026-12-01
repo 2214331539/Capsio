@@ -542,7 +542,11 @@ fn conversation_root<R: tauri::Runtime>(
                 .and_then(|l| l.canonicalize().ok())
                 .is_some_and(|l| *bound == l)
         });
-    let root = if legacy { bound.clone().unwrap() } else { root };
+    let root = if legacy {
+        bound.clone().unwrap_or(root)
+    } else {
+        root
+    };
     if bound.is_some_and(|p| p != root) {
         return Err("会话绑定目录已变化，请新建会话。".into());
     }

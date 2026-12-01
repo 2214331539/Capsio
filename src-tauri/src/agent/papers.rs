@@ -424,7 +424,10 @@ pub async fn agent_paper_complete<R: tauri::Runtime>(
         let pending = {
             let mut inner = state.inner.lock().map_err(|e| e.to_string())?;
             authorized(&inner, &owner, &request_id)?;
-            inner.pending.remove(&request_id).unwrap()
+            inner
+                .pending
+                .remove(&request_id)
+                .ok_or("论文请求已失效。")?
         };
         let outcome = (|| {
             let mut result = match (result, error) {
@@ -466,9 +469,13 @@ fn validate_result(result: &Value, job: &Value) -> Result<(), String> {
     {
         return Err("论文解析结果格式或大小无效。".into());
     }
-    let start = job["page"].as_u64().unwrap();
-    let count = job["pageCount"].as_u64().unwrap();
-    let total = result["totalPages"].as_u64().unwrap();
+    let start = job["page"].as_u64().ok_or("论文解析结果格式或大小无效。")?;
+    let count = job["pageCount"]
+        .as_u64()
+        .ok_or("论文解析结果格式或大小无效。")?;
+    let total = result["totalPages"]
+        .as_u64()
+        .ok_or("论文解析结果格式或大小无效。")?;
     let end = (start + count - 1).min(total);
     let in_range = |item: &Value| {
         item["page"]
@@ -495,7 +502,7 @@ fn validate_result(result: &Value, job: &Value) -> Result<(), String> {
             || pages.iter().any(|p| !in_range(p) || !p["text"].is_string())
             || pages
                 .iter()
-                .map(|p| p["text"].as_str().unwrap().encode_utf16().count())
+                .map(|p| p["text"].as_str().map_or(0, |s| s.encode_utf16().count()))
                 .sum::<usize>()
                 > 24000
         {
@@ -503,7 +510,7 @@ fn validate_result(result: &Value, job: &Value) -> Result<(), String> {
         }
         for (index, page) in pages.iter().enumerate() {
             let offset = if index == 0 {
-                job["offset"].as_u64().unwrap()
+                job["offset"].as_u64().ok_or("论文页段或偏移不匹配。")?
             } else {
                 0
             };
@@ -531,10 +538,10 @@ fn validate_result(result: &Value, job: &Value) -> Result<(), String> {
             .ok_or("实际搜索范围缺失。")?;
         if searched.is_empty()
             || searched.len() > count as usize
-            || searched
-                .iter()
-                .enumerate()
-                .any(|(i, page)| *page != json!(start + i as u64) || page.as_u64().unwrap() > end)
+            || searched.iter().enumerate().any(|(i, page)| {
+                page.as_u64()
+                    .is_none_or(|n| n != start + i as u64 || n > end)
+            })
             || hits.iter().any(|hit| {
                 !searched.contains(&hit["page"])
                     || hit["offset"].as_u64().is_none_or(|n| n > 100000000)

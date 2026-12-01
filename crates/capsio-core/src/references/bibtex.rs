@@ -239,7 +239,9 @@ fn accent(mark: char, base: char) -> String {
     for (m, from, to) in table {
         if *m == mark {
             if let Some(n) = from.chars().position(|c| c == base) {
-                return to.chars().nth(n).unwrap().to_string();
+                if let Some(ch) = to.chars().nth(n) {
+                    return ch.to_string();
+                }
             }
         }
     }
@@ -277,8 +279,10 @@ pub fn latex_text(raw: &str) -> String {
                     let name: String = chars[start..i].iter().collect();
                     match name.as_str() {
                         "c" | "v" | "u" | "H" | "k" | "r" => {
-                            if let Some(base) = next_letter(&mut i) {
-                                out.push_str(&accent(name.chars().next().unwrap(), base));
+                            if let (Some(mark), Some(base)) =
+                                (name.chars().next(), next_letter(&mut i))
+                            {
+                                out.push_str(&accent(mark, base));
                             }
                         }
                         "ss" => out.push('ß'),

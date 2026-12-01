@@ -254,7 +254,7 @@ pub(crate) fn resolve(
                 }
             }
         }
-        for experiment in data["experiments"].as_array().unwrap() {
+        for experiment in data["experiments"].as_array().ok_or("实验列表无效。")? {
             if experiment["project"] == project && experiment["archived"] != true {
                 if let Ok(root) =
                     crate::experiments::catalog::root_of(storage, files, &data, experiment)

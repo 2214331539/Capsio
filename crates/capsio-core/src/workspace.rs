@@ -226,7 +226,9 @@ pub fn validate(mut data: Value) -> Result<Value, String> {
         }
         if experiment["source"] == "project"
             && (experiment["root"] != ""
-                || !default_projects.insert(experiment["project"].as_str().unwrap()))
+                || !experiment["project"]
+                    .as_str()
+                    .is_some_and(|project| default_projects.insert(project)))
         {
             return Err("项目只能有一个继承项目目录的默认实验。".into());
         }
@@ -320,9 +322,11 @@ pub fn validate(mut data: Value) -> Result<Value, String> {
         }
     }
     let defaults = empty();
-    for (key, value) in defaults.as_object().unwrap() {
-        if data.get(key).is_none() {
-            data[key] = value.clone();
+    if let Some(map) = defaults.as_object() {
+        for (key, value) in map {
+            if data.get(key).is_none() {
+                data[key] = value.clone();
+            }
         }
     }
     if !data["revision"].as_u64().is_some_and(|r| r <= MAX_REVISION) {
@@ -337,18 +341,22 @@ pub fn validate(mut data: Value) -> Result<Value, String> {
         if !data[key].is_object() {
             return Err(format!("工作区 {key} 格式无效。"));
         }
-        for (field, value) in defaults[key].as_object().unwrap() {
-            if data[key].get(field).is_none() {
-                data[key][field] = value.clone();
+        if let Some(map) = defaults[key].as_object() {
+            for (field, value) in map {
+                if data[key].get(field).is_none() {
+                    data[key][field] = value.clone();
+                }
             }
         }
     }
     if !data["settings"]["model"].is_object() {
         return Err("模型设置格式无效。".into());
     }
-    for (key, value) in defaults["settings"]["model"].as_object().unwrap() {
-        if data["settings"]["model"].get(key).is_none() {
-            data["settings"]["model"][key] = value.clone();
+    if let Some(map) = defaults["settings"]["model"].as_object() {
+        for (key, value) in map {
+            if data["settings"]["model"].get(key).is_none() {
+                data["settings"]["model"][key] = value.clone();
+            }
         }
     }
     if !data["settings"]["name"].is_string()
@@ -444,20 +452,24 @@ pub fn validate(mut data: Value) -> Result<Value, String> {
     ] {
         strings(array(&data, key)?, fields)?;
     }
-    for project in data["projects"].as_array_mut().unwrap() {
-        if project.get("space").is_none_or(|v| v.is_null() || v == "") {
-            project["space"] = json!("personal");
-        }
-        if project
-            .get("color")
-            .is_some_and(|v| !v.is_null() && v != "" && !color_valid(v))
-        {
-            project["color"] = json!("#738c80");
+    if let Some(projects) = data["projects"].as_array_mut() {
+        for project in projects {
+            if project.get("space").is_none_or(|v| v.is_null() || v == "") {
+                project["space"] = json!("personal");
+            }
+            if project
+                .get("color")
+                .is_some_and(|v| !v.is_null() && v != "" && !color_valid(v))
+            {
+                project["color"] = json!("#738c80");
+            }
         }
     }
-    for team in data["teams"].as_array_mut().unwrap() {
-        if !color_valid(&team["color"]) {
-            team["color"] = json!("#657b71");
+    if let Some(teams) = data["teams"].as_array_mut() {
+        for team in teams {
+            if !color_valid(&team["color"]) {
+                team["color"] = json!("#657b71");
+            }
         }
     }
     Ok(data)
@@ -474,21 +486,24 @@ fn normalize_experiments(data: &mut Value) -> Result<(), String> {
             continue;
         }
         let id = project["id"].as_str().ok_or("项目标识无效。")?;
-        if !data["experiments"]
+        let has_project_experiment = data["experiments"]
             .as_array()
-            .unwrap()
+            .ok_or("工作区中的 experiments 数据不完整或过多。")?
             .iter()
-            .any(|e| e["project"] == id)
-        {
-            if data["experiments"]
+            .any(|e| e["project"] == id);
+        if !has_project_experiment {
+            let id_conflict = data["experiments"]
                 .as_array()
-                .unwrap()
+                .ok_or("工作区中的 experiments 数据不完整或过多。")?
                 .iter()
-                .any(|e| e["id"] == id)
-            {
+                .any(|e| e["id"] == id);
+            if id_conflict {
                 return Err("默认实验标识冲突。".into());
             }
-            data["experiments"].as_array_mut().unwrap().push(json!({
+            data["experiments"]
+                .as_array_mut()
+                .ok_or("工作区中的 experiments 数据不完整或过多。")?
+                .push(json!({
                 "id":id,"project":id,"name":"默认实验","purpose":"","root":"","source":"project",
                 "createdAt":project["createdAt"],
                 "updatedAt":project.get("updatedAt").filter(|v| v.is_string()).unwrap_or(&project["createdAt"]),
@@ -501,8 +516,10 @@ fn normalize_experiments(data: &mut Value) -> Result<(), String> {
             }
         }
     }
-    for project in data["projects"].as_array_mut().unwrap() {
-        project["experimentsInitialized"] = json!(true);
+    if let Some(projects) = data["projects"].as_array_mut() {
+        for project in projects {
+            project["experimentsInitialized"] = json!(true);
+        }
     }
     Ok(())
 }

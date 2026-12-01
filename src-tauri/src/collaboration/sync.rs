@@ -328,13 +328,18 @@ pub(crate) async fn sync(
             }
             Plan::KeepLocal => {
                 if can_push(domain) {
-                    let entity = newer.unwrap();
+                    let Some(entity) = newer else {
+                        continue;
+                    };
                     pushes.push((item_key.clone(), remote_revision(entity)));
                     kept_over.insert(item_key.clone(), entity["changeSeq"].as_u64().unwrap_or(1));
                 }
             }
             Plan::Adopt => {
-                let revision = remote_revision(newer.unwrap());
+                let Some(entity) = newer else {
+                    continue;
+                };
+                let revision = remote_revision(entity);
                 let entry = here.map_or(
                     Entry {
                         revision,
@@ -345,7 +350,9 @@ pub(crate) async fn sync(
                 state.entries.insert(item_key.clone(), entry);
             }
             Plan::Apply | Plan::Conflict => {
-                let entity = newer.unwrap().clone();
+                let Some(entity) = newer.cloned() else {
+                    continue;
+                };
                 if domain == Domain::Code && code_busy {
                     defer(&entity, &mut deferred_from);
                     outcome.deferred += 1;
@@ -418,7 +425,7 @@ pub(crate) async fn sync(
                             (here, matches!(domain, Domain::Record | Domain::Run))
                         {
                             let copy = conflict_record(domain, content, project);
-                            copy_id = copy["id"].as_str().unwrap().to_string();
+                            copy_id = copy["id"].as_str().unwrap_or_default().to_string();
                             records.push(RecordAction::Copy {
                                 domain,
                                 content: copy,
@@ -459,7 +466,9 @@ pub(crate) async fn sync(
     // 4. Apply remote file changes.
     let mut library_paths = Vec::new();
     for (item_key, entity) in downloads {
-        let (domain, path) = split_key(&item_key).unwrap();
+        let Some((domain, path)) = split_key(&item_key) else {
+            continue;
+        };
         let root = &roots[&domain];
         let file = target(root, path);
         let revision = remote_revision(&entity);
@@ -516,7 +525,9 @@ pub(crate) async fn sync(
 
     // 4b. Pages both sides changed: merge them block by block and send the result back.
     for (item_key, mine) in doc_merges {
-        let (_, path) = split_key(&item_key).unwrap();
+        let Some((_, path)) = split_key(&item_key) else {
+            continue;
+        };
         let Some(revision) = state.entries.get(&item_key).map(|entry| entry.revision) else {
             continue;
         };
@@ -600,7 +611,9 @@ pub(crate) async fn sync(
                         },
                         |item| item.entry(revision),
                     );
-                    let (domain, _) = split_key(&item_key).unwrap();
+                    let Some((domain, _)) = split_key(&item_key) else {
+                        continue;
+                    };
                     outcome.changed.insert(domain.name());
                     state.entries.insert(item_key, entry);
                     outcome.applied += 1;
@@ -622,7 +635,9 @@ pub(crate) async fn sync(
                 // Conflict copies are new records; push them with the rest.
                 for (item_key, item) in &now {
                     if !local.contains_key(item_key) && !state.entries.contains_key(item_key) {
-                        let (domain, _) = split_key(item_key).unwrap();
+                        let Some((domain, _)) = split_key(item_key) else {
+                            continue;
+                        };
                         if can_push(domain) {
                             pushes.push((item_key.clone(), 0));
                         }
@@ -640,7 +655,9 @@ pub(crate) async fn sync(
     // 6. Push local changes: upload new file content first, then the records.
     let mut changes: Vec<(String, Value, Option<Item>)> = Vec::new();
     for (item_key, base_revision) in pushes {
-        let (domain, path) = split_key(&item_key).unwrap();
+        let Some((domain, path)) = split_key(&item_key) else {
+            continue;
+        };
         let mut item = local.get(&item_key).cloned();
         let retry = |from: &mut Option<u64>| {
             if let Some(&seq) = kept_over.get(&item_key) {

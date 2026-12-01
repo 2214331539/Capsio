@@ -226,7 +226,9 @@ pub async fn experiment_prepare<R: tauri::Runtime>(
                     .join("projects")
                     .join(format!("experiment-{id}"));
                 reject_links(&path)?;
-                std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
                 std::fs::create_dir(&path).map_err(|e| e.to_string())?;
                 checked_root(&storage, path.to_str().ok_or("目录编码无效。")?)?
             }

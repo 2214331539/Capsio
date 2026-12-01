@@ -922,7 +922,11 @@ impl LocalLibrary {
                         p.id = Uuid::new_v4().to_string();
                         next.papers.push(p);
                     } else {
-                        let entry = next.papers.iter_mut().find(|b| b.id == p.id).unwrap();
+                        let entry = next
+                            .papers
+                            .iter_mut()
+                            .find(|b| b.id == p.id)
+                            .ok_or("文献索引记录不存在。")?;
                         *entry = p;
                     }
                 }
@@ -1376,7 +1380,9 @@ impl LocalLibrary {
         if !record["annotations"].is_array() {
             record["annotations"] = serde_json::json!([]);
         }
-        let list = record["annotations"].as_array_mut().unwrap();
+        let list = record["annotations"]
+            .as_array_mut()
+            .ok_or("文献标注数据无效。")?;
         let known: HashSet<String> = list
             .iter()
             .filter_map(|a| a["id"].as_str().map(String::from))

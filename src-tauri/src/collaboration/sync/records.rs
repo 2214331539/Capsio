@@ -60,7 +60,9 @@ pub(super) fn local_records(data: &Value, project: &str) -> BTreeMap<String, Ite
         add(Domain::Project, "meta", project_meta(info));
     }
     for domain in [Domain::Record, Domain::Experiment, Domain::Run] {
-        let list = domain.collection().unwrap();
+        let Some(list) = domain.collection() else {
+            continue;
+        };
         for item in data[list].as_array().into_iter().flatten() {
             let Some(id) = item["id"].as_str().filter(|id| record_id(id)) else {
                 continue;

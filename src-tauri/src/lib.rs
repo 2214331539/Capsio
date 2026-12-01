@@ -99,11 +99,8 @@ async fn workspace_save<R: tauri::Runtime>(
         if let Some(python) = app.try_state::<experiments::python::PythonState>() {
             python.protect(current.as_ref(), Some(&workspace))?;
         }
-        app.state::<agent::AgentState>().protect(
-            current.as_ref(),
-            Some(&workspace),
-            None,
-        )?;
+        app.state::<agent::AgentState>()
+            .protect(current.as_ref(), Some(&workspace), None)?;
         app.state::<experiments::ExperimentState>()
             .protect(current.as_ref(), Some(&workspace))?;
         let saved = storage.save(workspace, expected_revision)?;

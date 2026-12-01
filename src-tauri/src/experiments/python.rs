@@ -487,7 +487,12 @@ impl PythonState {
         entries.insert(task.id.clone(), entry.clone());
         std::thread::spawn(move || {
             let _lease = lease;
-            let id = entry.task.lock().unwrap().id.clone();
+            let id = entry
+                .task
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .id
+                .clone();
             let result = local_process::run_logged(
                 &program,
                 &args,
@@ -502,7 +507,7 @@ impl PythonState {
             } else {
                 None
             };
-            let mut info = entry.task.lock().unwrap();
+            let mut info = entry.task.lock().unwrap_or_else(|e| e.into_inner());
             info.exit_code = result.as_ref().ok().copied();
             info.status = if entry.cancel.load(Ordering::SeqCst) {
                 "cancelled"

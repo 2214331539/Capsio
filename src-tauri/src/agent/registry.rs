@@ -108,7 +108,9 @@ pub fn write(
         paper_tools: handle.paper_tools,
         instructions: INSTRUCTIONS,
     };
-    std::fs::create_dir_all(target.parent().unwrap()).map_err(|e| e.to_string())?;
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
     let temporary = target.with_extension("pending");
     std::fs::write(
         &temporary,

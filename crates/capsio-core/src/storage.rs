@@ -256,7 +256,9 @@ impl Storage {
 
     pub fn export(&self, destination: &Path) -> Result<(), String> {
         let mut cache = self.gate.lock().map_err(io_error)?;
-        let data = self.load_inner(&mut cache)?.unwrap_or_else(workspace::empty);
+        let data = self
+            .load_inner(&mut cache)?
+            .unwrap_or_else(workspace::empty);
         reject_link_ancestors(destination)?;
         // An export dialog must never overwrite live managed files.
         let parent = destination

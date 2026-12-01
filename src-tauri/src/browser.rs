@@ -155,7 +155,7 @@ fn engine(id: &str) -> &'static (&'static str, &'static str, &'static str, &'sta
 
 fn search_url(engine_id: &str, query: &str) -> tauri::Url {
     let (_, page, key, _) = engine(engine_id);
-    let mut url = tauri::Url::parse(page).unwrap();
+    let mut url = tauri::Url::parse(page).expect("built-in search engine URL is valid");
     url.query_pairs_mut().append_pair(key, query);
     url
 }
@@ -219,7 +219,9 @@ pub fn resolve_address(raw: &str, engine_id: &str) -> Result<Option<tauri::Url>,
     }
     // Tabs saved before the rename still say scientify:home.
     if text == HOME_ADDRESS || text == "scientify:home" {
-        return Ok(Some(tauri::Url::parse(engine(engine_id).3).unwrap()));
+        return Ok(Some(
+            tauri::Url::parse(engine(engine_id).3).map_err(|e| e.to_string())?,
+        ));
     }
     if text.len() > 8192 {
         return Err("地址过长。".into());
@@ -422,7 +424,7 @@ pub(crate) fn navigate(
     let builder = configure_browser_proxy(crate::webview_profile::browser(
         WebviewBuilder::new(
             &tab.id,
-            WebviewUrl::External(tauri::Url::parse("about:blank").unwrap()),
+            WebviewUrl::External(tauri::Url::parse("about:blank").map_err(|e| e.to_string())?),
         ),
         profile,
     )?)?
@@ -981,7 +983,7 @@ pub fn close_owner(app: &tauri::AppHandle, owner: &str) {
         .state::<BrowserState>()
         .0
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .values()
         .filter(|t| t.owner == owner)
         .map(|t| t.id.clone())
@@ -990,7 +992,11 @@ pub fn close_owner(app: &tauri::AppHandle, owner: &str) {
         if let Some(view) = app.get_webview(&id) {
             let _ = view.close();
         }
-        app.state::<BrowserState>().0.lock().unwrap().remove(&id);
+        app.state::<BrowserState>()
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&id);
     }
 }
 #[tauri::command]
@@ -1004,7 +1010,7 @@ pub async fn browser_command(
     match request {
         Request::Open { project_id } => {
             let tab = create_tab(&app, &owner, &project_id)?;
-            Ok(serde_json::to_value(tab).unwrap())
+            serde_json::to_value(tab).map_err(|e| e.to_string())
         }
         Request::OpenFile { project_id, path } => {
             let state = app.state::<crate::AppState>();
@@ -1064,9 +1070,9 @@ pub async fn browser_command(
             if let Some(url) = resolve_address(&address, search_engine(&app))? {
                 navigate(&app, &tab, url)?;
             }
-            Ok(serde_json::to_value(get(&app, &owner, &id)?).unwrap())
+            serde_json::to_value(get(&app, &owner, &id)?).map_err(|e| e.to_string())
         }
-        Request::Snapshot => Ok(serde_json::to_value(
+        Request::Snapshot => serde_json::to_value(
             app.state::<BrowserState>()
                 .0
                 .lock()
@@ -1076,7 +1082,7 @@ pub async fn browser_command(
                 .cloned()
                 .collect::<Vec<_>>(),
         )
-        .unwrap()),
+        .map_err(|e| e.to_string()),
         Request::HideAll => {
             for tab in owner_tabs(&app, &owner)? {
                 if let Some(v) = app.get_webview(&tab.id) {

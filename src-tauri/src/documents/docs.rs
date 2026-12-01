@@ -180,7 +180,9 @@ pub(crate) fn write(
         }
         snapshot(data, project, id, previous)?;
     }
-    std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
     let temporary = path.with_extension("saving");
     std::fs::write(&temporary, &bytes).map_err(|e| e.to_string())?;
     std::fs::rename(&temporary, &path).map_err(|e| e.to_string())?;

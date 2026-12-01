@@ -87,7 +87,7 @@ pub(super) fn run_engine(
     let last = Mutex::new(-1.0f64);
     let code = crate::local_process::run_logged(python, &args, &work, &env, &log, stop, || {
         if let (Some(value), _) = read_events(&log) {
-            let mut seen = last.lock().unwrap();
+            let mut seen = last.lock().unwrap_or_else(|e| e.into_inner());
             if (value - *seen).abs() >= 1.0 {
                 *seen = value;
                 progress(value);
