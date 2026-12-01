@@ -44,7 +44,7 @@
 .sf-workspace-layout > .sf-dock-main,
 .sf-workspace-layout.has-notes-workspace > .sf-dock-notes {
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: var(--sf-radius-overlay);
   background: var(--sf-surface-canvas);
   box-shadow: 0 0 0 1px var(--sf-border-subtle);
 }

@@ -21,6 +21,7 @@ import {
   personalProjects,
 } from './model';
 import { useWorkspaceStore } from '../../stores/context';
+import './project-dialogs.css';
 
 export type InviteRole = Exclude<CollaborationRole, 'owner'>;
 export const inviteRoles: InviteRole[] = ['editor', 'reviewer', 'viewer'];

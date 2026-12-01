@@ -7,26 +7,32 @@
   background: var(--sf-surface-canvas);
   color: var(--sf-text-primary);
 }
+/* Open files use the same browser-style tabs as the reader (see document-tabs.css). */
 .sf-file-tabs {
-  height: 34px;
-  min-height: 34px;
+  height: var(--sf-tab-bar-height);
+  min-height: var(--sf-tab-bar-height);
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   overflow-x: auto;
-  background: var(--sf-surface-canvas);
+  background: var(--sf-surface-chrome);
   border-bottom: 1px solid var(--sf-border-subtle);
-  padding: 0 6px;
+  padding: 6px 6px 0;
   gap: 2px;
+}
+.research-shell .sf-frame-main .sf-file-tabs::after {
+  left: 0;
+  right: 0;
 }
 /* One tab is one rectangle: the name and its close button share the background. */
 .sf-file-tab {
+  position: relative;
   display: flex;
   align-items: center;
-  height: 28px;
+  height: 100%;
   max-width: 240px;
   flex-shrink: 0;
-  color: var(--sf-text-secondary);
-  border-radius: var(--sf-radius);
+  color: var(--sf-text-muted);
+  border-radius: var(--sf-radius-lg) var(--sf-radius-lg) 0 0;
   font-size: var(--sf-font-size-sm);
   transition: background-color var(--sf-motion-feedback) var(--sf-ease-standard);
 }
@@ -34,8 +40,11 @@
   background: var(--sf-surface-hover);
 }
 .sf-file-tab.is-active {
-  background: var(--sf-surface-selected);
+  z-index: 1;
+  background: var(--sf-surface-canvas);
   color: var(--sf-text-primary);
+  box-shadow: 0 0 0 1px var(--sf-border-subtle);
+  clip-path: inset(-1px -1px 0 -1px);
 }
 .sf-file-tab > .sf-button {
   border: 0;
@@ -599,30 +608,4 @@
   margin-top: 6px;
   border: 0;
   background: #fff;
-}
-
-/* Open files use the same browser-style tabs as the reader (see document-tabs.css). */
-.sf-file-tabs {
-  height: 38px;
-  min-height: 38px;
-  align-items: flex-end;
-  padding: 6px 6px 0;
-  background: var(--sf-surface-chrome);
-}
-.sf-file-tab {
-  position: relative;
-  height: 100%;
-  border-radius: 8px 8px 0 0;
-  color: var(--sf-text-muted);
-}
-.sf-file-tab.is-active {
-  z-index: 1;
-  background: var(--sf-surface-canvas);
-  color: var(--sf-text-primary);
-  box-shadow: 0 0 0 1px var(--sf-border-subtle);
-  clip-path: inset(-1px -1px 0 -1px);
-}
-.research-shell:not(.launcher-shell) .sf-frame-main .sf-file-tabs::after {
-  left: 0;
-  right: 0;
 }

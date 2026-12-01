@@ -37,16 +37,6 @@
   background: var(--sf-surface-selected);
   color: var(--sf-text-primary);
 }
-.sf-ide-views > .sf-button[aria-selected='true']::after {
-  content: '';
-  position: absolute;
-  left: 30%;
-  right: 30%;
-  bottom: -5px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--sf-text-primary);
-}
 .sf-ide-views .sf-code-badge {
   top: 1px;
   right: 3px;
@@ -315,6 +305,7 @@
 .sf-run-panel .sf-status-dot[data-status='running'] {
   background: var(--sf-status-info);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--sf-status-info) 18%, transparent);
+  animation: sf-pulse 1.1s var(--sf-ease-standard) infinite;
 }
 .sf-run-panel .sf-status-dot[data-status='completed'] {
   background: var(--sf-status-success);
@@ -470,24 +461,26 @@
   min-height: 0;
 }
 
-/* The start page of a folder with no open tab. */
+/* A folder with no file open, or no manuscript yet: the shared empty-state look
+   (components/empty-state.css), centred, with its actions as one row of buttons. */
 .sf-ide-welcome {
   display: flex;
   flex: 1;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 18px;
+  align-items: center;
+  gap: 0;
   width: 100%;
-  max-width: 560px;
+  max-width: 480px;
   margin: 0 auto;
-  padding: 12vh 32px 32px;
+  padding: 14vh 24px 32px;
   overflow: auto;
+  text-align: center;
 }
 .sf-ide-welcome h2 {
   margin: 0;
-  font-size: 22px;
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
 }
 .sf-ide-welcome h3 {
   margin: 0 0 4px;
@@ -497,9 +490,12 @@
 }
 .sf-ide-welcome-actions {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: 2px;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
 }
 .sf-ide-welcome .sf-button {
   justify-content: flex-start;
@@ -512,6 +508,11 @@
   color: var(--sf-text-primary);
   font-size: var(--sf-font-size-md);
 }
+.sf-ide-welcome .sf-ide-welcome-actions .sf-button {
+  padding: 0 10px;
+  border: 1px solid var(--sf-border-subtle);
+  font-size: 12.5px;
+}
 .sf-ide-welcome .sf-button:hover:not(:disabled) {
   background: var(--sf-surface-hover);
 }
@@ -519,6 +520,8 @@
   display: flex;
   flex-direction: column;
   align-self: stretch;
+  margin-top: 28px;
+  text-align: left;
 }
 .sf-ide-welcome section .sf-button {
   gap: 12px;
@@ -537,11 +540,6 @@
 }
 
 /* Panel: Terminal and Run. */
-.sf-experiment-bottom > header {
-  gap: 2px;
-  padding: 0 6px 0 8px;
-  min-height: 32px;
-}
 .sf-ide-panel-tabs {
   display: flex;
   align-self: stretch;
@@ -573,10 +571,6 @@
   min-height: 26px;
   padding: 0;
   color: var(--sf-text-muted);
-}
-.sf-experiment-bottom.is-collapsed {
-  height: 33px;
-  min-height: 33px;
 }
 .sf-run-panel {
   display: flex;
@@ -669,57 +663,12 @@
   }
 }
 
-/* Side views are marked by their background alone, like the sidebar's own items. */
-.sf-ide-views > .sf-button[aria-selected='true']::after {
-  content: none;
-}
-.sf-ide-panel-tabs > .sf-button[aria-selected='true'] {
-  border-bottom-color: var(--sf-text-primary);
-  color: var(--sf-text-primary);
-}
-
-/* A folder with no file open, or no manuscript yet: the shared empty-state look
-   (components/empty-state.css), centred, with its actions as one row of buttons. */
-.sf-ide-welcome {
-  align-items: center;
-  gap: 0;
-  max-width: 480px;
-  padding: 14vh 24px 32px;
-  text-align: center;
-}
-.sf-ide-welcome h2 {
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0;
-}
-.sf-ide-welcome .sf-ide-welcome-actions {
-  flex-direction: row;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 16px;
-}
-.sf-ide-welcome .sf-ide-welcome-actions .sf-button {
-  height: 28px;
-  min-height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--sf-border-subtle);
-  font-size: 12.5px;
-}
-.sf-ide-welcome section {
-  margin-top: 28px;
-  text-align: left;
-}
-
 /* The run button says how things stand: idle, starting, running, done, failed. */
 .sf-ide-run-start .sf-run-done {
   color: var(--sf-status-success);
 }
 .sf-ide-run-start .sf-run-failed {
   color: var(--sf-status-danger);
-}
-.sf-run-panel .sf-status-dot[data-status='running'] {
-  animation: sf-pulse 1.1s var(--sf-ease-standard) infinite;
 }
 
 /* The run log follows its end; scrolling up offers the way back. */

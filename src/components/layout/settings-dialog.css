@@ -3,7 +3,7 @@ dialog.settings-dialog {
   height: min(640px, calc(100dvh - 64px));
   max-height: none;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--sf-radius-dialog);
   background: var(--sf-surface-canvas);
 }
 dialog.settings-dialog[open] {

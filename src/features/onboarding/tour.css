@@ -15,7 +15,7 @@
   animation: sf-tour-fade 200ms ease-out;
 }
 .sf-tour-spot {
-  border-radius: 10px;
+  border-radius: var(--sf-radius-overlay);
   box-shadow:
     0 0 0 2px rgb(255 255 255 / 92%),
     0 0 0 9999px rgb(12 12 14 / 46%);
@@ -40,7 +40,7 @@
   gap: 6px;
   width: 300px;
   padding: 16px;
-  border-radius: 12px;
+  border-radius: var(--sf-radius-dialog);
   background: var(--sf-surface-raised);
   color: var(--sf-text-primary);
   box-shadow:

@@ -188,11 +188,13 @@
   color: var(--sf-text-primary);
   box-shadow: var(--sf-shadow-popover);
 }
+/* One menu style everywhere: 28px rows, quiet grey icons, shortcuts on the right, and the
+   destructive item last in red. */
 .sf-menu {
   position: fixed;
   z-index: 1000;
   width: max-content;
-  min-width: 180px;
+  min-width: 200px;
   max-width: min(300px, calc(100vw - 16px));
   max-height: calc(100dvh - 16px);
   overflow: auto;
@@ -208,34 +210,11 @@
   justify-content: flex-start;
   width: 100%;
   gap: 9px;
-  padding: 6px 9px;
+  padding: 4px 8px;
   border: 0;
-  min-height: 30px;
+  min-height: 28px;
   border-radius: var(--sf-radius);
   background: transparent;
-  font-size: var(--sf-font-size-sm);
-}
-.sf-menu .sf-button:where(:hover, :focus-visible):not(:disabled) {
-  outline: none;
-  background: var(--sf-surface-selected);
-}
-.sf-menu .sf-menu-danger {
-  color: var(--sf-status-danger);
-}
-.sf-menu-separator {
-  height: 1px;
-  background: var(--sf-border-subtle);
-  margin: 4px 5px;
-}
-
-/* One menu style everywhere: 28px rows, quiet grey icons, shortcuts on the right, and the
-   destructive item last in red. */
-.sf-menu {
-  min-width: 200px;
-}
-.sf-menu .sf-button {
-  min-height: 28px;
-  padding: 4px 8px;
   font-size: 12.5px;
 }
 .sf-menu .sf-button svg {
@@ -243,11 +222,20 @@
   height: 15px;
   color: var(--sf-text-muted);
 }
+.sf-menu .sf-button:where(:hover, :focus-visible):not(:disabled) {
+  outline: none;
+  background: var(--sf-surface-hover);
+}
+.sf-menu .sf-menu-danger {
+  color: var(--sf-status-danger);
+}
 .sf-menu .sf-menu-danger svg {
   color: currentColor;
 }
-.sf-menu .sf-button:where(:hover, :focus-visible):not(:disabled) {
-  background: var(--sf-surface-hover);
+.sf-menu-separator {
+  height: 1px;
+  background: var(--sf-border-subtle);
+  margin: 4px 5px;
 }
 .sf-menu :is(kbd, .sf-menu-shortcut) {
   margin-left: auto;

@@ -33,7 +33,7 @@
   justify-content: center;
   width: 44px;
   height: 44px;
-  border-radius: 12px;
+  border-radius: var(--sf-radius-dialog);
   background: color-mix(in srgb, #3370ff 12%, transparent);
   color: #3370ff;
 }

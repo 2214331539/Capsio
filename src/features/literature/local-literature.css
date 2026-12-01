@@ -452,7 +452,7 @@
   max-width: calc(100% - 24px);
   padding: 4px 6px 4px 12px;
   border: 1px solid var(--sf-border-control);
-  border-radius: 10px;
+  border-radius: var(--sf-radius-overlay);
   background: var(--sf-surface-raised);
   box-shadow: var(--sf-shadow-popover);
   opacity: 0;
@@ -516,7 +516,7 @@
   justify-items: center;
   gap: 4px;
   padding: 18px 28px;
-  border-radius: 12px;
+  border-radius: var(--sf-radius-dialog);
   background: var(--sf-surface-raised);
   box-shadow: var(--sf-shadow-popover);
   color: var(--sf-text-primary);

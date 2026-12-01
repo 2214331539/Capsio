@@ -85,20 +85,12 @@
     opacity var(--sf-motion-panel) var(--sf-ease-standard),
     visibility 0s linear var(--sf-motion-panel);
 }
-.research-shell:not(.launcher-shell) .sf-dock-layout > .sf-dock-layer {
-  transition:
-    opacity var(--sf-motion-panel) var(--sf-ease-standard),
-    visibility 0s linear var(--sf-motion-panel);
-}
 .sf-dock-layer[data-active='true'] {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
   transition-delay: 0s;
   z-index: 1;
-}
-.research-shell:not(.launcher-shell) .sf-dock-layout > .sf-dock-layer[data-active='true'] {
-  transition-delay: 0s;
 }
 .has-notes-workspace > .sf-dock-notes {
   grid-area: 1 / 1 / 3 / 2;
@@ -435,9 +427,7 @@
 .sf-note-heading > input::placeholder {
   color: var(--sf-text-disabled);
 }
-.research-shell:not(.launcher-shell)
-  .sf-notes-panel
-  :is(.sf-notes-index-head, .sf-note-bar)::after {
+.research-shell .sf-notes-panel :is(.sf-notes-index-head, .sf-note-bar)::after {
   content: none;
 }
 .sf-notes-blank {

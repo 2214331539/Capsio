@@ -18,7 +18,7 @@
   max-width: min(520px, calc(100% - 32px));
   padding: 8px 8px 8px 12px;
   border: 1px solid var(--sf-border-subtle);
-  border-radius: 10px;
+  border-radius: var(--sf-radius-overlay);
   background: var(--sf-surface-raised);
   box-shadow: var(--sf-shadow-popover);
   color: var(--sf-text-primary);

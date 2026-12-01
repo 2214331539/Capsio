@@ -1,0 +1,809 @@
+/* The Agent's plan for this turn, ticked off as it goes. */
+.sf-ai-plan {
+  margin-block: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--sf-border-subtle);
+  border-radius: var(--sf-radius);
+  font-size: var(--sf-font-size-sm);
+}
+.sf-ai-plan header {
+  margin-bottom: 4px;
+  color: var(--sf-text-muted);
+  font-size: var(--sf-font-size-xs);
+}
+.sf-ai-plan ol {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sf-ai-plan li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--sf-text-secondary);
+}
+.sf-ai-plan li svg {
+  flex: none;
+  margin-top: 2px;
+}
+.sf-ai-plan li.is-completed {
+  color: var(--sf-text-muted);
+  text-decoration: line-through;
+}
+.sf-ai-plan li.is-completed svg {
+  color: var(--sf-status-success);
+}
+.sf-ai-plan li.is-inProgress {
+  color: var(--sf-text-primary);
+}
+/* What the turn changed, file by file. */
+.sf-ai-diff summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sf-ai-diff-add {
+  color: var(--sf-status-success);
+}
+.sf-ai-diff-del {
+  color: var(--sf-status-danger);
+}
+.sf-ai-diff-file {
+  border-top: 1px solid var(--sf-border-subtle);
+}
+.sf-ai-diff-file summary code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--sf-text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-ai-diff-file pre {
+  max-height: 280px;
+  margin: 0 0 6px;
+  font-size: var(--sf-font-size-xs);
+  white-space: pre;
+  overflow: auto;
+}
+.sf-ai-diff-file pre .is-add {
+  background: color-mix(in srgb, var(--sf-status-success) 12%, transparent);
+}
+.sf-ai-diff-file pre .is-del {
+  background: color-mix(in srgb, var(--sf-status-danger) 12%, transparent);
+}
+.sf-ai-diff-file pre .is-hunk {
+  color: var(--sf-status-info);
+}
+/* Code in answers: language, copy button, highlighting (CodeBlock.tsx). */
+.sf-code-block {
+  margin: 8px 0;
+  border: 1px solid var(--sf-border-subtle);
+  border-radius: var(--sf-radius);
+  overflow: hidden;
+  background: var(--sf-surface-sunken);
+}
+.sf-code-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 6px 3px 10px;
+  border-bottom: 1px solid var(--sf-border-subtle);
+  color: var(--sf-text-muted);
+  font-size: var(--sf-font-size-xs);
+}
+.sf-code-block-head button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--sf-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.sf-code-block-head button:hover {
+  background: var(--sf-surface-hover);
+  color: var(--sf-text-primary);
+}
+.sf-markdown .sf-code-block pre {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 0;
+  background: transparent;
+  line-height: 1.55;
+}
+.sf-code-block .hljs-comment,
+.sf-code-block .hljs-quote {
+  color: var(--sf-syntax-comment);
+  font-style: italic;
+}
+.sf-code-block .hljs-keyword,
+.sf-code-block .hljs-selector-tag,
+.sf-code-block .hljs-built_in,
+.sf-code-block .hljs-literal {
+  color: var(--sf-syntax-keyword);
+}
+.sf-code-block .hljs-string,
+.sf-code-block .hljs-attr,
+.sf-code-block .hljs-template-variable {
+  color: var(--sf-syntax-string);
+}
+.sf-code-block .hljs-number,
+.sf-code-block .hljs-symbol {
+  color: var(--sf-syntax-number);
+}
+.sf-code-block .hljs-title,
+.sf-code-block .hljs-function,
+.sf-code-block .hljs-section {
+  color: var(--sf-syntax-function);
+}
+/* A picture the AI made, inline in its answer. */
+.sf-chat-image {
+  display: block;
+  max-width: 100%;
+  margin: 8px 0;
+  padding: 0;
+  border: 1px solid var(--sf-border-subtle);
+  border-radius: var(--sf-radius);
+  overflow: hidden;
+  background: var(--sf-surface-canvas);
+  cursor: zoom-in;
+}
+.sf-chat-image img {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+  object-fit: contain;
+}
+.sf-chat-image.is-loading {
+  width: 220px;
+  height: 140px;
+  background: var(--sf-surface-sunken);
+  cursor: default;
+}
+/* "已思考 N 秒" and what the model thought. */
+.sf-ai-thinking {
+  margin: 6px 0;
+  color: var(--sf-text-muted);
+  font-size: var(--sf-font-size-sm);
+}
+.sf-ai-thinking summary {
+  cursor: pointer;
+  padding-block: 3px;
+}
+.sf-ai-thinking-text {
+  margin: 4px 0 6px 6px;
+  padding-left: 10px;
+  border-left: 2px solid var(--sf-border-subtle);
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+/* The files a turn created, changed or deleted. */
+.sf-ai-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.sf-ai-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--sf-border-subtle);
+  border-radius: var(--sf-radius);
+  background: var(--sf-surface-raised);
+  color: var(--sf-text-primary);
+  font: inherit;
+  font-size: var(--sf-font-size-sm);
+  cursor: pointer;
+}
+.sf-ai-file:hover:not(:disabled) {
+  background: var(--sf-surface-hover);
+}
+.sf-ai-file:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+.sf-ai-file span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-ai-file small {
+  flex: none;
+  color: var(--sf-text-muted);
+  white-space: nowrap;
+}
+.sf-ai-file.is-add svg {
+  color: var(--sf-status-success);
+}
+.sf-ai-file.is-delete svg {
+  color: var(--sf-status-danger);
+}
+.sf-ai-files.is-undone .sf-ai-file span {
+  text-decoration: line-through;
+  color: var(--sf-text-muted);
+}
+.sf-ai-files-undo,
+.sf-ai-files-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  color: var(--sf-text-muted);
+  font-size: var(--sf-font-size-sm);
+}
+.sf-ai-files-undo {
+  border: 0;
+  border-radius: var(--sf-radius);
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+.sf-ai-files-undo:hover:not(:disabled) {
+  background: var(--sf-surface-hover);
+  color: var(--sf-text-primary);
+}
+/* Editing a question that will replace it and the answers after it. */
+.sf-ai-replacing {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 12px 6px;
+  padding: 4px 4px 4px 10px;
+  border-radius: var(--sf-radius);
+  background: var(--sf-surface-sunken);
+  color: var(--sf-text-secondary);
+  font-size: var(--sf-font-size-sm);
+}
+/* Searching past chats in the history menu. */
+.sf-ai-session-search {
+  width: calc(100% - 12px);
+  margin: 4px 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--sf-border-control);
+  border-radius: var(--sf-radius);
+  background: var(--sf-surface-canvas);
+  color: var(--sf-text-primary);
+  font: inherit;
+  font-size: var(--sf-font-size-sm);
+}
+/* Links and files in the assistant's answers: coloured like links, not like text. */
+.sf-chat-assistant .sf-markdown a {
+  color: var(--sf-link);
+  text-decoration: none;
+}
+.sf-chat-assistant .sf-markdown a:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.sf-file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  margin: 0 1px;
+  padding: 1px 7px 1px 5px;
+  border: 0;
+  border-radius: var(--sf-radius);
+  background: var(--sf-link-soft);
+  color: var(--sf-link);
+  font: inherit;
+  font-size: 0.95em;
+  line-height: 1.6;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+.sf-file-chip:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.sf-file-chip:disabled {
+  cursor: default;
+}
+.sf-file-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-file-chip svg {
+  flex: none;
+}
+/* ---------- Conversation layout, after ChatGPT ---------- */
+.sf-chat-frame {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.sf-chat-frame > .sf-chat-messages {
+  padding: 8px 22px 24px 16px;
+}
+.sf-chat-message {
+  font-size: 13.5px;
+  line-height: 1.75;
+}
+/* The user's questions: a soft bubble on the right. */
+.sf-chat-user {
+  max-width: 86%;
+  margin-block: 14px 2px;
+  padding: 0 0 26px;
+}
+.sf-chat-user > .sf-markdown,
+.sf-chat-user > .sf-chat-message-attachments {
+  padding: 8px 14px;
+  border-radius: 18px;
+  background: var(--sf-surface-selected);
+}
+.sf-chat-user > .sf-markdown {
+  white-space: pre-wrap;
+}
+.sf-chat-user > .sf-chat-message-attachments {
+  margin-bottom: 4px;
+  background: transparent;
+  padding: 0;
+}
+/* Answers: full width, no bubble; actions show on hover. */
+.sf-chat-assistant {
+  width: 100%;
+  max-width: 100%;
+  margin-block: 2px 6px;
+  padding-top: 4px;
+}
+.sf-chat-assistant .sf-markdown h1,
+.sf-chat-assistant .sf-markdown h2 {
+  margin: 18px 0 8px;
+  font-size: 15.5px;
+}
+.sf-chat-assistant .sf-markdown h3 {
+  margin: 14px 0 6px;
+  font-size: var(--sf-font-size-lg);
+}
+.sf-chat-assistant .sf-markdown table {
+  margin: 10px 0;
+  font-size: 12.5px;
+}
+.sf-chat-assistant .sf-markdown th {
+  background: var(--sf-surface-sunken);
+  font-weight: 600;
+}
+.sf-chat-assistant .sf-markdown :not(pre) > code {
+  padding: 1px 5px;
+  border-radius: var(--sf-radius-sm);
+  background: var(--sf-surface-sunken);
+  font-size: 0.92em;
+}
+.sf-chat-assistant .sf-markdown hr {
+  margin: 16px 0;
+  border: 0;
+  border-top: 1px solid var(--sf-border-subtle);
+}
+/* "今天 13:54" between stretches of a conversation. */
+.sf-chat-stamp {
+  margin: 18px 0 4px;
+  color: var(--sf-text-muted);
+  font-size: var(--sf-font-size-xs);
+  text-align: center;
+}
+/* One turn's work above its answer: "已处理 4 分 28 秒 ›". */
+.sf-ai-process {
+  margin: 6px 0 2px;
+  color: var(--sf-text-muted);
+  font-size: var(--sf-font-size-sm);
+}
+.sf-ai-process-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sf-ai-process-summary[aria-disabled='true'] {
+  cursor: default;
+}
+.sf-ai-process-summary > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-ai-process-summary:not([aria-disabled='true']):hover {
+  color: var(--sf-text-secondary);
+}
+.sf-ai-process-chevron {
+  flex: none;
+  transition: transform var(--sf-motion-content) var(--sf-ease-enter);
+}
+.sf-ai-process[data-open='true'] .sf-ai-process-chevron {
+  transform: rotate(90deg);
+}
+.sf-ai-process.is-running > .sf-ai-process-summary,
+.sf-ai-process[data-mood='waiting'] > .sf-ai-process-summary {
+  color: var(--sf-text-secondary);
+}
+.sf-ai-process[data-mood='error'] > .sf-ai-process-summary {
+  color: var(--sf-status-danger);
+}
+.sf-ai-process-body {
+  margin: 4px 0 8px 4px;
+  padding-left: 12px;
+  border-left: 2px solid var(--sf-border-subtle);
+}
+.sf-ai-process-body .sf-ai-thinking-text {
+  margin: 4px 0 8px;
+  padding: 0;
+  border: 0;
+}
+.sf-ai-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+}
+.sf-ai-steps li {
+  position: relative;
+  padding-left: 14px;
+  color: var(--sf-text-secondary);
+  overflow-wrap: anywhere;
+}
+.sf-ai-steps li::before {
+  content: '';
+  position: absolute;
+  top: 0.7em;
+  left: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--sf-text-disabled);
+}
+.sf-ai-steps li.is-completed::before {
+  background: var(--sf-status-success);
+}
+.sf-ai-steps li.is-failed::before,
+.sf-ai-steps li.is-declined::before {
+  background: var(--sf-status-danger);
+}
+.sf-ai-steps li.is-inProgress::before {
+  background: var(--sf-link);
+  animation: sf-pulse 1.1s var(--sf-ease-standard) infinite;
+}
+.sf-ai-steps pre {
+  max-height: 180px;
+  margin: 4px 0;
+  padding: 6px 8px;
+  overflow: auto;
+  border-radius: var(--sf-radius-sm);
+  background: var(--sf-surface-sunken);
+  font-size: var(--sf-font-size-xs);
+  white-space: pre-wrap;
+}
+/* Marks along the right edge, one per question. */
+.sf-chat-rail {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 60%;
+  padding: 6px 2px;
+  overflow: hidden;
+  transform: translateY(-50%);
+}
+.sf-chat-rail-mark {
+  position: relative;
+  flex: none;
+  width: 12px;
+  height: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: var(--sf-border-control);
+  cursor: pointer;
+  transition:
+    width var(--sf-motion-feedback) var(--sf-ease-standard),
+    background var(--sf-motion-feedback) var(--sf-ease-standard);
+}
+.sf-chat-rail-mark[aria-current='true'] {
+  background: var(--sf-text-secondary);
+}
+.sf-chat-rail:hover .sf-chat-rail-mark {
+  width: 16px;
+}
+.sf-chat-rail-mark:hover {
+  background: var(--sf-text-primary);
+}
+.sf-chat-rail-mark:hover::after {
+  content: attr(data-label);
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 8px);
+  width: max-content;
+  max-width: 240px;
+  padding: 5px 9px;
+  border: 1px solid var(--sf-border-subtle);
+  border-radius: var(--sf-radius);
+  background: var(--sf-surface-raised);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 12%);
+  color: var(--sf-text-primary);
+  font-size: var(--sf-font-size-sm);
+  line-height: 1.5;
+  white-space: normal;
+  text-align: left;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+/* Back to the newest message. */
+.sf-chat-to-bottom {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--sf-border-subtle);
+  border-radius: 50%;
+  background: var(--sf-surface-raised);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 12%);
+  color: var(--sf-text-secondary);
+  cursor: pointer;
+  transform: translateX(-50%);
+  animation: sf-fade-in var(--sf-motion-feedback) var(--sf-ease-standard);
+}
+.sf-chat-to-bottom:hover {
+  color: var(--sf-text-primary);
+}
+@keyframes sf-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+/* The composer: a rounded card that lifts a little when typing. */
+.sf-ai-composer {
+  margin: 6px 12px 12px;
+  padding: 8px 8px 6px 10px;
+  border-radius: 16px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 5%);
+  transition:
+    border-color var(--sf-motion-feedback) var(--sf-ease-standard),
+    box-shadow var(--sf-motion-feedback) var(--sf-ease-standard);
+}
+.sf-ai-composer:focus-within {
+  box-shadow: 0 4px 16px rgb(0 0 0 / 8%);
+}
+.sf-ai-composer .sf-textarea {
+  font-size: var(--sf-font-size-md);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sf-chat-to-bottom {
+    animation: none;
+  }
+}
+.sf-ai-composer .sf-ai-attach-button {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  border-radius: 50%;
+  color: var(--sf-text-secondary);
+}
+.sf-ai-composer .sf-ai-send {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  border-radius: 50%;
+}
+/* Tighter rhythm: actions sit just under each message. */
+.sf-chat-frame .sf-chat-user {
+  padding-bottom: 22px;
+}
+.sf-chat-frame .sf-chat-assistant {
+  padding-bottom: 24px;
+}
+.sf-chat-frame .sf-message-actions {
+  bottom: 0;
+}
+/* The rail's hover label sits outside it. */
+.sf-chat-frame .sf-chat-rail {
+  overflow: visible;
+}
+.sf-ai-step-toggle {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sf-ai-step-toggle:hover {
+  color: var(--sf-text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Composer: a file dragged over it says where it will land; chips arrive calmly; the send
+   button turns into a stop button by swapping its mark (StateLabel) and its colours. */
+.sf-ai-composer[data-dragging] {
+  border-color: var(--sf-accent);
+  box-shadow: 0 0 0 3px var(--sf-accent-soft);
+}
+.sf-ai-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--sf-surface-canvas) 84%, transparent);
+  color: var(--sf-text-secondary);
+  font-size: var(--sf-font-size-sm);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--sf-motion-exit) var(--sf-ease-exit);
+}
+.sf-ai-composer[data-dragging] .sf-ai-drop {
+  opacity: 1;
+  transition: opacity var(--sf-motion-overlay-fade) var(--sf-ease-enter);
+}
+.sf-ai-attachment {
+  animation:
+    sf-fade-in var(--sf-motion-overlay-fade) var(--sf-ease-enter),
+    sf-pop-scale var(--sf-motion-overlay) var(--sf-ease-pop);
+}
+.sf-ai-composer .sf-ai-send {
+  transition:
+    background-color var(--sf-motion-content) var(--sf-ease-standard),
+    box-shadow var(--sf-motion-content) var(--sf-ease-standard),
+    color var(--sf-motion-content) var(--sf-ease-standard);
+}
+.sf-ai-composer .sf-ai-send[data-state='stop'] {
+  background: var(--sf-surface-canvas);
+  color: var(--sf-text-primary);
+  box-shadow: inset 0 0 0 1.5px var(--sf-text-primary);
+}
+.sf-ai-composer .sf-ai-send .sf-state-label {
+  width: 100%;
+  height: 100%;
+  place-items: center;
+}
+
+/* A background goal (Codex /goal): its status, objective, usage and controls above the input. */
+.sf-agent-goal {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 6px 6px 6px 10px;
+  border: 1px solid var(--sf-border-subtle);
+  border-radius: var(--sf-radius-lg);
+  background: var(--sf-surface-canvas);
+  color: var(--sf-text-secondary);
+  font-size: var(--sf-font-size-sm);
+  line-height: 1.45;
+}
+.sf-agent-goal-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sf-text-muted);
+}
+.sf-agent-goal[data-status='active'] .sf-agent-goal-dot {
+  background: var(--sf-status-success);
+  animation: sf-pulse 1.1s var(--sf-ease-standard) infinite;
+}
+.sf-agent-goal[data-status='complete'] .sf-agent-goal-dot {
+  background: var(--sf-status-success);
+}
+.sf-agent-goal:is(
+    [data-status='blocked'],
+    [data-status='usageLimited'],
+    [data-status='budgetLimited']
+  )
+  .sf-agent-goal-dot {
+  background: var(--sf-status-warning);
+}
+.sf-agent-goal-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.sf-agent-goal-text strong {
+  color: var(--sf-text-primary);
+  font-weight: 500;
+}
+.sf-agent-goal-text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-agent-goal-meta {
+  flex: none;
+  color: var(--sf-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A conversation's title in the history menu: one line, cut with an ellipsis. */
+.sf-ai-session-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.sf-menu .sf-ai-session-row > [role='menuitemradio'] {
+  flex: 1;
+  min-width: 0;
+  padding-right: 28px;
+}
+.sf-ai-session-row.is-editing {
+  padding: 1px 2px;
+}
+.sf-ai-session-row-rename {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--sf-radius-sm);
+  outline: none;
+  background: var(--sf-surface-canvas);
+  box-shadow: inset 0 0 0 1px var(--sf-accent);
+  color: var(--sf-text-primary);
+  font: inherit;
+  font-size: 12.5px;
+}
+.sf-ai-session-row-edit {
+  position: absolute;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--sf-radius-sm);
+  background: transparent;
+  color: var(--sf-text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity var(--sf-motion-feedback) var(--sf-ease-standard),
+    background-color var(--sf-motion-feedback) var(--sf-ease-standard),
+    color var(--sf-motion-feedback) var(--sf-ease-standard);
+}
+.sf-ai-session-row:hover .sf-ai-session-row-edit,
+.sf-ai-session-row:focus-within .sf-ai-session-row-edit {
+  opacity: 1;
+}
+.sf-ai-session-row-edit:hover {
+  background: var(--sf-surface-selected);
+  color: var(--sf-text-primary);
+}
+.sf-ai-session-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

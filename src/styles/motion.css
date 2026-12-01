@@ -82,7 +82,7 @@ details[open] > .sf-disclosure > svg {
   transform: rotate(90deg);
 }
 /* Retained view layers own navigation; child surfaces must not replay entry fades. */
-.research-shell:not(.launcher-shell) .workspace-content > * {
+.research-shell .workspace-content > * {
   animation: none;
 }
 

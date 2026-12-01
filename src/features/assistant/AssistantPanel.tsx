@@ -38,6 +38,7 @@ import { useAssistantCredentials } from './useAssistantCredentials';
 import { useAssistantInputs } from './useAssistantInputs';
 import { useAssistantModels } from './useAssistantModels';
 import '../../components/ai/ai-panel.css';
+import '../../components/ai/ai-messages.css';
 
 interface Props {
   backend: ResearchBackend;

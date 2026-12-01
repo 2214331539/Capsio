@@ -1,7 +1,12 @@
+/* Browser-style tabs: the strip sits on the chrome colour; the open tab is a white card with
+   rounded top corners that joins the page below it. Used for every "open thing" tab bar. */
 .document-tabs {
+  position: relative;
   display: flex;
-  height: 36px;
+  align-items: flex-end;
+  height: var(--sf-tab-bar-height);
   flex-shrink: 0;
+  padding: 6px 6px 0;
   background: var(--sf-surface-chrome);
   border-bottom: 1px solid var(--sf-border-subtle);
   min-width: 0;
@@ -9,19 +14,24 @@
 }
 .document-tab-list {
   display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 100%;
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: thin;
 }
 .document-tab {
+  position: relative;
   display: flex;
   flex-shrink: 0;
-  min-width: 110px;
-  max-width: 240px;
-  border-right: 1px solid var(--sf-border-subtle);
-  border-radius: var(--sf-radius) var(--sf-radius) 0 0;
-  color: var(--sf-text-secondary);
+  height: 100%;
+  min-width: 108px;
+  max-width: 220px;
+  border-right: 0;
+  border-radius: var(--sf-radius-lg) var(--sf-radius-lg) 0 0;
+  color: var(--sf-text-muted);
   transition:
     background-color var(--sf-motion-feedback) var(--sf-ease-standard),
     transform var(--sf-motion-feedback) var(--sf-ease-apple);
@@ -31,12 +41,15 @@
 }
 /* The open tab joins the page below it: same background, darker label, no accent bar. */
 .document-tab.is-active {
+  z-index: 1;
   background: var(--sf-surface-canvas);
   color: var(--sf-text-primary);
+  box-shadow: 0 0 0 1px var(--sf-border-subtle);
+  clip-path: inset(-1px -1px 0 -1px);
 }
 .document-tab .sf-button {
   border: 0;
-  border-radius: var(--sf-radius) var(--sf-radius) 0 0;
+  border-radius: var(--sf-radius-lg) var(--sf-radius-lg) 0 0;
   background: transparent;
   color: inherit;
 }
@@ -54,47 +67,6 @@
   width: 26px;
 }
 .document-tabs > .document-tab-add {
-  width: 34px;
-  min-height: 34px;
-  border-radius: 0;
-}
-.document-tab .sf-button:focus-visible {
-  outline-offset: -2px;
-}
-
-/* Browser-style tabs: the strip sits on the chrome colour; the open tab is a white card with
-   rounded top corners that joins the page below it. Used for every "open thing" tab bar. */
-.document-tabs {
-  height: 38px;
-  align-items: flex-end;
-  padding: 6px 6px 0;
-  background: var(--sf-surface-chrome);
-}
-.document-tab-list {
-  align-items: flex-end;
-  gap: 2px;
-  height: 100%;
-}
-.document-tab {
-  position: relative;
-  height: 100%;
-  min-width: 108px;
-  max-width: 220px;
-  border-right: 0;
-  border-radius: 8px 8px 0 0;
-  color: var(--sf-text-muted);
-}
-.document-tab.is-active {
-  z-index: 1;
-  background: var(--sf-surface-canvas);
-  color: var(--sf-text-primary);
-  box-shadow: 0 0 0 1px var(--sf-border-subtle);
-  clip-path: inset(-1px -1px 0 -1px);
-}
-.document-tab .sf-button {
-  border-radius: 8px 8px 0 0;
-}
-.document-tabs > .document-tab-add {
   align-self: center;
   width: 28px;
   min-height: 28px;
@@ -102,15 +74,15 @@
   margin: 0 0 3px 2px;
   border-radius: var(--sf-radius);
 }
-.research-shell:not(.launcher-shell) .sf-frame-main .document-tabs::after {
+.document-tab .sf-button:focus-visible {
+  outline-offset: -2px;
+}
+.research-shell .sf-frame-main .document-tabs::after {
   left: 0;
   right: 0;
 }
 
 /* Dragging tabs (DocumentTabs moves them; these hold the visuals). */
-.document-tabs {
-  position: relative;
-}
 .document-tab[data-dragging] {
   z-index: 2;
   cursor: grabbing;

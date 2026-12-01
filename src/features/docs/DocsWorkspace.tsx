@@ -39,6 +39,8 @@ import { useNoteMigration } from './migrate';
 import type { Block, Page, PageSummary, TemplateId } from './model';
 import { docsRuntime, useDocs } from './runtime';
 import './docs.css';
+import './docs-editor.css';
+import './docs-overlays.css';
 
 const notify = (message: string) => void toast(message);
 

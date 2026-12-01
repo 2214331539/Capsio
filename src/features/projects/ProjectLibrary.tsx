@@ -36,6 +36,7 @@ import {
   type ProjectSort,
 } from './model';
 import './project-library.css';
+import './project-dialogs.css';
 import { storageKeys } from '../../domain/storage-keys';
 import { readStorage, writeStorage } from '../../platform/storage';
 import { useWorkspaceStore } from '../../stores/context';

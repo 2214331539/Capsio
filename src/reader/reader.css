@@ -588,7 +588,7 @@
   position: fixed;
   z-index: 60;
   border: 1px solid var(--sf-border-control);
-  border-radius: 10px;
+  border-radius: var(--sf-radius-overlay);
   background: var(--sf-surface-raised);
   box-shadow:
     0 10px 28px rgb(0 0 0 / 14%),

@@ -94,15 +94,6 @@
   .sf-file-footer .sf-file-footer-tip {
     display: inline;
   }
-  .workspace-frame:has(.sf-ide-toolbar) .workspace-resources {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 42px;
-    max-width: calc(100% - 42px);
-    z-index: 8;
-    background: var(--sf-surface-chrome);
-  }
   .workspace-frame:has(.sf-ide-toolbar) .workspace-frame-body > .resize-handle {
     display: none;
   }

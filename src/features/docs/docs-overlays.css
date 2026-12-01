@@ -1,0 +1,348 @@
+/* ---------- Dialogs ---------- */
+dialog.doc-dialog {
+  padding-bottom: 18px;
+}
+dialog.doc-dialog > :not(.dialog-heading) {
+  margin: 14px 20px 0;
+}
+dialog.doc-dialog > .doc-dialog-note + * {
+  margin-top: 6px;
+}
+.doc-dialog .sf-search-field {
+  width: 100%;
+  margin-bottom: 8px;
+}
+.doc-dialog-note {
+  margin: 0 0 10px;
+  color: var(--sf-text-muted);
+  font-size: 12.5px;
+}
+.doc-dialog-empty {
+  color: var(--sf-text-muted);
+}
+.doc-dialog-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.doc-dialog-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  border-bottom: 1px solid var(--sf-border-subtle);
+}
+.doc-dialog-list li:last-child {
+  border-bottom: 0;
+}
+.doc-dialog-name {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  font-size: var(--sf-font-size-md);
+}
+.doc-dialog-name small {
+  color: var(--sf-text-muted);
+  font-size: 11.5px;
+}
+.doc-templates {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.doc-template {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 104px;
+  padding: 14px;
+  border: 1px solid var(--sf-border-subtle);
+  border-radius: var(--sf-radius-overlay);
+  background: var(--sf-surface-canvas);
+  color: var(--sf-text-primary);
+  font: inherit;
+  text-align: left;
+}
+.doc-template:hover {
+  background: var(--sf-surface-hover);
+}
+.doc-template-icon {
+  font-size: 24px;
+}
+.doc-template small {
+  color: var(--sf-text-muted);
+  font-size: var(--sf-font-size-sm);
+}
+.doc-move-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 50vh;
+  overflow: auto;
+}
+.doc-move-row,
+.doc-pick-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--sf-radius);
+  background: transparent;
+  color: var(--sf-text-primary);
+  font: inherit;
+  font-size: var(--sf-font-size-md);
+  text-align: left;
+}
+.doc-move-row:hover:not(:disabled),
+.doc-pick-row:hover {
+  background: var(--sf-surface-hover);
+}
+.doc-move-row:disabled {
+  color: var(--sf-text-disabled);
+}
+.doc-pick-row span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.doc-pick-row small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sf-text-muted);
+  font-size: 11.5px;
+}
+.doc-icons {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.doc-icons button {
+  height: 36px;
+  border: 0;
+  border-radius: var(--sf-radius);
+  background: transparent;
+  font-size: 20px;
+}
+.doc-icons button:hover {
+  background: var(--sf-surface-hover);
+}
+
+/* ---------- Print (export PDF) ---------- */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .doc-page .doc-column,
+  .doc-page .doc-column * {
+    visibility: visible;
+  }
+  .doc-page .doc-column {
+    position: absolute;
+    inset: 0 auto auto 0;
+    max-width: none;
+    padding: 0;
+    zoom: 1 !important;
+  }
+  .doc-add-icon,
+  .doc-template-row,
+  .doc-image-tools,
+  .doc-code-tools,
+  .doc-conflict-head button {
+    display: none !important;
+  }
+}
+
+/* ---------- The right-hand panel ---------- */
+.doc-workspace.is-dock {
+  background: transparent;
+}
+.doc-dock-tree {
+  height: 100%;
+  min-height: 0;
+  padding: 8px 10px;
+}
+.doc-page.is-compact .doc-top {
+  height: 40px;
+  padding: 0 6px;
+}
+.doc-page.is-compact .doc-status {
+  display: none;
+}
+.doc-page.is-compact .doc-column {
+  padding: 18px 22px 30vh 30px;
+}
+.doc-page.is-compact .doc-icon {
+  font-size: 30px;
+}
+.doc-page.is-compact .doc-title {
+  font-size: 22px;
+}
+.doc-page.is-compact .doc-template-row {
+  display: none;
+}
+/* The table toolbar above a table while the cursor is in it. */
+.doc-table-toolbar button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.doc-toolbar .doc-toolbar-danger:hover {
+  color: var(--sf-status-danger);
+}
+.doc-table-colours {
+  position: relative;
+  display: inline-flex;
+}
+.doc-table-swatches {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  z-index: 3;
+  display: flex;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--sf-border-subtle);
+  border-radius: var(--sf-radius);
+  background: var(--sf-surface-raised);
+  box-shadow: var(--sf-shadow-popover);
+  transform: translateX(-50%);
+}
+.doc-table-swatches .doc-swatch {
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--sf-border-control);
+  border-radius: var(--sf-radius-sm);
+}
+.doc-table-swatches .doc-swatch[aria-checked='true'] {
+  outline: 2px solid var(--sf-link);
+  outline-offset: 1px;
+}
+/* A file attached to a page. */
+.doc-attachment button svg {
+  flex: none;
+  color: var(--sf-link);
+}
+/* A link shown as a card: title, summary, site and cover. */
+.doc-link-card {
+  margin: 6px 0;
+}
+.doc-link-card > button {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  width: 100%;
+  max-width: 640px;
+  min-height: 84px;
+  padding: 10px 12px;
+  border: 1px solid var(--sf-border-subtle);
+  border-radius: var(--sf-radius);
+  background: var(--sf-surface-raised);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--sf-motion-feedback) var(--sf-ease-standard);
+}
+.doc-link-card > button:hover {
+  border-color: var(--sf-border-hover);
+}
+.doc-link-card-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.doc-link-card-text b {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.doc-link-card-summary {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--sf-text-secondary);
+  font-size: 12.5px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.doc-link-card-text small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: auto;
+  color: var(--sf-text-muted);
+  font-size: 11.5px;
+}
+.doc-link-card-text small img {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+}
+.doc-link-card-cover {
+  flex: none;
+  width: 120px;
+  max-height: 84px;
+  border-radius: var(--sf-radius);
+  object-fit: cover;
+}
+/* On a link: where it goes, then copy, change, remove. */
+.doc-link-bubble .doc-link-bubble-target {
+  max-width: 280px;
+  color: var(--sf-link);
+}
+.doc-link-bubble-target span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A block reached from a link, marked for a moment. */
+.doc-editor .is-linked {
+  border-radius: var(--sf-radius-sm);
+  background: color-mix(in srgb, var(--sf-accent) 14%, transparent);
+  transition: background 0.6s;
+}
+/* Under a pasted link: link, title, card or import. */
+.doc-link-paste {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--sf-border-subtle);
+  border-radius: var(--sf-radius);
+  background: var(--sf-surface-raised);
+  box-shadow: var(--sf-shadow-popover);
+  font-size: var(--sf-font-size-sm);
+}
+.doc-link-paste button {
+  flex: none;
+  padding: 4px 9px;
+  white-space: nowrap;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--sf-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+.doc-link-paste button:hover {
+  background: var(--sf-surface-hover);
+  color: var(--sf-text-primary);
+}
+.doc-link-paste-busy {
+  padding: 4px 9px;
+  color: var(--sf-text-muted);
+}
+.doc-link-paste-error {
+  max-width: 260px;
+  padding: 4px 8px;
+  color: var(--sf-status-danger);
+}

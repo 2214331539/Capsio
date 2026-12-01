@@ -2,7 +2,7 @@
 dialog.sf-palette {
   width: min(640px, calc(100vw - 40px));
   margin-top: 12vh;
-  border-radius: 12px;
+  border-radius: var(--sf-radius-dialog);
   overflow: hidden;
 }
 dialog.sf-palette > .dialog-heading {

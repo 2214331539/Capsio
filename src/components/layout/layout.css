@@ -7,7 +7,7 @@
 
 /* macOS uses the native title bar and traffic lights. The web chrome keeps a
    quieter, slightly taller content header instead of imitating Windows controls. */
-.platform-macos.app-shell.research-shell:not(.launcher-shell) {
+.platform-macos.app-shell.research-shell {
   grid-template-rows: 48px minmax(0, 1fr) 28px;
 }
 
@@ -168,27 +168,19 @@
   .research-shell .brand > span:not(.brand-mark) {
     display: none;
   }
-  .workspace-resources {
-    position: absolute;
-    top: 39px;
-    left: 0;
-    bottom: 0;
-    z-index: 8;
-    border-right: 1px solid var(--sf-border-control);
-  }
   .workspace-views {
     margin-left: 8px;
     gap: 8px;
   }
 }
 
-/* Project workspaces use a soft, inset desktop frame. Launcher geometry stays unchanged. */
+/* Project workspaces use a soft, inset desktop frame. */
 
-.research-shell:not(.launcher-shell) :is(.auxiliary-surface, .notes-workspace-surface) {
+.research-shell :is(.auxiliary-surface, .notes-workspace-surface) {
   position: relative;
 }
 
-.research-shell:not(.launcher-shell) :is(.auxiliary-surface, .notes-workspace-surface)::before {
+.research-shell :is(.auxiliary-surface, .notes-workspace-surface)::before {
   content: '';
   position: absolute;
   top: 12px;
@@ -199,9 +191,9 @@
   pointer-events: none;
 }
 
-.research-shell:not(.launcher-shell) .workspace-frame,
-.research-shell:not(.launcher-shell) .central-area,
-.research-shell:not(.launcher-shell) .sf-global-dock {
+.research-shell .workspace-frame,
+.research-shell .central-area,
+.research-shell .sf-global-dock {
   border: 0;
   border-radius: 0;
   background: var(--sf-surface-canvas);
@@ -209,16 +201,16 @@
 }
 
 /* WorkspaceFrame is a child surface of the central frame; keep one visible edge. */
-.research-shell:not(.launcher-shell) .central-area > .workspace-content > .workspace-frame {
+.research-shell .central-area > .workspace-content > .workspace-frame {
   border: 0;
   border-radius: 0;
   box-shadow: none;
 }
 
-.research-shell:not(.launcher-shell) .workspace-commandbar,
-.research-shell:not(.launcher-shell) .sf-dock-header,
-.research-shell:not(.launcher-shell) .document-tabs,
-.research-shell:not(.launcher-shell)
+.research-shell .workspace-commandbar,
+.research-shell .sf-dock-header,
+.research-shell .document-tabs,
+.research-shell
   :is(
     .toolbar,
     .library-root-toolbar,
@@ -234,10 +226,10 @@
   border-bottom: 0;
 }
 
-.research-shell:not(.launcher-shell) .workspace-commandbar::after,
-.research-shell:not(.launcher-shell) .sf-dock-header::after,
-.research-shell:not(.launcher-shell) .document-tabs::after,
-.research-shell:not(.launcher-shell)
+.research-shell .workspace-commandbar::after,
+.research-shell .sf-dock-header::after,
+.research-shell .document-tabs::after,
+.research-shell
   :is(
     .toolbar,
     .library-root-toolbar,
@@ -259,7 +251,7 @@
   pointer-events: none;
 }
 
-.research-shell:not(.launcher-shell)
+.research-shell
   :is(
     .library-bottom,
     .paper-note-footer,
@@ -273,7 +265,7 @@
   border-top: 0;
 }
 
-.research-shell:not(.launcher-shell)
+.research-shell
   :is(
     .library-bottom,
     .paper-note-footer,
@@ -293,12 +285,12 @@
   pointer-events: none;
 }
 
-.research-shell:not(.launcher-shell) .sf-file-canvas.is-split > .sf-markdown-preview {
+.research-shell .sf-file-canvas.is-split > .sf-markdown-preview {
   position: relative;
   border-left: 0;
 }
 
-.research-shell:not(.launcher-shell) .sf-file-canvas.is-split > .sf-markdown-preview::before {
+.research-shell .sf-file-canvas.is-split > .sf-markdown-preview::before {
   content: '';
   position: absolute;
   top: 12px;
@@ -309,12 +301,12 @@
   pointer-events: none;
 }
 
-.research-shell:not(.launcher-shell) .document-tab {
+.research-shell .document-tab {
   position: relative;
   border-right: 0;
 }
 
-.research-shell:not(.launcher-shell) .document-tab:not(:last-child)::after {
+.research-shell .document-tab:not(:last-child)::after {
   content: '';
   position: absolute;
   top: 7px;
@@ -325,14 +317,14 @@
   pointer-events: none;
 }
 
-.research-shell:not(.launcher-shell) .workspace-resources {
+.research-shell .workspace-resources {
   position: relative;
   border-right: 0;
   border-radius: 0;
   background: var(--sf-surface-chrome);
 }
 
-.research-shell:not(.launcher-shell) .workspace-resources::after {
+.research-shell .workspace-resources::after {
   content: '';
   position: absolute;
   top: 12px;
@@ -343,39 +335,39 @@
   pointer-events: none;
 }
 
-.research-shell:not(.launcher-shell) .workspace-commandbar > .icon-button,
-.research-shell:not(.launcher-shell) .workspace-views button,
-.research-shell:not(.launcher-shell) .sf-dock-tabs button {
+.research-shell .workspace-commandbar > .icon-button,
+.research-shell .workspace-views button,
+.research-shell .sf-dock-tabs button {
   transition:
     color var(--sf-motion-feedback) var(--sf-ease-standard),
     background-color var(--sf-motion-feedback) var(--sf-ease-standard),
     border-color var(--sf-motion-content) var(--sf-ease-enter);
 }
 
-.research-shell:not(.launcher-shell) .workspace-commandbar > .icon-button:hover:not(:disabled),
-.research-shell:not(.launcher-shell) .workspace-views button:hover:not(:disabled),
-.research-shell:not(.launcher-shell) .sf-dock-tabs button:hover:not(:disabled) {
+.research-shell .workspace-commandbar > .icon-button:hover:not(:disabled),
+.research-shell .workspace-views button:hover:not(:disabled),
+.research-shell .sf-dock-tabs button:hover:not(:disabled) {
   background: var(--sf-surface-hover);
 }
 
-.research-shell:not(.launcher-shell) .workspace-commandbar > .icon-button:active:not(:disabled),
-.research-shell:not(.launcher-shell) .workspace-views button:active:not(:disabled),
-.research-shell:not(.launcher-shell) .sf-dock-tabs button:active:not(:disabled) {
+.research-shell .workspace-commandbar > .icon-button:active:not(:disabled),
+.research-shell .workspace-views button:active:not(:disabled),
+.research-shell .sf-dock-tabs button:active:not(:disabled) {
   background: var(--sf-surface-selected-hover);
   transition-duration: 0s;
 }
 
-.research-shell:not(.launcher-shell) .resize-handle:not(.dock-resize) {
+.research-shell .resize-handle:not(.dock-resize) {
   background: transparent;
   transition: background-color var(--sf-motion-feedback) var(--sf-ease-standard);
 }
 
-.research-shell:not(.launcher-shell) .resize-handle:not(.dock-resize)::after {
+.research-shell .resize-handle:not(.dock-resize)::after {
   inset: 12px -5px;
 }
 
-.research-shell:not(.launcher-shell) .resize-handle:not(.dock-resize):hover,
-.research-shell:not(.launcher-shell) .resize-handle:not(.dock-resize):focus-visible {
+.research-shell .resize-handle:not(.dock-resize):hover,
+.research-shell .resize-handle:not(.dock-resize):focus-visible {
   background: var(--sf-border-control);
   box-shadow: none;
 }

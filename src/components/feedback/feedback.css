@@ -23,7 +23,7 @@
   max-width: 100%;
   padding: 6px 8px 6px 14px;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: var(--sf-radius-overlay);
   background: var(--sf-text-primary);
   color: var(--sf-surface-canvas);
   box-shadow: 0 8px 28px rgb(0 0 0 / 18%);
