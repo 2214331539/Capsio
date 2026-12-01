@@ -554,8 +554,9 @@ createRoot(document.getElementById('root')).render(React.createElement(React.Fra
   await page.getByRole('button', { name: '打开标题目录' }).hover();
   await page.getByRole('button', { name: '管理标题 Second page', exact: true }).click();
   await page.getByRole('menuitem', { name: '重命名标题', exact: true }).click();
-  await page.getByRole('dialog').getByRole('textbox').fill('Methods corrected');
-  await page.getByRole('dialog').getByRole('button', { name: '确认', exact: true }).click();
+  const renameInput = page.getByRole('textbox', { name: '重命名标题', exact: true });
+  await renameInput.fill('Methods corrected');
+  await renameInput.press('Enter');
   await page.getByRole('button', { name: 'Methods corrected', exact: true }).waitFor();
   check(true, 'A heading can be renamed without changing the PDF');
   await page.reload({ waitUntil: 'commit' });
