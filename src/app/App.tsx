@@ -32,6 +32,8 @@ import {
   type CenterPage,
 } from '../features/projects/model';
 import type { SearchTarget } from '../features/search/SearchDialog';
+import { AppContent } from './AppContent';
+import { AppDialogs, settingsSection, type AppDialog } from './AppDialogs';
 import { AppFrame } from '../shell/AppFrame';
 import { FilePreview } from '../shell/FilePreview';
 import { GlobalDock } from '../shell/GlobalDock';
@@ -45,8 +47,6 @@ import {
 } from '../shell/Sidebar';
 import { TitleBar, type Crumb } from '../shell/TitleBar';
 import { WebPreview } from '../shell/WebPreview';
-import { AppContent } from './AppContent';
-import { AppDialogs, settingsSection, type AppDialog } from './AppDialogs';
 import {
   locationDefault,
   MIN_CENTRAL_WIDTH,
