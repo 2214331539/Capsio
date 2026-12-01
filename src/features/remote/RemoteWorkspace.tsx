@@ -70,7 +70,9 @@ import { storageKeys } from '../../domain/storage-keys';
 import { HostList, FolderPicker, RemoteEditor, type Recent } from './RemoteParts';
 
 const TerminalPanel = lazy(() =>
-  import('../experiments/TerminalPanel').then((module) => ({ default: module.TerminalPanel })),
+  import('../../components/workspace/TerminalPanel').then((module) => ({
+    default: module.TerminalPanel,
+  })),
 );
 
 /** One project's connection, kept while the page is away so coming back finds it as left. */

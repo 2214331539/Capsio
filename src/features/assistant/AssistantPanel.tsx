@@ -7,7 +7,14 @@ import { ContextPanel } from '../../components/ai/ContextPanel';
 import { AssistantComposer, type ComposerCommand } from './AssistantComposer';
 import '../../components/ai/ai-panel.css';
 import { Button } from '../../components/primitives';
-import { ModelSettingsDialog } from './ModelSettingsDialog';
+import {
+  ModelSettingsDialog,
+  applyConnection,
+  connectionProfile,
+  removeConnection,
+  serviceFor,
+  storeConnectionKey,
+} from '../models';
 import { AssistantConversations, type AssistantMenu } from './AssistantConversations';
 import { AssistantTranscript } from './AssistantTranscript';
 import { undoTurn } from './undo';
@@ -52,14 +59,7 @@ import { hasPendingWork, initialAgentSession } from './agent-session';
 import { getAgentRuntime } from './agent-runtime';
 import { getChatRuntime } from './chat-runtime';
 import { readAttachment } from './attachments';
-import {
-  applyConnection,
-  connectionProfile,
-  removeConnection,
-  storeConnectionKey,
-} from './connections';
 import { showConversation } from './notices';
-import { serviceFor } from './providers';
 import type { ReasoningEffort } from '../../platform/agent';
 import {
   asConversation,

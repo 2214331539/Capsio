@@ -5,21 +5,21 @@ import { Button, segmentThumb } from '../../components/primitives';
 import { toastUndo } from '../../components/feedback';
 import { t, translateError } from '../../i18n';
 import { errorMessage } from '../../domain/errors';
-import type { ModelProfile } from '../../domain/workspace';
+import type { ModelProfile, ModelSettings as AISettings } from '../../domain/workspace';
 import { collaboration } from '../../platform/collaboration';
 import { nativeCredentials, type CredentialBackend } from '../../platform/credentials';
 import { nativeResearch, type ResearchBackend } from '../../platform/research';
-import type { AISettings } from '../assistant/model';
-import { ModelConnectionForm } from '../assistant/ModelSettingsDialog';
 import {
+  ModelConnectionForm,
   applyConnection,
   connectionProfile,
   connectionSettings,
   loadConnectionKey,
+  modelServices,
   removeConnection,
+  serviceFor,
   storeConnectionKey,
-} from '../assistant/connections';
-import { modelServices, serviceFor } from '../assistant/providers';
+} from '../models';
 import { openUpgrade } from '../../stores/upgrade';
 import { useWorkspaceStore } from '../../stores/context';
 

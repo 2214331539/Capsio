@@ -4,7 +4,7 @@ import { ArrowUpRight, FileText, LoaderCircle, Square } from 'lucide-react';
 import { Button, Dropdown } from '../../components/primitives';
 import { Modal } from '../../components/Modal';
 import { t, translateError } from '../../i18n';
-import { ExecutionPanel } from '../experiments/ExecutionPanel';
+import { ExecutionPanel } from '../experiments';
 import { statusLabel } from '../../domain/experiments';
 import { executionStore, experimentApi, openExecution } from '../../stores/executions';
 import { errorMessage } from '../../domain/errors';

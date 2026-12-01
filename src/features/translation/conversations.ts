@@ -1,8 +1,7 @@
 import type { WorkspaceStore } from '../../stores/workspace';
 import type { ResearchBackend } from '../../platform/research';
 import { nativeCredentials, type CredentialBackend } from '../../platform/credentials';
-import { getChatRuntime } from '../assistant/chat-runtime';
-import { asConversation, newConversation, requestMessages } from '../assistant/model';
+import { asConversation, getChatRuntime, newConversation, requestMessages } from '../assistant';
 
 export type TranslationConversationRequest = {
   id: string;

@@ -7,10 +7,11 @@ import { Columns2, Plus, Square, Trash2 } from 'lucide-react';
 import { Button, Dropdown } from '../../components/primitives';
 import { t } from '../../i18n';
 import { displayPath } from '../../platform/os';
-import { developmentApi, developmentStore, openTerminal, type TerminalInfo } from './development';
+import { developmentApi, developmentStore, type TerminalInfo } from '../../stores/development';
 import { errorMessage } from '../../domain/errors';
+import { openTerminal } from './terminal';
 import '@xterm/xterm/css/xterm.css';
-import './development.css';
+import './terminal.css';
 
 /**
  * The sixteen terminal colors for a light or a dark page (GitHub's, chosen to read

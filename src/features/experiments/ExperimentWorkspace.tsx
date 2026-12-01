@@ -37,12 +37,7 @@ import type { WorkContext } from '../../domain/context';
 import type { ResearchBackend } from '../../platform/research';
 import { getFileRuntime, getFileSession } from '../../editor/sessions';
 import { manuscriptsOf } from '../../stores/manuscripts';
-import {
-  FileResources,
-  FileWorkspace,
-  type CreateRequest,
-  type CustomTab,
-} from '../files/FileWorkspace';
+import { FileResources, FileWorkspace, type CreateRequest, type CustomTab } from '../files';
 import { t, translateError } from '../../i18n';
 import { displayPath, operatingSystem } from '../../platform/os';
 import { GitWorkspace, type GitView } from './GitWorkspace';
@@ -81,13 +76,15 @@ import { DiffView, SourceControl } from './SourceControl';
 import { RunPanel } from './RunPanel';
 import { StatusBar } from './StatusBar';
 import './experiments.css';
-import './development.css';
+import '../../components/workspace/terminal.css';
 import '../../components/workspace/workbench.css';
 import { storageKeys } from '../../domain/storage-keys';
 import { ConfigurationForm } from './ConfigurationForm';
 import { useWorkspaceStore } from '../../stores/context';
 const TerminalPanel = lazy(() =>
-  import('./TerminalPanel').then((module) => ({ default: module.TerminalPanel })),
+  import('../../components/workspace/TerminalPanel').then((module) => ({
+    default: module.TerminalPanel,
+  })),
 );
 
 /** Editor tabs that are not files. */

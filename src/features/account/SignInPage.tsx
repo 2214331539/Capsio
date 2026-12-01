@@ -6,7 +6,13 @@ import { BrandMark } from '../../components/layout/BrandMark';
 import { WindowControls } from '../../components/layout/WindowControls';
 import { t } from '../../i18n';
 import { collaboration, type SignInMode } from '../../platform/collaboration';
-import { describeError, isPhone, maskPhone, normalizePhone } from '../../domain/account';
+import {
+  describeError,
+  isPhone,
+  maskPhone,
+  normalizePhone,
+  passwordProblem,
+} from '../../domain/account';
 import './sign-in.css';
 import { storageKeys } from '../../domain/storage-keys';
 import { emit } from '../../platform/events';
@@ -18,12 +24,7 @@ const RESEND_SECONDS = 60;
 type View = 'login' | 'register' | 'reset';
 type Method = 'code' | 'password';
 
-/** 8 to 64 characters with at least one letter and one digit, as the server requires. */
-export function passwordProblem(password: string) {
-  if (password.length < 8 || password.length > 64) return t('密码需要 8–64 位。');
-  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) return t('密码需要同时包含字母和数字。');
-  return '';
-}
+export { passwordProblem };
 
 /**
  * The account page: Capsio shows only this while nobody is signed in, at first launch and

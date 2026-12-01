@@ -9,6 +9,13 @@ export function isPhone(value: string): boolean {
   return /^1[3-9]\d{9}$/.test(normalizePhone(value));
 }
 
+/** 8 to 64 characters with at least one letter and one digit, as the server requires. */
+export function passwordProblem(password: string): string {
+  if (password.length < 8 || password.length > 64) return t('密码需要 8–64 位。');
+  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) return t('密码需要同时包含字母和数字。');
+  return '';
+}
+
 /** 138****5678: enough to recognise one's own number on a shared screen. */
 export function maskPhone(phone: string): string {
   const digits = normalizePhone(phone);

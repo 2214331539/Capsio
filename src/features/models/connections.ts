@@ -2,8 +2,7 @@ import { isTauri } from '../../platform/native';
 import { t } from '../../i18n';
 import { collaboration } from '../../platform/collaboration';
 import { nativeCredentials, type CredentialBackend } from '../../platform/credentials';
-import type { ModelProfile, Workspace } from '../../domain/workspace';
-import type { AISettings } from './model';
+import type { ModelProfile, ModelSettings as AISettings, Workspace } from '../../domain/workspace';
 import { emit } from '../../platform/events';
 
 /** Shared by the assistant's model dialog and Settings → AI 模型. */

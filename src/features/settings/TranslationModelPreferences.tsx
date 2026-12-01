@@ -4,18 +4,22 @@ import { ArrowLeft } from 'lucide-react';
 import { Button, Dropdown } from '../../components/primitives';
 import { t, translateError } from '../../i18n';
 import { errorMessage } from '../../domain/errors';
-import type { ModelProfile, ModelSettings } from '../../domain/workspace';
+import type {
+  ModelProfile,
+  ModelSettings,
+  ModelSettings as AISettings,
+} from '../../domain/workspace';
 import { collaboration } from '../../platform/collaboration';
 import { nativeCredentials, type CredentialBackend } from '../../platform/credentials';
 import { nativeResearch, type ResearchBackend } from '../../platform/research';
-import type { AISettings } from '../assistant/model';
-import { ModelConnectionForm } from '../assistant/ModelSettingsDialog';
 import {
+  ModelConnectionForm,
   connectionSettings,
   loadConnectionKey,
+  modelServices,
+  serviceFor,
   storeConnectionKey,
-} from '../assistant/connections';
-import { modelServices, serviceFor } from '../assistant/providers';
+} from '../models';
 import { useWorkspaceStore } from '../../stores/context';
 
 /** Every provider that speaks a text HTTP API; ChatGPT sign-in only drives the Agent engine. */

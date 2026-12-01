@@ -1,5 +1,4 @@
-import type { AIProtocol } from '../../domain/workspace';
-import type { AISettings } from './model';
+import type { AIProtocol, ModelSettings as AISettings } from '../../domain/workspace';
 
 /** Service branding is separate from the wire protocol. Models always come from the service. */
 export const modelServices: {

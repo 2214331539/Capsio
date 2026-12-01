@@ -55,7 +55,7 @@ import { getFileRuntime, getFileSession } from '../../editor/sessions';
 import { latexCompletion, type LatexSource } from '../../editor/latex';
 import { t, translateError } from '../../i18n';
 import { errorMessage } from '../../domain/errors';
-import { FileResources, FileWorkspace } from '../files/FileWorkspace';
+import { FileResources, FileWorkspace } from '../files';
 import { CodeSearch } from '../../components/workspace/CodeSearch';
 import { SideSection } from '../../components/workspace/SideSection';
 import {

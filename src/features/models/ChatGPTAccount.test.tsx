@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ModelConnectionForm } from './ModelSettingsDialog';
-import type { AISettings } from './model';
+import type { ModelSettings as AISettings } from '../../domain/workspace';
 import type { ChatGPTAccount, ChatGPTBackend, ChatGPTSignIn } from '../../platform/chatgpt';
 import type { ResearchBackend } from '../../platform/research';
 

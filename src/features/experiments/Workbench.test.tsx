@@ -19,7 +19,7 @@ vi.mock('../../components/prompts', () => ({
   confirmAction: vi.fn(async () => true),
   requestText: vi.fn(async () => 'feature/x'),
 }));
-vi.mock('./TerminalPanel', () => ({
+vi.mock('../../components/workspace/TerminalPanel', () => ({
   TerminalPanel: ({ terminals }: { terminals: TerminalInfo[] }) => (
     <div aria-label="终端会话">{terminals.map((item) => item.name).join(',')}</div>
   ),

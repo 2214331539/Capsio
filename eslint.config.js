@@ -1,5 +1,7 @@
-// Lint for the frontend. Layer boundaries, Tauri/storage boundaries, and React hooks dependencies
-// are enforced as errors.
+// Lint for the frontend. Layer boundaries, cross-feature barrels, Tauri/storage boundaries,
+// and React hooks dependencies are enforced as errors.
+import { readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import tseslint from 'typescript-eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
 import importX from 'eslint-plugin-import-x';
@@ -24,6 +26,12 @@ const order = [
 const above = Object.fromEntries(
   order.flatMap((layer, at) => layer.map((name) => [name, order.slice(at + 1).flat()])),
 );
+const featureDirs = readdirSync(fileURLToPath(new URL('./src/features', import.meta.url)), {
+  withFileTypes: true,
+})
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => entry.name)
+  .sort();
 
 export default defineConfig(
   // Only a few rules are on so far; keep the disable comments written for the rest.
@@ -34,23 +42,35 @@ export default defineConfig(
     plugins: { 'react-hooks': reactHooks, 'import-x': importX },
     settings: {
       'import-x/resolver-next': [
-        importX.createNodeResolver({ extensions: ['.ts', '.tsx', '.js', '.json'] }),
+        importX.createNodeResolver({ extensions: ['.ts', '.tsx', '.js', '.json', '.css'] }),
       ],
     },
     rules: {
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'error',
-      // Lower layers do not depend on the ones above them.
+      // Lower layers do not depend on the ones above them, and features only reach each other
+      // through their public index.ts barrel.
       'import-x/no-restricted-paths': [
         'error',
         {
-          zones: Object.entries(above)
-            .filter(([, upper]) => upper.length)
-            .map(([layer, upper]) => ({
-              target: `./src/${layer}`,
-              from: upper.map((name) => `./src/${name}`),
-              message: `${layer}/ is below ${upper.join(', ')}; move the shared piece down instead.`,
+          zones: [
+            ...Object.entries(above)
+              .filter(([, upper]) => upper.length)
+              .map(([layer, upper]) => ({
+                target: `./src/${layer}`,
+                from: upper.map((name) => `./src/${name}`),
+                message: `${layer}/ is below ${upper.join(', ')}; move the shared piece down instead.`,
+              })),
+            ...featureDirs.map((feature) => ({
+              target: `./src/features/${feature}`,
+              from: featureDirs
+                .filter((other) => other !== feature)
+                .map((other) => `./src/features/${other}`),
+              except: ['./index.ts', './index.tsx'],
+              message:
+                'Import another feature only through its public index.ts barrel, not its internal files or styles.',
             })),
+          ],
         },
       ],
       // Only platform/ talks to Tauri.

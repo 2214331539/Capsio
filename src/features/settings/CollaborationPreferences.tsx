@@ -3,8 +3,7 @@ import { useStore } from 'zustand';
 import { t } from '../../i18n';
 import { maskPhone } from '../../domain/account';
 import { classifyCloud, refreshCloud, useCloud } from '../../stores/cloud';
-import { roleName } from '../projects/ProjectDialogs';
-import { ProjectSyncControl } from '../projects/ProjectSyncControl';
+import { ProjectSyncControl, roleName } from '../projects';
 import { useWorkspaceStore } from '../../stores/context';
 
 /** Settings → 协作: the team projects I am in, my role and who else is there. */
