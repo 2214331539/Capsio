@@ -1,127 +1,68 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from 'zustand';
 import {
-  AlertTriangle,
-  Check,
   ChevronDown,
   ChevronRight,
-  CircleX,
-  Code2,
-  Columns2,
-  Download,
   FileArchive,
   FileText,
   FolderOpen,
-  History,
   Leaf,
-  PackageOpen,
-  List,
-  LoaderCircle,
-  MessageSquare,
-  MoreHorizontal,
   PenLine,
   Plus,
-  Quote,
   RefreshCw,
-  Search,
-  Settings2,
-  Square,
   X,
-  Files as FilesIcon,
 } from 'lucide-react';
 import { Button } from '../../components/primitives';
-import { Menu, type MenuAnchor } from '../../components/primitives/Menu';
-import { Spinner, StateLabel } from '../../components/feedback';
-import { Modal } from '../../components/Modal';
+import type { MenuAnchor } from '../../components/primitives/Menu';
 import { WorkspaceFrame } from '../../components/workspace/WorkspaceFrame';
 import { useActiveView } from '../../components/workspace/ViewTransition';
-import { confirmAction } from '../../components/prompts';
-import type { WorkContext } from '../../domain/context';
-import type { Project } from '../../domain/workspace';
-import { isTauri } from '../../platform/native';
-import { readStorage, writeStorage } from '../../platform/storage';
-import { projectFolders, withWorkspaceRoot, type ResearchBackend } from '../../platform/research';
-import {
-  writingApi,
-  type CompileResult,
-  type Engine,
-  type Imported,
-  type TexStatus,
-} from '../../platform/writing';
 import { useSidebarSlot } from '../../components/layout/SidebarSlot';
-import { canEditProject } from '../../platform/collaboration';
-import { getFileRuntime, getFileSession } from '../../editor/sessions';
-import { latexCompletion, type LatexSource } from '../../editor/latex';
-import { t, translateError } from '../../i18n';
+import type { WorkContext } from '../../domain/context';
 import { errorMessage } from '../../domain/errors';
-import { FileResources, FileWorkspace } from '../files';
-import { CodeSearch } from '../../components/workspace/CodeSearch';
-import { SideSection } from '../../components/workspace/SideSection';
-import {
-  bibKeys,
-  citations,
-  countWords,
-  hint,
-  labels,
-  missingFiles,
-  networkFailure,
-  outline,
-  parseLog,
-  type LogEntry,
-} from './latex';
-import {
-  backwardSearch,
-  forwardSearch,
-  parseSynctex,
-  type PdfSpot,
-  type SyncData,
-} from './synctex';
-import { PdfPreview } from './PdfPreview';
+import { storageKeys } from '../../domain/storage-keys';
+import type { Project } from '../../domain/workspace';
+import { canEditProject } from '../../platform/collaboration';
+import { emit, on } from '../../platform/events';
+import { isTauri } from '../../platform/native';
+import { projectFolders, withWorkspaceRoot, type ResearchBackend } from '../../platform/research';
+import { readStorage, writeStorage } from '../../platform/storage';
+import { writingApi, type Engine, type Imported, type TexStatus } from '../../platform/writing';
+import { t, translateError } from '../../i18n';
+import { getFileRuntime, getFileSession } from '../../editor/sessions';
+import { useWorkspaceStore } from '../../stores/context';
+import { FileWorkspace } from '../files';
 import { flashLine } from './flash';
+import { missingFiles, networkFailure, outline, parseLog } from './latex';
 import {
-  compilerLabel,
-  createManuscript,
   adoptManuscripts,
   join,
   manuscriptChoiceKey,
   manuscriptFromImport,
   manuscriptsOf,
-  removeManuscript,
   saveManuscript,
 } from './manuscripts';
+import { backwardSearch, forwardSearch, parseSynctex, type PdfSpot } from './synctex';
+import { useManuscriptAnalysis, useManuscriptFiles } from './useManuscriptFiles';
+import {
+  WritingActions,
+  WritingMenusAndDialogs,
+  WritingStatusBar,
+  type WritingDialog,
+  type WritingMenu,
+} from './WritingMenusAndDialogs';
+import {
+  WritingPackageNotice,
+  WritingPdfPane,
+  type WritingBuild,
+  type WritingNotice,
+} from './WritingPreviewPane';
+import { WritingSidebar, type WritingSide } from './WritingSidebar';
 import '../../components/workspace/workbench.css';
 import './writing.css';
-import { storageKeys } from '../../domain/storage-keys';
-import { emit, on } from '../../platform/events';
-import { NewManuscript, AddFolder, Settings, OverleafImport, ExportSource } from './dialogs';
-import { useWorkspaceStore } from '../../stores/context';
 
-type Build = {
-  running: boolean;
-  result?: CompileResult;
-  entries: LogEntry[];
-  pdf?: Uint8Array;
-  synctex?: SyncData;
-  error?: string;
-};
 // Builds outlive the page, so coming back to Writing shows the last PDF and log.
-const builds = new Map<string, Build>();
-const IMAGE = /\.(png|jpe?g|pdf|eps|svg)$/i;
-type Side = 'files' | 'search' | 'refs' | 'review' | 'history';
-/**
- * Missing packages after a compile: the computer's TeX lacked them and the bundled engine took
- * over ('switched'), the computer's TeX lacks them ('missing'), or the bundled engine could not
- * download them ('offline').
- */
-type Notice = { kind: 'switched' | 'missing' | 'offline'; files: string[] };
-const SIDES: { id: Side; label: string; icon: typeof FilesIcon }[] = [
-  { id: 'files', label: '文件', icon: FilesIcon },
-  { id: 'search', label: '搜索', icon: Search },
-  { id: 'refs', label: '参考文献', icon: Quote },
-  { id: 'review', label: '审阅', icon: MessageSquare },
-  { id: 'history', label: '历史', icon: History },
-];
+const builds = new Map<string, WritingBuild>();
 const remembered = (key: string, fallback: string) => readStorage(key) ?? fallback;
 const remember = (key: string, value: string) => {
   writeStorage(key, value);
@@ -130,57 +71,6 @@ const below = (event: React.MouseEvent<HTMLElement>): MenuAnchor => {
   const rect = event.currentTarget.getBoundingClientRect();
   return { x: rect.left, y: rect.bottom + 4, trigger: event.currentTarget };
 };
-const STATUS: Record<CompileResult['status'], string> = {
-  success: '编译成功',
-  failed: '编译失败',
-  cancelled: '已停止编译',
-};
-const fileList = (files: string[]) => files.slice(0, 3).join(', ') + (files.length > 3 ? '…' : '');
-
-/** Every file of a manuscript, and the text of its .tex and .bib files (open buffers win). */
-function useManuscriptFiles(
-  backend: ResearchBackend,
-  projectId: string,
-  folder: string | null,
-  revision: number,
-) {
-  const [state, setState] = useState<{ paths: string[]; texts: Map<string, string> }>({
-    paths: [],
-    texts: new Map(),
-  });
-  useEffect(() => {
-    if (folder === null) return;
-    let alive = true;
-    void (async () => {
-      const prefix = folder ? folder + '/' : '';
-      const files = (await backend.listFiles(projectId)).filter(
-        (file) => file.kind === 'file' && file.path.startsWith(prefix),
-      );
-      const texts = new Map<string, string>();
-      for (const file of files.filter((item) => /\.(tex|bib)$/i.test(item.path)).slice(0, 300)) {
-        const open = getFileRuntime(backend).sessions.get(
-          JSON.stringify([projectId, file.path, '']),
-        );
-        const snapshot = open?.getSnapshot();
-        try {
-          texts.set(
-            file.path,
-            snapshot && snapshot.phase !== 'idle' && snapshot.phase !== 'error'
-              ? snapshot.content
-              : (await backend.readFile(projectId, file.path)).content,
-          );
-        } catch {
-          /* An unreadable file only drops out of completion and references. */
-        }
-      }
-      if (alive) setState({ paths: files.map((file) => file.path), texts });
-    })().catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [backend, projectId, folder, revision]);
-  return state;
-}
 
 /**
  * The writing module as a local Overleaf: a manuscript's files and outline on the left, its
@@ -278,7 +168,7 @@ function WritingWorkspaceView({
     );
     if (owner) manuscriptPickerRef.current.choose(owner.id);
   }, [activePath, choice, folders]); // `folders` stands for `manuscripts`
-  const [side, setSide] = useState<Side>('files');
+  const [side, setSide] = useState<WritingSide>('files');
   const [layout, setLayoutState] = useState(() => remembered(storageKeys.writingLayout, 'split'));
   const setLayout = (value: string) => {
     setLayoutState(value);
@@ -290,15 +180,10 @@ function WritingWorkspaceView({
   const [tex, setTex] = useState<TexStatus | null>(null);
   const [draft, setDraft] = useState(false);
   const [stopOnError, setStopOnError] = useState(false);
-  const [dialog, setDialog] = useState<
-    'new' | 'add' | 'overleaf' | 'export' | 'settings' | 'words' | null
-  >(null);
+  const [dialog, setDialog] = useState<WritingDialog>(null);
   const [importing, setImporting] = useState(false);
-  const [notice, setNotice] = useState<Notice | null>(null);
-  const [menu, setMenu] = useState<{
-    kind: 'manuscript' | 'compile' | 'more';
-    anchor: MenuAnchor;
-  } | null>(null);
+  const [notice, setNotice] = useState<WritingNotice | null>(null);
+  const [menu, setMenu] = useState<WritingMenu>(null);
   const [error, setError] = useState('');
   const [highlight, setHighlight] = useState<(PdfSpot & { at: number }) | null>(null);
   const [revision, setRevision] = useState(0);
@@ -307,11 +192,11 @@ function WritingWorkspaceView({
   const key = manuscript ? `${project.id}:${manuscript.id}` : '';
   const keyRef = useRef(key);
   keyRef.current = key;
-  const [build, setBuildState] = useState<Build>(
+  const [build, setBuildState] = useState<WritingBuild>(
     () => builds.get(key) ?? { running: false, entries: [] },
   );
   useEffect(() => setBuildState(builds.get(key) ?? { running: false, entries: [] }), [key]);
-  const setBuild = (target: string, next: Build) => {
+  const setBuild = (target: string, next: WritingBuild) => {
     builds.set(target, next);
     if (target === keyRef.current) setBuildState(next);
   };
@@ -569,63 +454,10 @@ function WritingWorkspaceView({
     }
   }
 
-  // Completion reads the manuscript's labels, bibliography and files when it opens.
-  const index = useRef(files);
-  index.current = files;
-  const folderRef = useRef(manuscript?.folder ?? '');
-  folderRef.current = manuscript?.folder ?? '';
-  const source = useMemo<LatexSource>(
-    () => ({
-      labels: () =>
-        [...index.current.texts]
-          .filter(([path]) => path.endsWith('.tex'))
-          .flatMap(([, text]) => labels(text)),
-      citations: () =>
-        [...index.current.texts]
-          .filter(([path]) => path.endsWith('.bib'))
-          .flatMap(([, text]) =>
-            bibKeys(text).map((entry) => {
-              const rest = text.slice(text.indexOf(entry));
-              const title = /title\s*=\s*[{"]([^}"]*)/i.exec(rest)?.[1];
-              return { key: entry, detail: title?.replace(/\s+/g, ' ').slice(0, 80) };
-            }),
-          ),
-      files: (kind) => {
-        const prefix = folderRef.current ? folderRef.current + '/' : '';
-        return index.current.paths
-          .filter((path) => (kind === 'image' ? IMAGE.test(path) : /\.tex$/i.test(path)))
-          .map((path) => (path.startsWith(prefix) ? path.slice(prefix.length) : path));
-      },
-    }),
-    [],
+  const { extensions, texPaths, words, refs } = useManuscriptAnalysis(
+    files,
+    manuscript?.folder ?? '',
   );
-  const extensions = useMemo(() => [latexCompletion(source)], [source]);
-
-  const texPaths = files.paths.filter((path) => path.endsWith('.tex'));
-  const words = useMemo(
-    () =>
-      [...files.texts]
-        .filter(([path]) => path.endsWith('.tex'))
-        .reduce((sum, [, text]) => sum + countWords(text), 0),
-    [files.texts],
-  );
-  const refs = useMemo(() => {
-    const bib = new Set(
-      [...files.texts]
-        .filter(([path]) => path.endsWith('.bib'))
-        .flatMap(([, text]) => bibKeys(text)),
-    );
-    const cited = new Map<string, { path: string; line: number }>();
-    for (const [path, text] of files.texts)
-      if (path.endsWith('.tex'))
-        for (const item of citations(text))
-          if (!cited.has(item.key)) cited.set(item.key, { path, line: item.line });
-    const missing = [...cited].filter(([entry]) => !bib.has(entry));
-    const used = [...cited].filter(([entry]) => bib.has(entry));
-    const unused = [...bib].filter((entry) => !cited.has(entry));
-    return { missing, used, unused };
-  }, [files.texts]);
-
   const errors = build.entries.filter((entry) => entry.kind === 'error');
   const warnings = build.entries.filter((entry) => entry.kind !== 'error');
   const engine = tex?.local
@@ -637,7 +469,6 @@ function WritingWorkspaceView({
         : '';
   const noTex = !!tex && !tex.local && !tex.builtin;
 
-  // ---------- Side views ----------
   const activeSession =
     activePath && /\.tex$/i.test(activePath)
       ? getFileSession(backend, project.id, activePath)
@@ -647,142 +478,32 @@ function WritingWorkspaceView({
     () => activeSession?.getSnapshot().content ?? '',
   );
   const headings = useMemo(() => outline(sessionText), [sessionText]);
-  const sideBody: Record<Side, ReactNode> = {
-    files: (
-      <>
-        <div className="sf-writing-files">
-          <FileResources
-            project={project}
-            backend={backend}
-            workspaceRoot={writingRoot}
-            mode="writing"
-            view="files"
-            folder={manuscript ? manuscript.folder : undefined}
-            label={manuscript ? manuscript.name : t('项目文件')}
-            activePath={activePath}
-            onOpen={onOpen}
-          />
-        </div>
-        {manuscript ? (
-          <SideSection title={t('大纲')}>
-            {headings.map((item) => (
-              <Button
-                key={`${item.line}:${item.title}`}
-                variant="ghost"
-                className="sf-outline-row"
-                style={{ paddingLeft: 12 + Math.max(0, item.level - 2) * 12 }}
-                onClick={() => {
-                  if (!activePath) return;
-                  void reveal(activePath, item.line);
-                  const spot = build.synctex
-                    ? forwardSearch(build.synctex, relative(activePath), item.line)
-                    : null;
-                  if (spot) setHighlight({ ...spot, at: Date.now() });
-                }}
-              >
-                {item.title}
-              </Button>
-            ))}
-            {!headings.length ? <p className="sf-ide-hint">{t('这个文件没有章节')}</p> : null}
-          </SideSection>
-        ) : null}
-      </>
-    ),
-    search: (
-      <CodeSearch
-        key={manuscript?.id ?? '*'}
-        projectId={project.id}
-        backend={backend}
-        folder={manuscript?.folder || undefined}
-        active={viewActive && side === 'search'}
-        onOpen={(hit) => {
-          onOpen(hit.path);
-          const session = getFileSession(backend, project.id, hit.path);
-          void session
-            .load()
-            .then(() =>
-              session.requestEditorCommand({ type: 'reveal', from: hit.from, to: hit.to }),
-            );
-        }}
-      />
-    ),
-    refs: (
-      <div className="sf-writing-refs">
-        {refs.missing.length ? (
-          <SideSection title={t('缺失')} count={refs.missing.length}>
-            {refs.missing.map(([entry, at]) => (
-              <Button
-                key={entry}
-                variant="ghost"
-                className="sf-ref-row is-missing"
-                onClick={() => void reveal(at.path, at.line)}
-              >
-                <AlertTriangle size={13} />
-                <span>{entry}</span>
-              </Button>
-            ))}
-          </SideSection>
-        ) : null}
-        <SideSection title={t('已引用')} count={refs.used.length}>
-          {refs.used.map(([entry, at]) => (
-            <Button
-              key={entry}
-              variant="ghost"
-              className="sf-ref-row"
-              onClick={() => void reveal(at.path, at.line)}
-            >
-              <Quote size={13} />
-              <span>{entry}</span>
-            </Button>
-          ))}
-          {!refs.used.length && !refs.missing.length ? (
-            <p className="sf-ide-hint">{t('还没有引用')}</p>
-          ) : null}
-        </SideSection>
-        {refs.unused.length ? (
-          <SideSection title={t('未使用')} count={refs.unused.length} defaultOpen={false}>
-            {refs.unused.map((entry) => (
-              <div key={entry} className="sf-ref-row is-unused">
-                <Quote size={13} />
-                <span>{entry}</span>
-              </div>
-            ))}
-          </SideSection>
-        ) : null}
-      </div>
-    ),
-    review: <p className="sf-ide-empty">{t('待开发')}</p>,
-    history: <p className="sf-ide-empty">{t('待开发')}</p>,
-  };
+
   const sidebar = (
-    <div className="sf-ide-side">
-      <div className="sf-ide-views" role="tablist" aria-label={t('侧边视图')}>
-        {SIDES.filter((item) => manuscript || item.id === 'files' || item.id === 'search').map(
-          ({ id, label, icon: Icon }) => (
-            <Button
-              key={id}
-              variant="ghost"
-              iconOnly
-              role="tab"
-              aria-selected={side === id}
-              aria-label={t(label)}
-              tooltip={t(label)}
-              onClick={() => setSide(id)}
-            >
-              <Icon size={16} />
-              {id === 'refs' && refs.missing.length ? (
-                <span className="sf-code-badge">{refs.missing.length}</span>
-              ) : null}
-            </Button>
-          ),
-        )}
-      </div>
-      <div className="sf-ide-view-title">{t(SIDES.find((item) => item.id === side)!.label)}</div>
-      {sideBody[side]}
-    </div>
+    <WritingSidebar
+      project={project}
+      backend={backend}
+      writingRoot={writingRoot}
+      manuscript={manuscript}
+      activePath={activePath}
+      viewActive={viewActive}
+      side={side}
+      headings={headings}
+      refs={refs}
+      onSideChange={setSide}
+      onOpen={onOpen}
+      onReveal={(path, line) => void reveal(path, line)}
+      onOutlineJump={(line) => {
+        if (!activePath) return;
+        void reveal(activePath, line);
+        const spot = build.synctex
+          ? forwardSearch(build.synctex, relative(activePath), line)
+          : null;
+        if (spot) setHighlight({ ...spot, at: Date.now() });
+      }}
+    />
   );
 
-  // ---------- Editor, PDF and log ----------
   const editor = (
     <FileWorkspace
       project={project}
@@ -820,103 +541,7 @@ function WritingWorkspaceView({
       }
     />
   );
-  const groups = [
-    ['error', '错误', errors],
-    ['warning', '警告', warnings.filter((entry) => entry.kind === 'warning')],
-    ['box', '排版', warnings.filter((entry) => entry.kind === 'box')],
-  ] as const;
-  const logView = (
-    <div className="sf-writing-log">
-      <div className="sf-writing-log-head">
-        <strong>{t('日志')}</strong>
-        <span>
-          {build.result
-            ? `${t(STATUS[build.result.status])} · ${t('{seconds} 秒', { seconds: (build.result.durationMs / 1000).toFixed(1) })} · ${build.result.engine}`
-            : ''}
-        </span>
-        <span className="spacer" />
-        <Button variant="ghost" onClick={() => setPane('pdf')}>
-          {t('返回 PDF')}
-        </Button>
-      </div>
-      {groups.map(([kind, title, list]) =>
-        list.length ? (
-          <section key={kind}>
-            <h3 className="sf-writing-log-group" data-kind={kind}>
-              {t(title)} <span>{list.length}</span>
-            </h3>
-            {list.map((entry, at) => (
-              <button
-                key={at}
-                type="button"
-                className="sf-writing-log-item"
-                data-kind={entry.kind}
-                disabled={!entry.file}
-                onClick={() =>
-                  entry.file &&
-                  manuscript &&
-                  void reveal(join(manuscript.folder, entry.file), entry.line ?? 1)
-                }
-              >
-                <span className="sf-writing-log-line">
-                  {entry.kind === 'error' ? <CircleX size={14} /> : <AlertTriangle size={14} />}
-                  <strong>{entry.message}</strong>
-                  {entry.file ? (
-                    <small>{`${entry.file}${entry.line ? `:${entry.line}` : ''}`}</small>
-                  ) : null}
-                </span>
-                {entry.detail ? <pre>{entry.detail}</pre> : null}
-                {hint(entry.message) ? (
-                  <span className="sf-writing-hint">{hint(entry.message)}</span>
-                ) : null}
-              </button>
-            ))}
-          </section>
-        ) : null,
-      )}
-      {build.result && !build.entries.length ? (
-        <p className="sf-ide-empty">{t('没有错误和警告')}</p>
-      ) : null}
-      {build.result ? (
-        <details className="sf-writing-raw">
-          <summary>{t('原始日志')}</summary>
-          <pre>{build.result.log || build.result.output}</pre>
-        </details>
-      ) : null}
-      <Button
-        variant="ghost"
-        className="sf-writing-clean"
-        disabled={build.running}
-        onClick={() => void compile(true)}
-      >
-        <RefreshCw size={13} />
-        {t('清除缓存后重新编译')}
-      </Button>
-    </div>
-  );
-  const pdfPane = !manuscript ? null : pane === 'log' ? (
-    logView
-  ) : noTex && !build.pdf ? (
-    <div className="sf-writing-setup">
-      <h2>{t('没有找到内置引擎')}</h2>
-      <p>{t('请重新安装 Capsio，或者安装 TeX Live、MiKTeX。')}</p>
-    </div>
-  ) : build.pdf ? (
-    <PdfPreview data={build.pdf} highlight={highlight} onLocate={syncBackward} />
-  ) : (
-    <div className="sf-writing-setup">
-      {build.running ? (
-        <p>
-          <LoaderCircle size={14} className="sf-ai-spinner" /> {t('正在编译…')}
-        </p>
-      ) : (
-        <Button variant="primary" onClick={() => void compile()}>
-          <RefreshCw size={14} />
-          {t('重新编译')}
-        </Button>
-      )}
-    </div>
-  );
+
   const split = useRef<HTMLDivElement>(null);
   const body = !manuscript ? (
     editor
@@ -961,58 +586,44 @@ function WritingWorkspaceView({
           </Button>
         </div>
       ) : null}
-      {layout !== 'source' ? <div className="sf-writing-pdf">{pdfPane}</div> : null}
-      {notice ? (
-        <div className="sf-writing-notice" role="status">
-          <AlertTriangle size={15} />
-          <span>
-            {notice.kind === 'switched'
-              ? t('本机 TeX 缺少 {files}，已改用内置引擎编译', { files: fileList(notice.files) })
-              : notice.kind === 'missing'
-                ? t('本机 TeX 缺少 {files}', { files: fileList(notice.files) })
-                : notice.files.length
-                  ? t('{files} 需要联网下载', { files: fileList(notice.files) })
-                  : t('缺少的宏包需要联网下载')}
-          </span>
-          {notice.kind === 'switched' ? (
-            <Button
-              disabled={readOnly}
-              onClick={() => {
-                setNotice(null);
-                void saveManuscript(store, project.id, { ...manuscript, engine: 'builtin' }).catch(
-                  (reason) => setError(errorMessage(reason)),
-                );
-              }}
-            >
-              {t('以后都用内置引擎')}
-            </Button>
-          ) : (
-            <Button
-              variant="primary"
-              disabled={build.running}
-              onClick={() => {
-                setNotice(null);
-                void compile(false, notice.kind === 'missing' ? 'builtin' : undefined);
-              }}
-            >
-              <Download size={13} />
-              {t(notice.kind === 'missing' ? '用内置引擎下载并编译' : '重新下载')}
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            iconOnly
-            aria-label={t('关闭提示')}
-            onClick={() => setNotice(null)}
-          >
-            <X size={13} />
-          </Button>
+      {layout !== 'source' ? (
+        <div className="sf-writing-pdf">
+          <WritingPdfPane
+            manuscript={manuscript}
+            pane={pane}
+            build={build}
+            errors={errors}
+            warnings={warnings}
+            noTex={noTex}
+            highlight={highlight}
+            onSetPane={setPane}
+            onCompile={(clean) => void compile(clean)}
+            onReveal={(path, line) => void reveal(path, line)}
+            onLocate={syncBackward}
+          />
         </div>
+      ) : null}
+      {notice ? (
+        <WritingPackageNotice
+          notice={notice}
+          readOnly={readOnly}
+          running={build.running}
+          onUseBuiltin={() => {
+            setNotice(null);
+            void saveManuscript(store, project.id, { ...manuscript, engine: 'builtin' }).catch(
+              (reason) => setError(errorMessage(reason)),
+            );
+          }}
+          onCompile={(chosenEngine) => {
+            setNotice(null);
+            void compile(false, chosenEngine);
+          }}
+          onDismiss={() => setNotice(null)}
+        />
       ) : null}
     </div>
   );
 
-  // ---------- Toolbar and status bar ----------
   const toolbar = (
     <div className="sf-ide-toolbar">
       <Button
@@ -1028,158 +639,8 @@ function WritingWorkspaceView({
       </Button>
     </div>
   );
-  const actions =
-    manuscript && target ? (
-      <div className="sf-writing-actions">
-        <span className="sf-writing-compile">
-          <Button
-            variant="primary"
-            className="sf-writing-compile-main"
-            title={build.running ? t('停止编译') : t('重新编译 (Ctrl+Enter)')}
-            onClick={() =>
-              build.running ? void writingApi.cancel(project.id, target) : void compile()
-            }
-          >
-            <StateLabel
-              state={build.running ? 'busy' : (outcome ?? 'idle')}
-              labels={{
-                idle: (
-                  <>
-                    <RefreshCw size={13} />
-                    {t('重新编译')}
-                  </>
-                ),
-                busy: (
-                  <>
-                    <Spinner />
-                    {t('正在编译…')}
-                  </>
-                ),
-                done: (
-                  <>
-                    <Check size={13} />
-                    {t('编译成功')}
-                  </>
-                ),
-                failed: (
-                  <>
-                    <CircleX size={13} />
-                    {errors.length ? t('{count} 个错误', { count: errors.length }) : t('编译失败')}
-                  </>
-                ),
-              }}
-            />
-          </Button>
-          <Button
-            variant="primary"
-            iconOnly
-            className="sf-writing-compile-more"
-            aria-label={t('编译选项')}
-            aria-haspopup="menu"
-            onClick={(event) => setMenu({ kind: 'compile', anchor: below(event) })}
-          >
-            <ChevronDown size={13} />
-          </Button>
-        </span>
-        <Button
-          variant="ghost"
-          className="sf-writing-log-button"
-          aria-label={t('日志和输出文件')}
-          aria-pressed={pane === 'log'}
-          onClick={() => {
-            setPane(pane === 'log' ? 'pdf' : 'log');
-            autoLog.current = false;
-            if (layout === 'source') setLayout('split');
-          }}
-        >
-          <List size={15} />
-          {errors.length ? <span className="is-error">{errors.length}</span> : null}
-          {warnings.length ? <span className="is-warning">{warnings.length}</span> : null}
-        </Button>
-        <Button
-          variant="ghost"
-          iconOnly
-          aria-label={t('下载 PDF')}
-          tooltip={t('下载 PDF')}
-          disabled={!build.pdf}
-          onClick={() =>
-            void writingApi
-              .exportPdf(project.id, target)
-              .catch((reason) => setError(errorMessage(reason)))
-          }
-        >
-          <Download size={15} />
-        </Button>
-        <span className="sf-writing-layout" role="group" aria-label={t('布局')}>
-          {(
-            [
-              ['source', Code2, '只看源码'],
-              ['split', Columns2, '源码和 PDF'],
-              ['pdf', FileText, '只看 PDF'],
-            ] as const
-          ).map(([id, Icon, label]) => (
-            <Button
-              key={id}
-              variant="ghost"
-              iconOnly
-              aria-label={t(label)}
-              tooltip={t(label)}
-              aria-pressed={layout === id}
-              onClick={() => setLayout(id)}
-            >
-              <Icon size={14} />
-            </Button>
-          ))}
-        </span>
-        <Button
-          variant="ghost"
-          iconOnly
-          aria-label={t('更多操作')}
-          aria-haspopup="menu"
-          onClick={(event) => {
-            const rect = event.currentTarget.getBoundingClientRect();
-            setMenu({
-              kind: 'more',
-              anchor: { x: rect.right - 200, y: rect.bottom + 4, trigger: event.currentTarget },
-            });
-          }}
-        >
-          <MoreHorizontal size={15} />
-        </Button>
-      </div>
-    ) : undefined;
-  const status = manuscript ? (
-    <footer className="sf-ide-status" aria-label={t('状态栏')}>
-      <Button variant="ghost" className="sf-ide-status-item" onClick={() => setDialog('settings')}>
-        <Settings2 size={12} />
-        {`${compilerLabel(manuscript.compiler)}${engine ? ` · ${engine}` : ''}`}
-      </Button>
-      <span className="sf-ide-status-item">{manuscript.main}</span>
-      {manuscript.autoCompile ? (
-        <span className="sf-ide-status-item">{t('保存时编译')}</span>
-      ) : null}
-      {build.result ? (
-        <Button variant="ghost" className="sf-ide-status-item" onClick={() => setPane('log')}>
-          {build.result.status === 'success' ? <Check size={12} /> : <CircleX size={12} />}
-          {build.result.status === 'success'
-            ? t('编译成功 · {seconds} 秒', {
-                seconds: (build.result.durationMs / 1000).toFixed(1),
-              })
-            : build.result.status === 'cancelled'
-              ? t('已停止编译')
-              : t('编译失败 · {count} 个错误', { count: errors.length })}
-        </Button>
-      ) : null}
-      <span className="spacer" />
-      <Button variant="ghost" className="sf-ide-status-item" onClick={() => setDialog('words')}>
-        {t('{count} 词', { count: words.toLocaleString() })}
-      </Button>
-    </footer>
-  ) : undefined;
+
   const shownError = error || build.error;
-  const check = (on: boolean) => (
-    <span className="sf-ide-menu-check">{on ? <Check size={13} /> : null}</span>
-  );
 
   return (
     <WorkspaceFrame
@@ -1192,8 +653,43 @@ function WritingWorkspaceView({
       onSidebarToggle={() => {}}
       width={240}
       activity={toolbar}
-      actions={actions}
-      footer={status}
+      actions={
+        manuscript && target ? (
+          <WritingActions
+            projectId={project.id}
+            target={target}
+            build={build}
+            outcome={outcome}
+            errorsCount={errors.length}
+            warningsCount={warnings.length}
+            pane={pane}
+            layout={layout}
+            onCompile={() => void compile()}
+            onToggleLog={() => {
+              setPane(pane === 'log' ? 'pdf' : 'log');
+              autoLog.current = false;
+              if (layout === 'source') setLayout('split');
+            }}
+            onSetLayout={setLayout}
+            onOpenMenu={setMenu}
+            onError={setError}
+          />
+        ) : undefined
+      }
+      footer={
+        manuscript ? (
+          <WritingStatusBar
+            manuscript={manuscript}
+            engine={engine}
+            build={build}
+            errorsCount={errors.length}
+            words={words}
+            onSettings={() => setDialog('settings')}
+            onOpenLog={() => setPane('log')}
+            onWords={() => setDialog('words')}
+          />
+        ) : undefined
+      }
     >
       {slot && viewActive ? createPortal(sidebar, slot) : null}
       {shownError ? (
@@ -1243,283 +739,36 @@ function WritingWorkspaceView({
       ) : (
         body
       )}
-      <Menu
-        anchor={menu?.kind === 'manuscript' ? menu.anchor : null}
-        label={t('稿件')}
-        onClose={() => setMenu(null)}
-      >
-        {manuscripts.map((item) => (
-          <Button
-            key={item.id}
-            variant="ghost"
-            role="menuitemradio"
-            aria-checked={item.id === manuscript?.id}
-            onClick={() => choose(item.id)}
-          >
-            {check(item.id === manuscript?.id)}
-            {item.name}
-          </Button>
-        ))}
-        <Button
-          variant="ghost"
-          role="menuitemradio"
-          aria-checked={!manuscript}
-          onClick={() => choose('*')}
-        >
-          {check(!manuscript)}
-          {t('项目文件')}
-        </Button>
-        <div role="separator" className="sf-menu-separator" />
-        <Button
-          variant="ghost"
-          role="menuitem"
-          disabled={readOnly}
-          onClick={() => setDialog('new')}
-        >
-          <Plus size={14} />
-          {t('新建稿件…')}
-        </Button>
-        <Button
-          variant="ghost"
-          role="menuitem"
-          disabled={readOnly || importing}
-          onClick={() => void importZip()}
-        >
-          <FileArchive size={14} />
-          {t('导入 zip…')}
-        </Button>
-        <Button
-          variant="ghost"
-          role="menuitem"
-          disabled={readOnly}
-          onClick={() => setDialog('overleaf')}
-        >
-          <Leaf size={14} />
-          {t('从 Overleaf 导入…')}
-        </Button>
-        <Button
-          variant="ghost"
-          role="menuitem"
-          disabled={readOnly}
-          onClick={() => setDialog('add')}
-        >
-          <FolderOpen size={14} />
-          {t('使用项目里的 LaTeX 文件夹…')}
-        </Button>
-        {manuscript ? (
-          <>
-            <div role="separator" className="sf-menu-separator" />
-            <Button variant="ghost" role="menuitem" onClick={() => setDialog('settings')}>
-              <Settings2 size={14} />
-              {t('编译设置…')}
-            </Button>
-            <Button
-              variant="ghost"
-              role="menuitem"
-              disabled={readOnly}
-              onClick={async () => {
-                if (
-                  !(await confirmAction(
-                    t('从写作中移除“{name}”？文件夹和文件都会保留。', { name: manuscript.name }),
-                  ))
-                )
-                  return;
-                await removeManuscript(store, project.id, manuscript.id).catch((reason) =>
-                  setError(errorMessage(reason)),
-                );
-                choose('');
-              }}
-            >
-              {t('从写作中移除')}
-            </Button>
-          </>
-        ) : null}
-      </Menu>
-      <Menu
-        anchor={menu?.kind === 'compile' ? menu.anchor : null}
-        label={t('编译选项')}
-        onClose={() => setMenu(null)}
-      >
-        {manuscript && target ? (
-          <>
-            <Button
-              variant="ghost"
-              role="menuitemcheckbox"
-              aria-checked={manuscript.autoCompile}
-              disabled={readOnly}
-              onClick={() =>
-                void saveManuscript(store, project.id, {
-                  ...manuscript,
-                  autoCompile: !manuscript.autoCompile,
-                }).catch((reason) => setError(errorMessage(reason)))
-              }
-            >
-              {check(manuscript.autoCompile)}
-              {t('保存时自动编译')}
-            </Button>
-            <Button
-              variant="ghost"
-              role="menuitemcheckbox"
-              aria-checked={draft}
-              onClick={() => setDraft(!draft)}
-            >
-              {check(draft)}
-              {t('草稿模式（不渲染图片，更快）')}
-            </Button>
-            <Button
-              variant="ghost"
-              role="menuitemcheckbox"
-              aria-checked={stopOnError}
-              onClick={() => setStopOnError(!stopOnError)}
-            >
-              {check(stopOnError)}
-              {t('遇到第一个错误就停止')}
-            </Button>
-            <div role="separator" className="sf-menu-separator" />
-            {build.running ? (
-              <Button
-                variant="ghost"
-                role="menuitem"
-                onClick={() => void writingApi.cancel(project.id, target)}
-              >
-                <Square size={13} />
-                {t('停止编译')}
-              </Button>
-            ) : null}
-            <Button
-              variant="ghost"
-              role="menuitem"
-              disabled={build.running}
-              onClick={() => void compile(true)}
-            >
-              <RefreshCw size={13} />
-              {t('清除缓存后重新编译')}
-            </Button>
-            <Button variant="ghost" role="menuitem" onClick={() => setDialog('settings')}>
-              <Settings2 size={13} />
-              {t('编译设置…')}
-            </Button>
-          </>
-        ) : null}
-      </Menu>
-      <Menu
-        anchor={menu?.kind === 'more' ? menu.anchor : null}
-        label={t('更多操作')}
-        onClose={() => setMenu(null)}
-      >
-        <Button variant="ghost" role="menuitem" onClick={() => setDialog('words')}>
-          <List size={14} />
-          {t('字数统计')}
-        </Button>
-        {manuscript ? (
-          <Button variant="ghost" role="menuitem" onClick={() => setDialog('export')}>
-            <PackageOpen size={14} />
-            {t('导出源码包…')}
-          </Button>
-        ) : null}
-        <Button variant="ghost" role="menuitem" onClick={() => setDialog('settings')}>
-          <Settings2 size={14} />
-          {t('编译设置…')}
-        </Button>
-        {manuscript && backend.reveal ? (
-          <Button
-            variant="ghost"
-            role="menuitem"
-            onClick={() =>
-              void backend.reveal!(project.id, join(manuscript.folder, manuscript.main)).catch(
-                (reason) => setError(errorMessage(reason)),
-              )
-            }
-          >
-            <FolderOpen size={14} />
-            {t('在文件管理器中显示')}
-          </Button>
-        ) : null}
-      </Menu>
-      {dialog === 'new' ? (
-        <NewManuscript
-          onClose={() => setDialog(null)}
-          onCreate={async (name, template) => {
-            const listed = await backend.listFiles(project.id);
-            const taken = new Set(
-              listed
-                .filter((file) => !file.path.includes('/'))
-                .map((file) => file.path.toLowerCase()),
-            );
-            const next = await createManuscript(backend, project, name, template, taken);
-            await saveManuscript(store, project.id, next);
-            emit('capsio-project-files-changed', project.id);
-            choose(next.id);
-            setDialog(null);
-            onOpen(join(next.folder, next.main));
-          }}
-        />
-      ) : null}
-      {dialog === 'add' ? (
-        <AddFolder
-          backend={backend}
-          project={project}
-          taken={manuscripts}
-          onClose={() => setDialog(null)}
-          onAdd={async (next) => {
-            await saveManuscript(store, project.id, next);
-            choose(next.id);
-            setDialog(null);
-            onOpen(join(next.folder, next.main));
-          }}
-        />
-      ) : null}
-      {dialog === 'settings' && manuscript ? (
-        <Settings
-          manuscript={manuscript}
-          texFiles={texPaths.map(relative)}
-          tex={tex}
-          readOnly={readOnly}
-          onClose={() => setDialog(null)}
-          onSave={async (next) => {
-            await saveManuscript(store, project.id, next);
-            setDialog(null);
-          }}
-        />
-      ) : null}
-      {dialog === 'overleaf' ? (
-        <OverleafImport
-          onClose={() => setDialog(null)}
-          onZip={() => void importZip()}
-          onClone={async (url, name, token) => {
-            if (!writingApi.available()) throw new Error(t('导入需要桌面应用。'));
-            await adopt(await writingApi.clone(project.id, url, name, token), name);
-          }}
-        />
-      ) : null}
-      {dialog === 'export' && manuscript && target ? (
-        <ExportSource
-          main={manuscript.main}
-          paths={files.paths.map(relative)}
-          texts={new Map([...files.texts].map(([path, text]) => [relative(path), text] as const))}
-          onClose={() => setDialog(null)}
-          onExport={async (chosen, bbl) => {
-            if (!writingApi.available()) throw new Error(t('导出需要桌面应用。'));
-            if (await writingApi.exportSource(project.id, target, chosen, bbl)) setDialog(null);
-          }}
-        />
-      ) : null}
-      {dialog === 'words' ? (
-        <Modal title={t('字数统计')} onClose={() => setDialog(null)}>
-          <table className="sf-writing-words">
-            <tbody>
-              <tr>
-                <td>{t('正文')}</td>
-                <td>{words.toLocaleString()}</td>
-              </tr>
-              <tr>
-                <td>{t('tex 文件')}</td>
-                <td>{texPaths.length}</td>
-              </tr>
-            </tbody>
-          </table>
-        </Modal>
-      ) : null}
+      <WritingMenusAndDialogs
+        store={store}
+        project={project}
+        backend={backend}
+        manuscripts={manuscripts}
+        manuscript={manuscript}
+        target={target}
+        tex={tex}
+        files={files}
+        texPaths={texPaths}
+        words={words}
+        readOnly={readOnly}
+        importing={importing}
+        draft={draft}
+        stopOnError={stopOnError}
+        build={build}
+        menu={menu}
+        dialog={dialog}
+        relative={relative}
+        onCloseMenu={() => setMenu(null)}
+        onChoose={choose}
+        onSetDialog={setDialog}
+        onSetDraft={setDraft}
+        onSetStopOnError={setStopOnError}
+        onCompile={(clean) => void compile(clean)}
+        onImportZip={() => void importZip()}
+        onAdopt={adopt}
+        onOpen={onOpen}
+        onError={setError}
+      />
     </WorkspaceFrame>
   );
 }

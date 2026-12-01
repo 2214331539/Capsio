@@ -1,91 +1,62 @@
-import { canEditProject } from '../../platform/collaboration';
-import { readStorage, writeStorage } from '../../platform/storage';
-import { EmptySteps } from '../../components/EmptyState';
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from 'zustand';
-import {
-  Blocks,
-  ChevronDown,
-  ChevronUp,
-  FileDiff,
-  FilePlus2,
-  Files,
-  FileText,
-  FolderClosed,
-  FolderOpen,
-  GitBranch,
-  GitFork,
-  History,
-  Maximize2,
-  Minimize2,
-  FlaskConical,
-  Plus,
-  Search,
-  Table2,
-  X,
-} from 'lucide-react';
+import { FileDiff, FileText, FolderClosed, History, Table2, X } from 'lucide-react';
 import { Button } from '../../components/primitives';
-import { Modal } from '../../components/Modal';
-import { dismissToast, toast, updateToast } from '../../components/feedback';
 import { WorkspaceFrame } from '../../components/workspace/WorkspaceFrame';
-import { PanelSash } from '../../components/workspace/PanelSash';
 import { useActiveView } from '../../components/workspace/ViewTransition';
 import { confirmAction, requestText } from '../../components/prompts';
+import type { SearchHit } from '../../components/workspace/CodeSearch';
+import { useSidebarSlot } from '../../components/layout/SidebarSlot';
 import type { Project, Experiment } from '../../domain/workspace';
 import type { WorkContext } from '../../domain/context';
+import { errorMessage } from '../../domain/errors';
+import { storageKeys } from '../../domain/storage-keys';
+import { canEditProject } from '../../platform/collaboration';
+import { operatingSystem } from '../../platform/os';
 import type { ResearchBackend } from '../../platform/research';
-import { getFileRuntime, getFileSession } from '../../editor/sessions';
-import { manuscriptsOf } from '../../stores/manuscripts';
-import { FileResources, FileWorkspace, type CreateRequest, type CustomTab } from '../files';
+import { readStorage } from '../../platform/storage';
 import { t, translateError } from '../../i18n';
-import { displayPath, operatingSystem } from '../../platform/os';
-import { GitWorkspace, type GitView } from './GitWorkspace';
-import { CodeSearch, type SearchHit } from '../../components/workspace/CodeSearch';
+import { getFileRuntime, getFileSession } from '../../editor/sessions';
 import {
   clearCodeRoot,
   codeContext,
   selectExperiment,
   useCodeWorkspace,
 } from '../../stores/code-context';
-import { ExperimentManager } from './ExperimentManager';
-import { experimentCatalog, experimentsFor, registerExperiment, sameCodeRoot } from './catalog';
-import { useSidebarSlot } from '../../components/layout/SidebarSlot';
-import { ExperimentRuns } from './ExperimentRuns';
-import { InterpreterPicker } from './InterpreterPicker';
-import {
-  bindInterpreter,
-  developmentApi,
-  ensureExecutionTrust,
-  openTerminal,
-  useDevelopment,
-  type EnvironmentTask,
-} from './development';
+import { useWorkspaceStore } from '../../stores/context';
 import {
   configurationsOf,
+  executionStore,
   experimentApi,
   startExecution,
-  executionStore,
   type Execution,
   type RunConfiguration,
 } from '../../stores/executions';
-import { errorMessage } from '../../domain/errors';
+import { manuscriptsOf } from '../../stores/manuscripts';
+import { FileWorkspace, type CreateRequest, type CustomTab } from '../files';
+import { experimentCatalog, experimentsFor, registerExperiment, sameCodeRoot } from './catalog';
+import { ConfigurationForm } from './ConfigurationForm';
+import { developmentApi, ensureExecutionTrust, openTerminal, useDevelopment } from './development';
+import { ExperimentManager } from './ExperimentManager';
+import {
+  BackgroundTasksDialog,
+  ExperimentBottomPanel,
+  ExperimentEmptyState,
+  ExperimentWelcome,
+} from './ExperimentPanels';
+import { ExperimentRuns } from './ExperimentRuns';
+import { ExperimentSidebar, type SideView } from './ExperimentSidebar';
 import { useGitActions } from './git-actions';
-import { BranchWidget, CloneDialog, FolderWidget, RunWidget } from './Toolbar';
-import { DiffView, SourceControl } from './SourceControl';
-import { RunPanel } from './RunPanel';
+import { GitWorkspace, type GitView } from './GitWorkspace';
+import { InterpreterPicker } from './InterpreterPicker';
+import { DiffView } from './SourceControl';
 import { StatusBar } from './StatusBar';
+import { BranchWidget, CloneDialog, FolderWidget, RunWidget } from './Toolbar';
+import { useEnvironmentToasts } from './useEnvironmentToasts';
 import './experiments.css';
 import '../../components/workspace/terminal.css';
 import '../../components/workspace/workbench.css';
-import { storageKeys } from '../../domain/storage-keys';
-import { ConfigurationForm } from './ConfigurationForm';
-import { useWorkspaceStore } from '../../stores/context';
-const TerminalPanel = lazy(() =>
-  import('../../components/workspace/TerminalPanel').then((module) => ({
-    default: module.TerminalPanel,
-  })),
-);
 
 /** Editor tabs that are not files. */
 const RUNS_TAB = 'capsio:runs';
@@ -96,15 +67,6 @@ const diffTab = (path: string, staged: boolean) =>
 const isCustomTab = (id?: string | null) => !!id?.startsWith('capsio:');
 const baseName = (path: string) =>
   path.replaceAll('\\', '/').replace(/\/+$/, '').split('/').at(-1) || path;
-
-type SideView = 'explorer' | 'search' | 'scm' | 'experiments' | 'extensions';
-const sideViews: { id: SideView; label: string; icon: typeof Files; keys?: string }[] = [
-  { id: 'explorer', label: '资源管理器', icon: Files, keys: 'Ctrl+Shift+E' },
-  { id: 'search', label: '搜索', icon: Search, keys: 'Ctrl+Shift+F' },
-  { id: 'scm', label: '源代码管理', icon: GitBranch, keys: 'Ctrl+Shift+G' },
-  { id: 'experiments', label: '实验', icon: FlaskConical, keys: 'Ctrl+Shift+D' },
-  { id: 'extensions', label: '扩展', icon: Blocks },
-];
 
 /**
  * The experiment module as a code workbench (VS Code and PyCharm layout): side views,
@@ -239,7 +201,6 @@ export function ExperimentWorkspace({
   };
   // Python is chosen from the status bar, as in VS Code; a new environment is used once ready.
   const [picker, setPicker] = useState(false);
-  const preparing = useRef(new Set<string>());
   const [savingAll, setSavingAll] = useState(false);
   const initialRoot = useRef<string | undefined>(undefined);
   if (code.ready && root && !initialRoot.current) initialRoot.current = root;
@@ -340,50 +301,11 @@ export function ExperimentWorkspace({
     else if (view === 'versions') legacyViewRef.current.showSide('scm');
     legacyViewRef.current.onView('files');
   }, [view, code.ready]);
-  // A background environment task keeps one message until it ends, then says how it went.
-  const taskToasts = useRef(new Map<string, number>());
-  function announce(task: EnvironmentTask) {
-    taskToasts.current.set(
-      task.id,
-      toast(
-        task.kind === 'venv'
-          ? t('正在创建虚拟环境…')
-          : task.kind === 'conda'
-            ? t('正在创建 Conda 环境…')
-            : t('正在安装依赖…'),
-        { duration: Infinity },
-      ),
-    );
-  }
-  useEffect(() => {
-    for (const task of development.tasks) {
-      const message = taskToasts.current.get(task.id);
-      if (message !== undefined && task.status !== 'running') {
-        taskToasts.current.delete(task.id);
-        const setup = ['venv', 'conda'].includes(task.kind);
-        if (task.status === 'completed')
-          updateToast(message, {
-            message: setup ? t('环境已创建') : t('依赖已安装'),
-            tone: 'success',
-            duration: undefined,
-          });
-        else if (task.status === 'failed')
-          updateToast(message, {
-            message: setup ? t('环境创建失败') : t('依赖安装失败'),
-            tone: 'error',
-            duration: undefined,
-          });
-        else dismissToast(message);
-      }
-      if (!preparing.current.has(task.id) || task.status === 'running') continue;
-      preparing.current.delete(task.id);
-      if (task.status === 'completed' && task.environment)
-        void bindInterpreter(store, task.experimentId, task.environment).catch((reason) =>
-          setError(errorMessage(reason)),
-        );
-      else if (task.status !== 'completed') setError(task.error || t('创建环境失败。'));
-    }
-  }, [development.tasks, store]);
+  const { announce } = useEnvironmentToasts({
+    store,
+    tasks: development.tasks,
+    onError: setError,
+  });
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -706,125 +628,37 @@ export function ExperimentWorkspace({
       render: () => <p className="sf-ide-empty">{t('此标签已不可用')}</p>,
     };
   }
-  const changes = code.snapshot?.changes.length ?? 0;
+
   const sideContent = (
-    <div className="sf-ide-side">
-      <div className="sf-ide-views" role="tablist" aria-label={t('侧边视图')}>
-        {sideViews.map(({ id, label, icon: Icon, keys }) => {
-          const badge = id === 'scm' ? changes : 0;
-          return (
-            <Button
-              key={id}
-              variant="ghost"
-              iconOnly
-              role="tab"
-              aria-selected={side === id}
-              aria-label={t(label)}
-              tooltip={keys ? `${t(label)} (${keys})` : t(label)}
-              onClick={() => showSide(id)}
-            >
-              <Icon size={16} />
-              {badge ? <span className="sf-code-badge">{badge}</span> : null}
-            </Button>
-          );
-        })}
-      </div>
-      <div className="sf-ide-view-title">
-        {t(sideViews.find((item) => item.id === side)!.label)}
-      </div>
-      {code.ready && experiment ? (
-        <>
-          <div hidden={side !== 'explorer'} className="sf-code-resource-content">
-            <FileResources
-              project={project}
-              backend={backend}
-              mode="experiments"
-              view="files"
-              label={experiment.name}
-              changes={code.snapshot?.changes}
-              activePath={filePath}
-              onOpen={openPath}
-              workspaceRoot={root}
-              createRequest={createRequest}
-              hide={manuscriptFolders}
-            />
-          </div>
-          <div hidden={side !== 'search'} className="sf-code-resource-content">
-            <CodeSearch
-              key={JSON.stringify([project.id, root])}
-              projectId={project.id}
-              root={root}
-              backend={backend}
-              active={viewActive && sideOpen && side === 'search'}
-              onOpen={(hit) => void openMatch(hit)}
-            />
-          </div>
-          <div hidden={side !== 'scm'} className="sf-code-resource-content">
-            <SourceControl
-              projectId={project.id}
-              backend={backend}
-              code={code}
-              onOpenFile={openPath}
-              onOpenDiff={(path, staged) => openPath(diffTab(path, staged))}
-              onGraph={() => openGraph()}
-            />
-          </div>
-          <div hidden={side !== 'experiments'} className="sf-code-resource-content">
-            <p className="sf-ide-empty">{t('待开发')}</p>
-          </div>
-          <div hidden={side !== 'extensions'} className="sf-code-resource-content">
-            <p className="sf-ide-empty">{t('待开发')}</p>
-          </div>
-        </>
-      ) : (
-        <p className="sf-ide-empty" role={code.error ? 'alert' : 'status'}>
-          {code.error ? translateError(code.error) : t('正在读取…')}
-        </p>
-      )}
-    </div>
+    <ExperimentSidebar
+      project={project}
+      backend={backend}
+      experiment={experiment}
+      code={code}
+      root={root}
+      side={side}
+      sideOpen={sideOpen}
+      viewActive={viewActive}
+      filePath={filePath}
+      createRequest={createRequest}
+      manuscriptFolders={manuscriptFolders}
+      onShowSide={showSide}
+      onOpenPath={openPath}
+      onOpenMatch={(hit) => void openMatch(hit)}
+      onOpenDiff={(path, staged) => openPath(diffTab(path, staged))}
+      onGraph={() => openGraph()}
+    />
   );
   const welcome = experiment ? (
-    <div className="sf-ide-welcome">
-      <h2>{experiment.name}</h2>
-      <div className="sf-ide-welcome-actions">
-        <Button variant="ghost" disabled={readOnly} onClick={newFile}>
-          <FilePlus2 size={15} />
-          {t('新建文件…')}
-        </Button>
-        <Button
-          variant="ghost"
-          disabled={readOnly || !experimentCatalog.available()}
-          onClick={() => void openFolder()}
-        >
-          <FolderOpen size={15} />
-          {t('打开文件夹…')}
-        </Button>
-        <Button
-          variant="ghost"
-          disabled={readOnly || !experimentCatalog.available()}
-          onClick={() => setDialog('clone')}
-        >
-          <GitFork size={15} />
-          {t('克隆 Git 仓库…')}
-        </Button>
-      </div>
-      {catalog.length > 1 ? (
-        <section>
-          <h3>{t('文件夹')}</h3>
-          {catalog.map((item) => (
-            <Button
-              key={item.id}
-              variant="ghost"
-              aria-current={item.id === experiment.id || undefined}
-              onClick={() => pick(item)}
-            >
-              <span>{item.name}</span>
-              <small>{displayPath(item.root)}</small>
-            </Button>
-          ))}
-        </section>
-      ) : null}
-    </div>
+    <ExperimentWelcome
+      experiment={experiment}
+      catalog={catalog}
+      readOnly={readOnly}
+      onNewFile={newFile}
+      onOpenFolder={() => void openFolder()}
+      onClone={() => setDialog('clone')}
+      onPick={pick}
+    />
   ) : null;
   const side_ = docked && viewActive && slot ? createPortal(sideContent, slot) : null;
   const shownError = error || git.error || runtimeError || development.error;
@@ -951,143 +785,38 @@ export function ExperimentWorkspace({
               </div>
             )}
           </div>
-          <div
-            className={
-              'sf-experiment-bottom ' +
-              (!panelOpen ? 'is-collapsed' : '') +
-              (panelOpen && panelMaximized ? ' is-maximized' : '')
-            }
-            style={panelOpen && !panelMaximized ? { height: panelHeight } : undefined}
-          >
-            <PanelSash
-              label={t('调整面板高度')}
-              height={panelHeight}
-              open={panelOpen && !panelMaximized}
-              max={() => codeArea.current?.clientHeight ?? 600}
-              onResize={(height) => {
-                setPanelMaximized(false);
-                setPanelHeight(height);
-              }}
-              onOpen={setPanelOpen}
-              onEnd={(height) => {
-                writeStorage(storageKeys.experimentsPanelHeight, String(height));
-              }}
-            />
-            <header>
-              <div role="tablist" aria-label={t('面板')} className="sf-ide-panel-tabs">
-                {(['terminal', 'runs'] as const).map((value) => (
-                  <Button
-                    key={value}
-                    variant="ghost"
-                    role="tab"
-                    aria-selected={panelOpen && panelTab === value}
-                    onClick={() => (value === 'terminal' ? openTerminalTab() : showPanel(value))}
-                  >
-                    {t(value === 'terminal' ? '终端' : '运行')}
-                  </Button>
-                ))}
-              </div>
-              <span className="spacer" />
-              {panelTab === 'terminal' ? (
-                <Button
-                  variant="ghost"
-                  iconOnly
-                  tooltip={t('新建终端')}
-                  aria-label={t('新建终端')}
-                  disabled={readOnly || starting || !code.ready || !experimentApi.available()}
-                  onClick={() => void startTerminal()}
-                >
-                  <Plus size={14} />
-                </Button>
-              ) : (
-                // Results, artifacts and rerun live in the records tab; this is its everyday way in.
-                <Button
-                  variant="ghost"
-                  iconOnly
-                  tooltip={t('打开运行记录')}
-                  aria-label={t('打开运行记录')}
-                  onClick={() => openPath(RUNS_TAB)}
-                >
-                  <Table2 size={13} />
-                </Button>
-              )}
-              <Button
-                variant="ghost"
-                iconOnly
-                aria-label={t(panelMaximized ? '还原面板大小' : '最大化面板大小')}
-                tooltip={t(panelMaximized ? '还原面板大小' : '最大化面板大小')}
-                onClick={() => {
-                  setPanelMaximized((value) => !value);
-                  setPanelOpen(true);
-                }}
-              >
-                {panelMaximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
-              </Button>
-              <Button
-                variant="ghost"
-                iconOnly
-                aria-label={t(panelOpen ? '收起面板' : '展开面板')}
-                tooltip={t(panelOpen ? '收起面板' : '展开面板')}
-                onClick={() => setPanelOpen((value) => !value)}
-              >
-                {panelOpen ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-              </Button>
-            </header>
-            <div className="sf-terminal-container" hidden={!panelOpen || panelTab !== 'terminal'}>
-              {panelTab === 'terminal' && (
-                <Suspense fallback={<p>{t('正在读取…')}</p>}>
-                  <TerminalPanel
-                    projectId={project.id}
-                    experimentId={experiment.id}
-                    terminals={ownTerminals}
-                    activeId={terminalId}
-                    onActive={setTerminalId}
-                    onError={setError}
-                  />
-                </Suspense>
-              )}
-            </div>
-            {panelOpen && panelTab === 'runs' && (
-              <RunPanel runs={ownRuns} active={activeRun} onActive={setLogRun} />
-            )}
-          </div>
+          <ExperimentBottomPanel
+            codeArea={codeArea}
+            projectId={project.id}
+            experimentId={experiment.id}
+            codeReady={code.ready}
+            readOnly={readOnly}
+            starting={starting}
+            panelOpen={panelOpen}
+            panelMaximized={panelMaximized}
+            panelHeight={panelHeight}
+            panelTab={panelTab}
+            ownTerminals={ownTerminals}
+            terminalId={terminalId}
+            ownRuns={ownRuns}
+            activeRun={activeRun}
+            onResize={setPanelHeight}
+            onPanelOpen={setPanelOpen}
+            onPanelMaximized={setPanelMaximized}
+            onOpenTerminalTab={openTerminalTab}
+            onShowPanel={showPanel}
+            onStartTerminal={() => void startTerminal()}
+            onOpenRunsTab={() => openPath(RUNS_TAB)}
+            onTerminalId={setTerminalId}
+            onLogRun={setLogRun}
+            onError={setError}
+          />
         </div>
       ) : (
-        <EmptySteps
-          title={t('开始一个实验')}
-          steps={[
-            {
-              title: t('打开或克隆代码文件夹'),
-              detail: t('已有的代码直接打开；复现论文就克隆它的仓库。'),
-              actions: (
-                <>
-                  <Button
-                    variant="primary"
-                    disabled={readOnly || !experimentCatalog.available()}
-                    onClick={() => void openFolder()}
-                  >
-                    <FolderOpen size={15} />
-                    {t('打开文件夹…')}
-                  </Button>
-                  <Button
-                    disabled={readOnly || !experimentCatalog.available()}
-                    onClick={() => setDialog('clone')}
-                  >
-                    <GitFork size={15} />
-                    {t('克隆 Git 仓库…')}
-                  </Button>
-                </>
-              ),
-            },
-            {
-              title: t('选择 Python 环境'),
-              detail: t('在底部状态栏选择解释器，或新建一个虚拟环境。'),
-            },
-            {
-              title: t('让 AI 跑起来'),
-              detail: t('按 Ctrl J 打开 AI 助手，说明要复现的实验。'),
-            },
-          ]}
+        <ExperimentEmptyState
+          readOnly={readOnly}
+          onOpenFolder={() => void openFolder()}
+          onClone={() => setDialog('clone')}
         />
       )}
       {dialog === 'config' && (
@@ -1109,10 +838,7 @@ export function ExperimentWorkspace({
           experiment={experiment}
           backend={backend}
           root={root}
-          onStarted={(task) => {
-            if (['venv', 'conda'].includes(task.kind)) preparing.current.add(task.id);
-            announce(task);
-          }}
+          onStarted={announce}
           onClose={() => setPicker(false)}
         />
       )}
@@ -1120,50 +846,18 @@ export function ExperimentWorkspace({
         <CloneDialog onClose={() => setDialog(null)} onClone={cloneRepository} />
       )}
       {dialog === 'tasks' && (
-        <Modal title={t('后台任务')} onClose={() => setDialog(null)}>
-          <div className="sf-experiment-dialog-body">
-            {executions
-              .filter((r) => r.status === 'running')
-              .map((r) => (
-                <div className="sf-experiment-task" key={r.id}>
-                  <span>
-                    <strong>{r.name}</strong>
-                    <small>
-                      {store.getState().data?.projects.find((p) => p.id === r.project)?.name ||
-                        r.project}{' '}
-                      · {r.id.slice(0, 8)}
-                    </small>
-                  </span>
-                  <Button
-                    onClick={() => {
-                      if (r.project === project.id) {
-                        setLogRun(r.id);
-                        showPanel('runs');
-                        setDialog(null);
-                      } else if (onProjectRun) {
-                        onProjectRun(r.project, r.id);
-                        setDialog(null);
-                      } else setError(t('请切换到对应项目查看运行详情。'));
-                    }}
-                  >
-                    {t('查看')}
-                  </Button>
-                  <Button
-                    onClick={async () => {
-                      try {
-                        await experimentApi.stop(r.id);
-                      } catch (e) {
-                        setError(errorMessage(e));
-                      }
-                    }}
-                  >
-                    {t('停止')}
-                  </Button>
-                </div>
-              ))}
-            {!executions.some((r) => r.status === 'running') && <p>{t('暂无后台实验任务')}</p>}
-          </div>
-        </Modal>
+        <BackgroundTasksDialog
+          store={store}
+          project={project}
+          executions={executions}
+          onSelectLocalRun={(runId) => {
+            setLogRun(runId);
+            showPanel('runs');
+          }}
+          onProjectRun={onProjectRun}
+          onError={setError}
+          onClose={() => setDialog(null)}
+        />
       )}
     </WorkspaceFrame>
   );
