@@ -19,7 +19,7 @@ import { Menu } from '../../components/primitives/Menu';
 import { PERSONAL_SCOPE } from '../notes/model';
 import { Modal } from '../../components/Modal';
 import { Panel } from '../../components/layout/Panel';
-import { confirmAction, requestText } from '../../components/prompts';
+import { confirmAction } from '../../components/prompts';
 import { toastUndo } from '../../components/feedback';
 import type { WorkContext } from '../../domain/context';
 import { errorMessage } from '../../domain/errors';
@@ -864,14 +864,23 @@ export function AssistantPanel({
       );
   }
 
-  async function renameConversation(id: string) {
-    if (conversationActionsDisabled) return;
+  async function renameConversation(id: string, nextTitle: string): Promise<boolean> {
+    if (conversationActionsDisabled) return false;
+    const title = nextTitle.trim();
+    if (!title) return false;
     const item = history.find((entry) => entry.id === id);
-    if (!item) return;
-    const value = await requestText(t('重命名对话'), String(item.title || t('历史对话')));
-    const title = value?.trim();
-    if (!title) return;
     const updatedAt = new Date().toISOString();
+    if (!item) {
+      if (activeConversationId.current !== id) return false;
+      if (title === conversation.title) return true;
+      setConversation((current) =>
+        current.id === id ? { ...current, title, updatedAt } : current,
+      );
+      const draft = draftChats.current.get(id);
+      if (draft) draftChats.current.set(id, { ...draft, title, updatedAt });
+      return true;
+    }
+    if (title === String(item.title || '')) return true;
     const saved = await store.getState().update((workspace) => {
       const target = workspace.sessions.find((entry) => entry.id === id && entry.project === scope);
       if (target) {
@@ -881,12 +890,13 @@ export function AssistantPanel({
     });
     if (!saved) {
       setError(store.getState().error || t('对话重命名失败，请重试。'));
-      return;
+      return false;
     }
     const draft = draftChats.current.get(id);
     if (draft) draftChats.current.set(id, { ...draft, title, updatedAt });
     if (activeConversationId.current === id)
       setConversation((current) => ({ ...current, title, updatedAt }));
+    return true;
   }
 
   async function deleteConversation(id: string) {
@@ -1181,9 +1191,11 @@ export function AssistantPanel({
     const next: Conversation = {
       ...conversation,
       ...(snapshot?.workspaceRoot ? { agentCwd: snapshot.workspaceRoot, agentDomain: domain } : {}),
-      title: conversation.messages.length
-        ? conversation.title
-        : prompt.trim().slice(0, 36) || submittedAttachments[0]?.name || t('新对话'),
+      title:
+        conversation.messages.length ||
+        (conversation.title.trim() && conversation.title !== t('新对话'))
+          ? conversation.title
+          : prompt.trim().slice(0, 36) || submittedAttachments[0]?.name || t('新对话'),
       messages: [
         ...(replacing && conversation.messages.some((item) => item.id === replacing)
           ? conversation.messages.slice(

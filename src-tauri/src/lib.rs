@@ -108,10 +108,18 @@ async fn workspace_save<R: tauri::Runtime>(
             .protect(storage.load()?.as_ref(), Some(&workspace))?;
         let saved = storage.save(workspace, expected_revision)?;
         network::update(Some(&saved));
-        if ["model", "translation"].iter().any(|key| {
+        if ["model", "translation", "translationModel"]
+            .iter()
+            .any(|key| {
+                current.as_ref().map(|data| &data["settings"][key]) != Some(&saved["settings"][key])
+            })
+        {
+            translation::yita::refresh(&app);
+        }
+        if ["model", "translationModel"].iter().any(|key| {
             current.as_ref().map(|data| &data["settings"][key]) != Some(&saved["settings"][key])
         }) {
-            translation::yita::refresh(&app);
+            translation::translator::refresh_model(&app);
         }
         Ok(saved)
     })

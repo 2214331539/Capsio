@@ -619,6 +619,7 @@
   "历史对话": ["历史对话", "Conversation history"],
   "对话操作": ["对话操作", "Conversation actions"],
   "重命名对话": ["重命名对话", "Rename conversation"],
+  "重命名 {title}": ["重命名 {title}", "Rename {title}"],
   "删除对话": ["删除对话", "Delete conversation"],
   "删除对话“{name}”？": ["删除对话“{name}”？", "Delete conversation “{name}”?"],
   "对话重命名失败，请重试。": [
@@ -2133,9 +2134,41 @@
   ],
   "打开完整翻译设置": ["打开完整翻译设置", "Open translation settings"],
   "翻译剪贴板": ["翻译剪贴板", "Translate clipboard"],
-  "语言、术语表、字体、浮窗外观、纠错记忆和问答记录在翻译设置中管理。专业版翻译默认用 Capsio 官方模型，其他套餐用 AI 助手的模型。": [
-    "语言、术语表、字体、浮窗外观、纠错记忆和问答记录在翻译设置中管理。专业版翻译默认用 Capsio 官方模型，其他套餐用 AI 助手的模型。",
-    "Manage languages, glossary, fonts, appearance, saved corrections and AI records in translation settings. Professional plans translate on the Capsio official model; other plans use the assistant's model."
+  "翻译模型": ["翻译模型", "Translation model"],
+  "翻译设置": ["翻译设置", "Translation settings"],
+  "当前使用的翻译模型": ["当前使用的翻译模型", "Active translation model"],
+  "独立配置模型…": ["独立配置模型…", "Configure a separate model…"],
+  "独立配置：{model}": ["独立配置：{model}", "Custom: {model}"],
+  "修改翻译模型": ["修改翻译模型", "Edit translation model"],
+  "独立配置翻译模型": ["独立配置翻译模型", "Configure separate translation model"],
+  "恢复跟随默认": ["恢复跟随默认", "Follow default model"],
+  "跟随默认 AI 模型（尚未配置）": [
+    "跟随默认 AI 模型（尚未配置）",
+    "Follow default AI model (not configured)"
+  ],
+  "跟随默认 AI 模型（{model}）": [
+    "跟随默认 AI 模型（{model}）",
+    "Follow default AI model ({model})"
+  ],
+  "跟随默认 AI 模型（ChatGPT 仅用于助手，将自动选用其他可用模型）": [
+    "跟随默认 AI 模型（ChatGPT 仅用于助手，将自动选用其他可用模型）",
+    "Follow default AI model (ChatGPT is for the assistant only; another available model will be used)"
+  ],
+  "尚未配置模型，请先在“AI 模型”中配置或单独指定翻译模型。": [
+    "尚未配置模型，请先在“AI 模型”中配置或单独指定翻译模型。",
+    "No model configured yet. Set one in AI models or configure a separate translation model."
+  ],
+  "划词翻译和论文全文翻译默认使用当前配置的 AI 模型；也可以单独指定翻译模型，不影响 AI 助手的默认模型。": [
+    "划词翻译和论文全文翻译默认使用当前配置的 AI 模型；也可以单独指定翻译模型，不影响 AI 助手的默认模型。",
+    "Selection translation and full-text paper translation default to your configured AI model. You can also set a separate translation model without changing the assistant's default."
+  ],
+  "仅用于划词翻译与论文全文翻译，不会更改 AI 助手的默认模型。": [
+    "仅用于划词翻译与论文全文翻译，不会更改 AI 助手的默认模型。",
+    "Used only for selection and full-text translation; the assistant's default model stays unchanged."
+  ],
+  "语言、术语表、字体、浮窗外观、纠错记忆和问答记录在翻译设置中管理。": [
+    "语言、术语表、字体、浮窗外观、纠错记忆和问答记录在翻译设置中管理。",
+    "Manage languages, glossary, fonts, appearance, saved corrections and AI records in translation settings."
   ],
   "划词翻译请在 Capsio 桌面应用中使用。": [
     "划词翻译请在 Capsio 桌面应用中使用。",

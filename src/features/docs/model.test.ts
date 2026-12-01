@@ -220,6 +220,15 @@ describe('Markdown', () => {
     expect(page.title).toBe('阅读笔记');
     expect(page.blocks.map((block) => block.type)).toEqual(['paragraph', 'bullet']);
   });
+
+  it('turns images mixed with text or trailing spaces into image blocks', () => {
+    const blocks = markdownToBlocks(
+      '结果如下：\n![损失曲线](figures/loss.png) \n![精度曲线](C:\\work\\acc.png)',
+    );
+    expect(blocks.map((block) => block.type)).toEqual(['paragraph', 'image', 'image']);
+    expect(blocks[1].props).toMatchObject({ asset: 'figures/loss.png', caption: '损失曲线' });
+    expect(blocks[2].props).toMatchObject({ asset: 'C:\\work\\acc.png', caption: '精度曲线' });
+  });
 });
 
 describe('tables', () => {

@@ -73,7 +73,10 @@ export function Menu({
       menu.style.transformOrigin = `${originX}px ${originY}px`;
     };
     position();
-    menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+    (
+      menu.querySelector<HTMLButtonElement>('button[role^="menuitem"]:not(:disabled)') ??
+      menu.querySelector<HTMLButtonElement>('button:not([tabindex="-1"]):not(:disabled)')
+    )?.focus({ preventScroll: true });
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(position);
     observer.observe(menu);
@@ -184,9 +187,18 @@ export function Menu({
           close.current();
           return;
         }
-        const items = [
-          ...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
+        const menuItems = [
+          ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
+            'button[role^="menuitem"]:not(:disabled)',
+          ),
         ];
+        const items = menuItems.length
+          ? menuItems
+          : [
+              ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                'button:not([tabindex="-1"]):not(:disabled)',
+              ),
+            ];
         const index = items.indexOf(document.activeElement as HTMLButtonElement);
         const target =
           event.key === 'Home'

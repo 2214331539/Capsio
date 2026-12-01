@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ExternalLink, FileText, X } from 'lucide-react';
 import { Button } from '../components/primitives';
 import { t, translateError } from '../i18n';
@@ -8,7 +8,7 @@ import { nativeResearch, openWithSystem } from '../platform/research';
 import { browserCommand, type BrowserTab } from '../platform/browser-pane';
 import { displayPath } from '../platform/os';
 import { BinaryView, NotebookView, TableView, fileKind } from '../features/files/viewers';
-import MarkdownPreview from '../features/files/MarkdownPreview';
+import MarkdownPreview, { markdownImageLoader } from '../features/files/MarkdownPreview';
 import { BrowserPane } from '../features/literature/BrowserPane';
 import { DocxView, PptxView } from '../features/files/OfficeViews';
 import '../features/files/files.css';
@@ -84,6 +84,11 @@ export function FilePreview({ target, onClose }: { target: FilePreviewTarget; on
       if (opened) void browserCommand({ op: 'close', id: opened }).catch(() => {});
     };
   }, [html, projectId, full]);
+  const loadMarkdownImage = useMemo(
+    () =>
+      MARKDOWN.test(path) ? markdownImageLoader(projectId, path, nativeResearch, root) : undefined,
+    [projectId, path, root],
+  );
   const openOutside = () =>
     void openWithSystem(projectId, full).catch((reason) =>
       setError(translateError(errorMessage(reason))),
@@ -148,7 +153,7 @@ export function FilePreview({ target, onClose }: { target: FilePreviewTarget; on
         ) : kind === 'notebook' ? (
           <NotebookView content={content} />
         ) : MARKDOWN.test(path) ? (
-          <MarkdownPreview content={content} />
+          <MarkdownPreview content={content} loadImage={loadMarkdownImage} />
         ) : (
           <pre className="sf-file-text">{content}</pre>
         )}

@@ -150,10 +150,12 @@ export function TreeView({
               input.setSelectionRange(0, dot > 0 ? dot : input.value.length);
             }}
             onFocus={() => (committed.current = false)}
+            onContextMenu={(event) => event.stopPropagation()}
             onChange={(event) => draft.onChange(event.target.value)}
             onKeyDown={(event) => {
               // Keys belong to the text field, not the tree's copy, paste and menu shortcuts.
               event.stopPropagation();
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
               if (event.key === 'Enter') {
                 event.preventDefault();
                 committed.current = true;

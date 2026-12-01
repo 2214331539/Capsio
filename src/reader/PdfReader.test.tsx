@@ -421,6 +421,40 @@ it('says it returned to the last page when a paper is opened again, and offers t
   clearToasts();
 });
 
+it('renames a PDF outline heading inline without opening a prompt dialog', async () => {
+  const user = userEvent.setup();
+  links.getOutline.mockResolvedValue([
+    {
+      title: '1 Introduction',
+      dest: [{ num: 1, gen: 0 }, { name: 'XYZ' }, 0, 700, null],
+      items: [],
+    },
+    { title: '2 Methods', dest: [{ num: 2, gen: 0 }, { name: 'XYZ' }, 0, 700, null], items: [] },
+  ]);
+  const backend: PdfBackend = { readPdf: vi.fn(async () => new Uint8Array([1])) };
+  render(
+    <PdfReader
+      assetId="outline-inline"
+      title="Paper"
+      projectId="p"
+      paperId="outline-inline"
+      backend={backend}
+      onContext={vi.fn()}
+      onTool={() => {}}
+      compact
+    />,
+  );
+  await user.click(await screen.findByRole('button', { name: '打开标题目录' }));
+  const heading = await screen.findByRole('button', { name: '1 Introduction' });
+  fireEvent.contextMenu(heading);
+  await user.click(await screen.findByRole('menuitem', { name: '重命名标题' }));
+  expect(screen.queryByRole('dialog', { name: '重命名标题' })).toBeNull();
+  const input = await screen.findByRole('textbox', { name: '重命名标题' });
+  await user.clear(input);
+  await user.type(input, '1 引言{Enter}');
+  await screen.findByRole('button', { name: '1 引言' });
+});
+
 it('deletes a highlight at once and puts it back from the undo offer, saving both ways', async () => {
   const user = userEvent.setup();
   const mark = {

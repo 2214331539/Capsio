@@ -48,7 +48,19 @@ function promptDialog(message: string, initial?: string): Promise<string | null>
             ) : (
               <label>
                 {message}
-                <Input autoFocus value={value} onChange={(event) => setValue(event.target.value)} />
+                <Input
+                  autoFocus
+                  value={value}
+                  onFocus={(event) => event.currentTarget.select()}
+                  onKeyDown={(event) => {
+                    if (
+                      (event.nativeEvent.isComposing || event.keyCode === 229) &&
+                      event.key === 'Enter'
+                    )
+                      event.preventDefault();
+                  }}
+                  onChange={(event) => setValue(event.target.value)}
+                />
               </label>
             )}
             <footer className="dialog-footer">

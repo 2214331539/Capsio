@@ -35,6 +35,7 @@ import {
   Type,
 } from 'lucide-react';
 import { t } from '../../../i18n';
+import { errorMessage } from '../../../domain/errors';
 import { requestText } from '../../../components/prompts';
 import type { DocEnv } from './env';
 
@@ -195,12 +196,16 @@ function chooseImage(editor: Editor, range: Range, env: DocEnv) {
   input.onchange = async () => {
     const file = input.files?.[0];
     if (!file) return;
-    const asset = await env.saveImage(file);
-    editor
-      .chain()
-      .focus()
-      .insertContent({ type: 'docImage', attrs: { asset, width: 1 } })
-      .run();
+    try {
+      const asset = await env.saveImage(file);
+      editor
+        .chain()
+        .focus()
+        .insertContent({ type: 'docImage', attrs: { asset, width: 1 } })
+        .run();
+    } catch (reason) {
+      env.notify(errorMessage(reason));
+    }
   };
   input.click();
 }

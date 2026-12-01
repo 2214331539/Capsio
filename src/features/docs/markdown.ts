@@ -231,14 +231,29 @@ function toBlocks(nodes: RootContent[] | Nodes[], options: ParseOptions): Block[
           out.push({ id: blockId(), type: 'math', props: { latex: only.value.trim() } });
           break;
         }
-        // A paragraph that is only an image becomes an image block.
-        if (node.children.length === 1 && node.children[0].type === 'image') {
-          const image = node.children[0];
-          out.push({
-            id: blockId(),
-            type: 'image',
-            props: { asset: image.url, width: 1, ...(image.alt ? { caption: image.alt } : {}) },
-          });
+        // Any image in a paragraph becomes its own image block; surrounding text stays paragraphs.
+        if (node.children.some((child) => child.type === 'image')) {
+          let run: PhrasingContent[] = [];
+          const flush = () => {
+            if (run.some((child) => child.type !== 'text' || child.value.trim()))
+              out.push({ id: blockId(), type: 'paragraph', ...inline(run, options) });
+            run = [];
+          };
+          for (const child of node.children) {
+            if (child.type === 'image') {
+              flush();
+              out.push({
+                id: blockId(),
+                type: 'image',
+                props: {
+                  asset: child.url,
+                  width: 1,
+                  ...(child.alt ? { caption: child.alt } : {}),
+                },
+              });
+            } else run.push(child);
+          }
+          flush();
         } else out.push({ id: blockId(), type: 'paragraph', ...inline(node.children, options) });
         break;
       }

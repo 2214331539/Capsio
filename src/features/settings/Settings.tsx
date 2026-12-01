@@ -27,6 +27,7 @@ import { AccountPreferences } from './AccountPreferences';
 import { CollaborationPreferences } from './CollaborationPreferences';
 import { NetworkPreferences } from './NetworkPreferences';
 import { ModelPreferences } from './ModelPreferences';
+import { TranslationModelPreferences } from './TranslationModelPreferences';
 import type { ResearchBackend } from '../../platform/research';
 import { UpdatePanel } from '../update/UpdatePanel';
 import { RenamedAppRow } from '../update/RenamedAppRow';
@@ -39,11 +40,12 @@ import { serviceFor } from '../assistant/providers';
 import './settings.css';
 import { useWorkspaceStore } from '../../stores/context';
 
-function TranslationPreferences() {
-  return isTauri() ? (
-    <NativeTranslationPanel />
-  ) : (
-    <p>{t('划词翻译请在 Capsio 桌面应用中使用。')}</p>
+function TranslationPreferences({ backend }: { backend?: ResearchBackend }) {
+  return (
+    <div className="settings-data settings-translation">
+      <TranslationModelPreferences {...(backend ? { backend } : {})} />
+      {isTauri() ? <NativeTranslationPanel /> : <p>{t('划词翻译请在 Capsio 桌面应用中使用。')}</p>}
+    </div>
   );
 }
 
@@ -344,7 +346,7 @@ export function SettingsDialog({
           <ShortcutsSettings onDirtyChange={setShortcutsDirty} />
         </section>
         <section hidden={section !== 'translation'} aria-label={t('翻译')}>
-          <TranslationPreferences />
+          <TranslationPreferences {...(backend ? { backend } : {})} />
         </section>
         <section hidden={section !== 'account'} aria-label={t('账号与订阅')}>
           {section === 'account' ? <AccountPreferences /> : null}

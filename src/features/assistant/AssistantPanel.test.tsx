@@ -809,7 +809,7 @@ it('can verify a manually supplied model without requiring a model-list endpoint
   expect((screen.getByLabelText('向 AI 提问') as HTMLTextAreaElement).value).toBe('draft');
 });
 
-it('renames and deletes a saved conversation from its context menu', async () => {
+it('renames and deletes a saved conversation inline from its context menu and header', async () => {
   const { store, user, askAI } = await actionHarness();
   const composer = screen.getByLabelText('向 AI 提问');
   await user.type(composer, '需要重命名的问题');
@@ -822,25 +822,45 @@ it('renames and deletes a saved conversation from its context menu', async () =>
   historyItem.focus();
   await user.keyboard('{Shift>}{F10}{/Shift}');
   await user.click(screen.getByRole('menuitem', { name: '重命名对话' }));
-  const renameDialog = await screen.findByRole('dialog', { name: '重命名对话' });
-  const renameInput = within(renameDialog).getByRole('textbox');
+  // Renaming happens inline inside the history list without popping up a modal dialog.
+  expect(screen.queryByRole('dialog', { name: '重命名对话' })).toBeNull();
+  const renameInput = await screen.findByRole('textbox', { name: '重命名对话' });
+  expect((renameInput as HTMLInputElement).value).toBe('需要重命名的问题');
   await user.clear(renameInput);
   await user.type(renameInput, '已重命名的会话');
-  await user.click(within(renameDialog).getByRole('button', { name: '确认' }));
+  fireEvent.keyDown(renameInput, { key: 'Enter', isComposing: true });
+  expect(store.getState().data?.sessions[0]?.title).toBe('需要重命名的问题');
+  await user.keyboard('{Enter}');
   await waitFor(() => expect(store.getState().data?.sessions[0]?.title).toBe('已重命名的会话'));
 
+  // Double-clicking the header title edits in place too; Escape cancels without saving.
+  const headerButton = screen.getByRole('button', { name: '当前 AI 对话' });
+  await user.dblClick(headerButton);
+  expect(screen.queryByRole('dialog', { name: '重命名对话' })).toBeNull();
+  const headerInput = await screen.findByRole('textbox', { name: '重命名对话' });
+  await user.clear(headerInput);
+  await user.type(headerInput, '放弃的标题');
+  await user.keyboard('{Escape}');
+  expect(store.getState().data?.sessions[0]?.title).toBe('已重命名的会话');
+
+  await user.dblClick(screen.getByRole('button', { name: '当前 AI 对话' }));
+  const secondInput = await screen.findByRole('textbox', { name: '重命名对话' });
+  await user.clear(secondInput);
+  await user.type(secondInput, '双击改名后的会话{Enter}');
+  await waitFor(() => expect(store.getState().data?.sessions[0]?.title).toBe('双击改名后的会话'));
+
   await user.click(screen.getByRole('button', { name: '当前 AI 对话' }));
-  const renamedItem = screen.getByRole('menuitemradio', { name: '已重命名的会话' });
+  const renamedItem = screen.getByRole('menuitemradio', { name: '双击改名后的会话' });
   fireEvent.contextMenu(renamedItem);
   await user.click(screen.getByRole('menuitem', { name: '删除对话' }));
   // A conversation can be put back, so it goes at once and offers to undo instead of asking.
   expect(screen.queryByRole('dialog', { name: '确认操作' })).toBeNull();
   await waitFor(() => expect(store.getState().data?.sessions).toHaveLength(0));
   expect(screen.queryByText('需要重命名的问题')).toBeNull();
-  await screen.findByText('已删除对话“已重命名的会话”');
+  await screen.findByText('已删除对话“双击改名后的会话”');
   await user.click(screen.getByRole('button', { name: '撤销' }));
   await waitFor(() => expect(store.getState().data?.sessions).toHaveLength(1));
-  expect(store.getState().data?.sessions[0]?.title).toBe('已重命名的会话');
+  expect(store.getState().data?.sessions[0]?.title).toBe('双击改名后的会话');
   clearToasts();
 });
 

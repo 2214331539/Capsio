@@ -34,43 +34,45 @@ pub(crate) fn text_connection(data: &Value) -> Result<Value, String> {
         })
 }
 
-/// The official model work falls back on, and professional plans translate on: quick, cheap
-/// and open to every plan.
+/// The official model work falls back on when a ChatGPT-only sign-in has no other
+/// text model configured: quick, cheap and open to every plan.
 pub(crate) const TRANSLATION_MODEL: &str = "deepseek-flash";
 
+/// An explicitly configured independent translation model, when present and usable
+/// for HTTP text requests (ChatGPT sign-in only drives the Agent engine).
+pub(crate) fn configured_translation_model(data: &Value) -> Option<Value> {
+    let model = data["settings"].get("translationModel")?;
+    if !model.is_object()
+        || model["provider"] == "chatgpt"
+        || !model["model"].as_str().is_some_and(valid_model)
+    {
+        return None;
+    }
+    Some(model.clone())
+}
+
 /// The connection the app's own model work runs on. `account` is the official service's
-/// address once the user has signed in. With `official_first` (translation on a professional
-/// plan) the work takes the official DeepSeek, whatever the conversation model is; otherwise
-/// it keeps the text connection and falls back to the official model, on the user's own
-/// points, when there is none (a ChatGPT sign-in alone).
-pub(crate) fn work_connection(
-    data: &Value,
-    account: Option<&str>,
-    official_first: bool,
-) -> Result<Value, String> {
+/// address once the user has signed in. Every plan follows the configured text connection,
+/// falling back to the official model only when no text model is available (a ChatGPT
+/// sign-in alone).
+pub(crate) fn work_connection(data: &Value, account: Option<&str>) -> Result<Value, String> {
     let official = |endpoint: &str| json!({"provider":"openai","serviceId":"capsio","endpoint":endpoint,"model":TRANSLATION_MODEL});
     match account {
-        Some(endpoint) if official_first => Ok(official(endpoint)),
         Some(endpoint) => Ok(text_connection(data).unwrap_or_else(|_| official(endpoint))),
         None => text_connection(data),
     }
 }
 
-/// Whether a plan translates on the official DeepSeek by default: the professional ones do;
-/// everyone else translates on their own model or subscription.
-pub(crate) fn translates_officially(plan: Option<&str>) -> bool {
-    matches!(plan, Some("pro" | "team"))
-}
-
-/// [`work_connection`] for translation, with the plan as last heard.
+/// The connection translation uses for every user regardless of plan: the independently
+/// configured translation model if set, otherwise the configured default AI model.
 pub(crate) fn translation_connection(
     state: &crate::AppState,
     data: &Value,
 ) -> Result<Value, String> {
-    let account = signed_in(state);
-    let official = account.is_some()
-        && translates_officially(crate::collaboration::known_plan(state).as_deref());
-    work_connection(data, account.as_deref(), official)
+    if let Some(model) = configured_translation_model(data) {
+        return Ok(model);
+    }
+    work_connection(data, signed_in(state).as_deref())
 }
 
 /// The official service's address, when the user is signed in to it.

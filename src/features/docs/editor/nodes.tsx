@@ -145,29 +145,50 @@ export const Conflict = Node.create({
 // ---------- Image ----------
 const WIDTHS = [0.25, 0.5, 0.75, 1];
 function ImageView({ node, updateAttributes, editor, selected }: ReactNodeViewProps) {
-  const env = useDocEnv();
-  const asset = String(node.attrs.asset ?? '');
-  const [src, setSrc] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const { loadImage } = useDocEnv();
+  const asset = String(node.attrs.asset ?? '').trim();
+  const [src, setSrc] = useState<string | null>(() =>
+    /^(https?:|data:|blob:)/i.test(asset) ? asset : null,
+  );
+  const [failed, setFailed] = useState(!asset);
   useEffect(() => {
     let alive = true;
     setFailed(false);
-    if (/^(https?:|data:)/.test(asset)) setSrc(asset);
-    else if (asset)
-      env
-        .loadImage(asset)
-        .then((value) => alive && setSrc(value))
-        .catch(() => alive && setFailed(true));
+    if (!asset) {
+      setSrc(null);
+      setFailed(true);
+      return;
+    }
+    if (/^(https?:|data:|blob:)/i.test(asset)) {
+      setSrc(asset);
+      return;
+    }
+    setSrc(null);
+    loadImage(asset)
+      .then((value) => {
+        if (alive) setSrc(value);
+      })
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
     return () => {
       alive = false;
     };
-  }, [asset, env]);
+  }, [asset, loadImage]);
   const width = Number(node.attrs.width) || 1;
   return (
     <NodeViewWrapper className={`doc-image${selected ? ' is-selected' : ''}`} data-drag-handle="">
       <figure style={{ width: `${width * 100}%` }}>
         {src ? (
-          <img src={src} alt={String(node.attrs.caption ?? '')} draggable={false} />
+          <img
+            src={src}
+            alt={String(node.attrs.caption ?? '')}
+            draggable={false}
+            onError={() => {
+              setSrc(null);
+              setFailed(true);
+            }}
+          />
         ) : (
           <div className="doc-image-missing">
             <ImageIcon size={18} />

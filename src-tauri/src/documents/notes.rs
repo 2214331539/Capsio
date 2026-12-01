@@ -113,6 +113,32 @@ fn image_operation(
     }
 }
 
+/// Stores validated image bytes under `note-assets/<project>/images/` and returns
+/// its portable relative path (`images/<uuid>.<ext>`).
+pub(crate) fn save_project_image_bytes(
+    storage: &capsio_core::storage::Storage,
+    project_id: &str,
+    bytes: &[u8],
+) -> Result<String, String> {
+    if project_id.is_empty()
+        || !project_id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
+    {
+        return Err("项目标识无效。".into());
+    }
+    let root = storage.directory().join("note-assets").join(project_id);
+    let assets = root.join("images");
+    image_operation(
+        &root,
+        &root,
+        &assets,
+        ImageOperation::Save {
+            data: STANDARD.encode(bytes),
+        },
+    )
+}
+
 #[tauri::command]
 pub async fn note_image<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,

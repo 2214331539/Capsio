@@ -576,6 +576,18 @@ export function RemoteWorkspace({
               onClick={(event) => {
                 if (!(event.target as Element).closest('[data-tree-id], button')) setSelected(null);
               }}
+              onKeyDown={(event) => {
+                if (event.key === 'F2' && !readOnly && !draft) {
+                  const focused = (event.target as HTMLElement | null)?.closest<HTMLElement>(
+                    '[data-tree-id]',
+                  )?.dataset.treeId;
+                  const target = focused || selected;
+                  if (target) {
+                    event.preventDefault();
+                    renameItem(target);
+                  }
+                }
+              }}
             >
               {entries[place.folder] === 'loading' || entries[place.folder] === undefined ? (
                 <p>{t('正在读取…')}</p>
@@ -987,7 +999,8 @@ export function RemoteWorkspace({
                 <Button
                   role="menuitem"
                   variant="ghost"
-                  onClick={() => {
+                  onClick={(event) => {
+                    event.stopPropagation();
                     setMenu(null);
                     renameItem(menu.path);
                   }}

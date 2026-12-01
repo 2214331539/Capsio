@@ -29,7 +29,7 @@ export interface DocsBackend {
     images: string[],
   ): Promise<boolean>;
   /** Markdown files the person chooses. */
-  importMarkdown?(): Promise<{ name: string; content: string }[]>;
+  importMarkdown?(projectId?: string): Promise<{ name: string; content: string }[]>;
   /** Saves a file made from a page (a Word document) where the person chooses; false when cancelled. */
   saveFile?(name: string, extension: 'docx', data: Uint8Array): Promise<boolean>;
 }
@@ -61,7 +61,7 @@ export const nativeDocs: DocsBackend = {
   changed: (callback) => listen<DocsChange>('docs-changed', (event) => callback(event.payload)),
   exportMarkdown: (projectId, name, markdown, images) =>
     invoke('docs_export', { projectId, name, markdown, images }),
-  importMarkdown: () => invoke('docs_import'),
+  importMarkdown: (projectId) => invoke('docs_import', { projectId: projectId ?? null }),
   saveFile: (name, extension, data) => {
     let binary = '';
     for (let at = 0; at < data.length; at += 0x8000)

@@ -691,11 +691,9 @@ pub(crate) fn background_model<R: tauri::Runtime>(
     let state = app.state::<crate::AppState>();
     let data = state.storage.load()?.ok_or("工作区尚未载入。")?;
     let settings = if translating {
-        // Background threads may wait on the server; the plan decides the model.
-        tauri::async_runtime::block_on(crate::collaboration::plan(&state));
         translation_connection(&state, &data)?
     } else {
-        work_connection(&data, signed_in(&state).as_deref(), false)?
+        work_connection(&data, signed_in(&state).as_deref())?
     };
     let provider = settings["provider"]
         .as_str()
@@ -963,32 +961,30 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn professional_plans_translate_on_the_official_deepseek() {
-        assert!(translates_officially(Some("pro")));
-        assert!(translates_officially(Some("team")));
-        assert!(!translates_officially(Some("free")));
-        assert!(!translates_officially(None));
-    }
-
-    #[test]
-    fn official_first_work_runs_on_the_official_deepseek_once_signed_in() {
+    fn translation_defaults_to_the_configured_model_for_every_user_and_honors_override() {
         let own = json!({"provider":"openai","endpoint":"https://a.example/v1","model":"m"});
+        let dedicated =
+            json!({"provider":"openai","endpoint":"https://t.example/v1","model":"translate-m"});
         let mut data = json!({"settings":{"model":own.clone()}});
         let account = Some("https://capsio.example");
-        let translating = work_connection(&data, account, true).unwrap();
-        assert_eq!(translating["serviceId"], "capsio");
-        assert_eq!(translating["endpoint"], "https://capsio.example");
-        assert_eq!(translating["model"], TRANSLATION_MODEL);
-        // Other work keeps the user's model, and before signing in so does translation.
-        assert_eq!(work_connection(&data, account, false).unwrap(), own);
-        assert_eq!(work_connection(&data, None, true).unwrap(), own);
-        // A ChatGPT sign-in alone: the official model does the work instead of failing.
+        // Signed-in and signed-out users alike default to the configured AI model.
+        assert_eq!(work_connection(&data, account).unwrap(), own);
+        assert_eq!(work_connection(&data, None).unwrap(), own);
+        assert!(configured_translation_model(&data).is_none());
+        // An independent translation model overrides translation without touching default work.
+        data["settings"]["translationModel"] = dedicated.clone();
+        assert_eq!(configured_translation_model(&data).unwrap(), dedicated);
+        assert_eq!(work_connection(&data, account).unwrap(), own);
+        // A ChatGPT sign-in is ignored for translation and falls back to official when signed in.
+        data["settings"]["translationModel"] =
+            json!({"provider":"chatgpt","endpoint":"","model":"gpt"});
+        assert!(configured_translation_model(&data).is_none());
         data["settings"]["model"] = json!({"provider":"chatgpt","endpoint":"","model":"gpt"});
         assert_eq!(
-            work_connection(&data, account, false).unwrap()["serviceId"],
+            work_connection(&data, account).unwrap()["serviceId"],
             "capsio"
         );
-        assert!(work_connection(&data, None, false).is_err());
+        assert!(work_connection(&data, None).is_err());
     }
 
     #[test]

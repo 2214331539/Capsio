@@ -337,10 +337,34 @@
   flex: 1;
   overflow-wrap: anywhere;
 }
-.pdf-outline-link small {
+.pdf-outline-link small,
+.pdf-outline-rename-wrap small {
   flex-shrink: 0;
   color: var(--sf-text-muted);
   font-size: 10px;
+}
+.pdf-outline-rename-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 3px 4px;
+}
+.pdf-outline-rename {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--sf-radius-sm);
+  outline: none;
+  background: var(--sf-surface-canvas);
+  box-shadow: inset 0 0 0 1px var(--sf-accent);
+  color: var(--sf-text-primary);
+  font: inherit;
+  font-size: var(--sf-font-size-sm);
 }
 .pdf-outline-more {
   opacity: 0;

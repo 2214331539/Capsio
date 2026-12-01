@@ -42,12 +42,17 @@ fn model_profiles_and_detached_chat_snapshots_are_validated_without_secrets() {
     profile["name"] = json!("Service A");
     data["settings"]["modelProfiles"] = json!([profile.clone()]);
     data["settings"]["defaultModelProfileId"] = json!("profile-a");
+    data["settings"]["translationModel"] = settings.clone();
     data["sessions"] = json!([{"id":"chat-a","project":"p1","title":"Chat A","updatedAt":"now","messages":[],"context":[],"modelSelection":{"profileId":"removed-profile","settings":settings}}]);
     let valid = validate(data.clone()).unwrap();
     assert_eq!(
         valid["sessions"][0]["modelSelection"]["profileId"],
         "removed-profile"
     );
+    assert_eq!(valid["settings"]["translationModel"]["model"], "test-model");
+    let mut leaked_translation = data.clone();
+    leaked_translation["settings"]["translationModel"]["apiKey"] = json!("do-not-persist");
+    assert!(validate(leaked_translation).is_err());
     data["sessions"][0]["modelSelection"]["settings"]["apiKey"] = json!("do-not-persist");
     assert!(validate(data.clone()).is_err());
     data["sessions"][0]["modelSelection"]["settings"]

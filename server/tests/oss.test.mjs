@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
+  objectSize,
   regionOf,
   signatureV4,
   signedDownloadUrl,
@@ -90,4 +91,31 @@ test('the signing region comes from OSS_REGION or the endpoint', () => {
   assert.equal(regionOf({ endpoint: 'https://oss-cn-hangzhou.aliyuncs.com' }), 'cn-hangzhou');
   assert.equal(regionOf({ endpoint: 'oss-cn-shanghai-internal.aliyuncs.com' }), 'cn-shanghai');
   assert.throws(() => regionOf({ endpoint: 'files.example.com' }));
+});
+
+test('objectSize asks OSS for uncompressed metadata and rejects missing content-length', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), init });
+    if (calls.length === 1) {
+      return new Response(null, { status: 200, headers: { 'content-length': '2048' } });
+    }
+    if (calls.length === 2) {
+      return new Response(null, { status: 404 });
+    }
+    return new Response(null, { status: 200 });
+  };
+  try {
+    assert.equal(await objectSize(config, 'projects/p1/blobs/abc', 1000), 2048);
+    assert.equal(calls[0].init?.method, 'HEAD');
+    assert.equal(calls[0].init?.headers?.['accept-encoding'], 'identity');
+    assert.equal(await objectSize(config, 'projects/p1/blobs/missing', 1000), null);
+    await assert.rejects(
+      () => objectSize(config, 'projects/p1/blobs/no-length', 1000),
+      /OSS 未返回有效的文件大小/,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

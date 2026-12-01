@@ -109,6 +109,7 @@ export type Workspace = {
     name: string;
     modelProfiles?: ModelProfile[];
     defaultModelProfileId?: string;
+    translationModel?: ModelSettings;
     model: {
       endpoint: string;
       model: string;

@@ -10,6 +10,8 @@ import UniqueID from '@tiptap/extension-unique-id';
 import FileHandler from '@tiptap/extension-file-handler';
 import { common, createLowlight } from 'lowlight';
 import { t } from '../../../i18n';
+import { errorMessage } from '../../../domain/errors';
+import { isNoteImageFile } from '../../../platform/note-images';
 import { requestText } from '../../../components/prompts';
 import { blockId } from '../model';
 import type { DocEnv } from './env';
@@ -28,7 +30,6 @@ import {
 } from './nodes';
 
 const lowlight = createLowlight(common);
-const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 /** Nodes that are blocks in the stored page, and so carry a stable id. */
 const BLOCKS = [
   'paragraph',
@@ -100,9 +101,9 @@ async function insertFiles(editor: Editor, env: DocEnv, files: File[], pos?: num
     typeof pos === 'number'
       ? editor.chain().focus().insertContentAt(pos, node).run()
       : editor.chain().focus().insertContent(node).run();
-  const others = files.filter((file) => !IMAGE_TYPES.includes(file.type));
+  const others = files.filter((file) => !isNoteImageFile(file));
   for (const file of files) {
-    if (!IMAGE_TYPES.includes(file.type)) continue;
+    if (!isNoteImageFile(file)) continue;
     insert({ type: 'docImage', attrs: { asset: await env.saveImage(file), width: 1 } });
   }
   if (others.length) insertAttachments(editor, await env.attachFiles(others), pos);
@@ -208,8 +209,14 @@ export function docExtensions(env: () => DocEnv, editor: () => Editor | null) {
     }),
     UniqueID.configure({ types: BLOCKS, attributeName: 'id', generateID: () => blockId() }),
     FileHandler.configure({
-      onPaste: (current, files) => void insertFiles(current, env(), files).catch(() => {}),
-      onDrop: (current, files, pos) => void insertFiles(current, env(), files, pos).catch(() => {}),
+      onPaste: (current, files) =>
+        void insertFiles(current, env(), files).catch((reason) =>
+          env().notify(errorMessage(reason)),
+        ),
+      onDrop: (current, files, pos) =>
+        void insertFiles(current, env(), files, pos).catch((reason) =>
+          env().notify(errorMessage(reason)),
+        ),
     }),
   ];
 }

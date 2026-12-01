@@ -192,17 +192,24 @@ export function AssistantTranscript({
     pinnedToBottom.current = true;
     pane.scrollTo({ top: pane.scrollHeight, behavior: 'smooth' });
   };
+  const lastQuestionMessage = lastQuestion >= 0 ? messages[lastQuestion] : undefined;
+  const handleRegenerateLast = useCallback(() => {
+    if (lastQuestionMessage) onRegenerate?.(lastQuestionMessage);
+  }, [onRegenerate, lastQuestionMessage]);
+  const handleEditLast = useCallback(() => {
+    if (lastQuestionMessage) onEdit?.(lastQuestionMessage);
+  }, [onEdit, lastQuestionMessage]);
   const view = (message: ChatMessage, index: number) => (
     <ChatMessageView
       anchor={message.role === 'user' ? messageAnchor(message.id) : undefined}
       onRegenerate={
         onRegenerate && idle && message.role === 'assistant' && index === lastAnswer
-          ? () => onRegenerate(messages[lastQuestion])
+          ? handleRegenerateLast
           : undefined
       }
       onEdit={
         onEdit && idle && message.role === 'user' && index === lastQuestion
-          ? () => onEdit(message)
+          ? handleEditLast
           : undefined
       }
       role={message.role}
@@ -318,6 +325,8 @@ export function AssistantTranscript({
               text={chatTask.text}
               streaming={chatPending}
               onOpenLink={onOpenLink}
+              onOpenFile={local ? onOpenFile : undefined}
+              loadImage={local ? loadImage : undefined}
             />
           ) : null}
           {chatPending ? (

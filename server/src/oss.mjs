@@ -52,7 +52,10 @@ export function signatureV4({ secret, timestamp, region, canonicalRequest }) {
 }
 
 const isoBasic = (seconds) =>
-  new Date(seconds * 1000).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  new Date(seconds * 1000)
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d{3}/, '');
 
 function sign(config, method, key, now, contentType = '') {
   const { bucket, accessKeyId, accessKeySecret, urlTtl } = config.oss;
@@ -117,9 +120,15 @@ export async function deleteObject(config, key) {
 export async function objectSize(config, key, now = Math.floor(Date.now() / 1000)) {
   const response = await fetch(sign(config, 'HEAD', key, now), {
     method: 'HEAD',
+    // Uncompressed, or OSS answers text/JSON types without a Content-Length (and Number(null) === 0).
+    headers: { 'accept-encoding': 'identity' },
     signal: AbortSignal.timeout(15_000),
   });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`OSS 查询失败：${response.status}`);
-  return Number(response.headers.get('content-length'));
+  const length = response.headers.get('content-length');
+  if (length === null || !/^\d+$/.test(length.trim())) {
+    throw new Error('OSS 未返回有效的文件大小。');
+  }
+  return Number(length);
 }

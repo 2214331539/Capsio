@@ -341,7 +341,7 @@ export class AgentRuntime {
           chat.messages = chat.messages.slice(0, index);
         }
       }
-      if (!chat.messages.length)
+      if (!chat.messages.length && (!chat.title.trim() || chat.title === t('新对话')))
         chat.title = text.trim().slice(0, 36) || attachments[0]?.name || t('新对话');
       chat.messages.push(message);
       if (context) chat.context.push(context);

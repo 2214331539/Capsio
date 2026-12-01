@@ -615,15 +615,135 @@ pub async fn docs_export(
     .await
 }
 
-/// Markdown files the person chooses to import, as text.
+/// Copies local relative images referenced in an imported Markdown file into the
+/// project's `note-assets/<project>/images/` folder and rewrites their links.
+fn import_markdown_images(
+    storage: &Storage,
+    project_id: &str,
+    source_dir: &Path,
+    markdown: &str,
+) -> String {
+    let mut out = String::with_capacity(markdown.len());
+    let mut cursor = 0;
+    let mut imported: HashMap<String, String> = HashMap::new();
+    let bytes = markdown.as_bytes();
+    while let Some(rel) = markdown[cursor..].find("![") {
+        let start = cursor + rel;
+        let Some(alt_end_rel) = markdown[start + 2..].find("](") else {
+            break;
+        };
+        let dest_start = start + 2 + alt_end_rel + 2;
+        if dest_start >= bytes.len() {
+            break;
+        }
+        let (raw_dest, dest_end, wrapped) = if bytes[dest_start] == b'<' {
+            let Some(close) = markdown[dest_start + 1..].find('>') else {
+                out.push_str(&markdown[cursor..dest_start]);
+                cursor = dest_start;
+                continue;
+            };
+            let after = dest_start + 1 + close + 1;
+            if bytes.get(after) != Some(&b')') {
+                out.push_str(&markdown[cursor..after]);
+                cursor = after;
+                continue;
+            }
+            (
+                &markdown[dest_start + 1..dest_start + 1 + close],
+                after,
+                true,
+            )
+        } else {
+            let mut end = dest_start;
+            let mut depth = 0usize;
+            while end < bytes.len() {
+                match bytes[end] {
+                    b'\n' | b'\r' => break,
+                    b'(' => depth += 1,
+                    b')' if depth == 0 => break,
+                    b')' => depth -= 1,
+                    _ => {}
+                }
+                end += 1;
+            }
+            if bytes.get(end) != Some(&b')') {
+                out.push_str(&markdown[cursor..end]);
+                cursor = end;
+                continue;
+            }
+            // Strip optional Markdown image title: `path "title"`.
+            let inner = markdown[dest_start..end].trim();
+            let path_part = inner
+                .split_once(char::is_whitespace)
+                .map_or(inner, |(first, _)| first);
+            (path_part, end, false)
+        };
+        let replacement = imported.get(raw_dest).cloned().or_else(|| {
+            let candidate = raw_dest.trim();
+            if candidate.is_empty()
+                || candidate.starts_with("http://")
+                || candidate.starts_with("https://")
+                || candidate.starts_with("data:")
+                || candidate.starts_with("//")
+                || candidate.contains('\0')
+            {
+                return None;
+            }
+            let normalized = candidate.replace('\\', "/");
+            let rel_path = Path::new(&normalized);
+            if rel_path.is_absolute()
+                || rel_path.components().any(|part| {
+                    !matches!(
+                        part,
+                        std::path::Component::Normal(_) | std::path::Component::CurDir
+                    )
+                })
+            {
+                return None;
+            }
+            let full = source_dir.join(rel_path);
+            if capsio_core::research::reject_links(&full).is_err() || !full.is_file() {
+                return None;
+            }
+            let image_bytes = std::fs::read(&full).ok()?;
+            let asset = crate::documents::notes::save_project_image_bytes(
+                storage,
+                project_id,
+                &image_bytes,
+            )
+            .ok()?;
+            imported.insert(raw_dest.to_owned(), asset.clone());
+            Some(asset)
+        });
+        out.push_str(&markdown[cursor..dest_start]);
+        if let Some(asset) = replacement {
+            out.push_str(&asset);
+            cursor = dest_end;
+        } else {
+            out.push_str(&markdown[dest_start..dest_end]);
+            cursor = dest_end;
+            let _ = wrapped;
+        }
+    }
+    out.push_str(&markdown[cursor..]);
+    out
+}
+
+/// Markdown files the person chooses to import, as text (copying local images into the project).
 #[tauri::command]
 pub async fn docs_import(
     app: tauri::AppHandle,
     view: tauri::Webview,
+    state: State<'_, AppState>,
+    project_id: Option<String>,
 ) -> Result<Vec<Value>, String> {
     use tauri_plugin_dialog::DialogExt;
     crate::ipc::trusted(&view)?;
+    let storage = state.storage.clone();
     blocking(move || {
+        let can_copy_images = project_id.as_deref().filter(|id| {
+            crate::collaboration::permissions::require_write(&storage, id, "asset").is_ok()
+        });
         let Some(files) = app
             .dialog()
             .file()
@@ -639,11 +759,16 @@ pub async fn docs_import(
                 return Err("Markdown 文件超过 5 MB。".into());
             }
             let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+            let raw = String::from_utf8_lossy(&bytes);
+            let content = match (can_copy_images, path.parent()) {
+                (Some(pid), Some(dir)) => import_markdown_images(&storage, pid, dir, &raw),
+                _ => raw.into_owned(),
+            };
             let name = path
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            out.push(json!({"name": name, "content": String::from_utf8_lossy(&bytes)}));
+            out.push(json!({"name": name, "content": content}));
         }
         Ok(out)
     })
@@ -862,5 +987,21 @@ mod tests {
         assert!(read(data, "p", "a").is_err());
         assert!(write(data, "p", &page("../x", "t", "x"), None).is_err());
         assert!(read(data, "../p", "a").is_err());
+    }
+
+    #[test]
+    fn importing_markdown_copies_local_images_and_leaves_external_or_escaping_links_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(dir.path().join("workspace")).unwrap();
+        let source = dir.path().join("import");
+        std::fs::create_dir_all(source.join("images")).unwrap();
+        std::fs::write(source.join("images/chart.png"), b"\x89PNG\r\n\x1a\nfixture").unwrap();
+        std::fs::write(dir.path().join("outside.png"), b"\x89PNG\r\n\x1a\nsecret").unwrap();
+        let md = "![图1](images/chart.png)\n\n![外链](https://example.com/a.png)\n\n![越界](../outside.png)";
+        let rewritten = import_markdown_images(&storage, "p1", &source, md);
+        assert!(rewritten.contains("![图1](images/"));
+        assert!(!rewritten.contains("images/chart.png"));
+        assert!(rewritten.contains("![外链](https://example.com/a.png)"));
+        assert!(rewritten.contains("![越界](../outside.png)"));
     }
 }

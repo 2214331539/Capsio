@@ -256,6 +256,7 @@ export function ExperimentManager({
                           }
                           onBlur={() => void rename(experiment, renaming.value)}
                           onKeyDown={(event) => {
+                            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                             if (event.key === 'Enter') {
                               event.preventDefault();
                               void rename(experiment, renaming.value);
@@ -270,6 +271,12 @@ export function ExperimentManager({
                           variant="ghost"
                           disabled={experiment.archived}
                           onClick={() => onOpen(experiment)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'F2' && !busy && !readOnly && !experiment.archived) {
+                              event.preventDefault();
+                              startRename(experiment);
+                            }
+                          }}
                         >
                           <span>{experiment.name}</span>
                         </Button>

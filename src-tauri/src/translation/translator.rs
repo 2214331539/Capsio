@@ -371,14 +371,25 @@ fn model_trouble(message: &str) -> bool {
 /// Looks over the literature folders again soon, for example after a file arrived.
 pub(crate) fn wake<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if let Some(sender) = app
-        .state::<TranslatorState>()
-        .wake
-        .lock()
-        .ok()
-        .and_then(|s| s.clone())
+        .try_state::<TranslatorState>()
+        .and_then(|state| state.wake.lock().ok().and_then(|s| s.clone()))
     {
         let _ = sender.send(());
     }
+}
+
+/// Clears any pause caused by an earlier model failure and wakes the worker after
+/// the default AI model or independent translation model changes.
+pub(crate) fn refresh_model<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let Some(state) = app.try_state::<TranslatorState>() else {
+        return;
+    };
+    if let Ok(mut inner) = state.inner.lock() {
+        inner.paused_until = None;
+        inner.pause_reason = None;
+        inner.stale_token = None;
+    }
+    wake(app);
 }
 
 fn notify<R: tauri::Runtime>(app: &tauri::AppHandle<R>, job: &Job, status: Status) {

@@ -4,7 +4,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { ChevronRight, ListTree, MoreHorizontal, Pin, Search } from 'lucide-react';
 import { Button, Input } from '../components/primitives';
 import { Menu, menuAnchor, type MenuAnchor } from '../components/primitives/Menu';
-import { confirmAction, requestText } from '../components/prompts';
+import { confirmAction } from '../components/prompts';
 import { t, translateError } from '../i18n';
 import { errorMessage } from '../domain/errors';
 import { outlineMetadata } from '../platform/reader';
@@ -54,6 +54,9 @@ export function PdfOutlinePanel({
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
   const [menu, setMenu] = useState<{ anchor: MenuAnchor; entry?: PdfHeading } | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
+  const renameDone = useRef(false);
+  const renameInput = useRef<HTMLInputElement>(null);
   const [offsets, setOffsets] = useState(new Map<string, number>());
   const root = useRef<HTMLDivElement>(null);
   const revision = useRef<string | null>(null);
@@ -65,6 +68,7 @@ export function PdfOutlinePanel({
     const controller = new AbortController();
     const ticket = ++session.current;
     setOutline(null);
+    setRenaming(null);
     setError('');
     setProgress(0);
     setCollapsed(new Set());
@@ -182,17 +186,40 @@ export function PdfOutlinePanel({
       if (ticket === session.current) setBusy(false);
     }
   }
-  async function rename(entry: PdfHeading) {
-    const ticket = session.current;
-    const title = await requestText(t('重命名标题'), entry.title);
-    if (ticket === session.current && title?.trim() && outline)
-      await save({
-        ...outline,
-        customized: true,
-        entries: outline.entries.map((item) =>
-          item.id === entry.id ? { ...item, title: title.trim() } : item,
-        ),
-      });
+  const renamingId = renaming?.id ?? null;
+  useEffect(() => {
+    if (!renamingId) return;
+    const input = renameInput.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  }, [renamingId]);
+
+  function startRename(entry: PdfHeading) {
+    if (busy) return;
+    clearTimeout(hideTimer.current);
+    renameDone.current = false;
+    setMenu(null);
+    setOpen(true);
+    setRenaming({ id: entry.id, value: entry.title });
+  }
+  function cancelRename() {
+    renameDone.current = true;
+    setRenaming(null);
+  }
+  async function commitRename(target: { id: string; value: string }) {
+    if (renameDone.current) return;
+    renameDone.current = true;
+    setRenaming(null);
+    const title = target.value.trim();
+    if (!title || !outline) return;
+    const existing = outline.entries.find((item) => item.id === target.id);
+    if (!existing || existing.title === title) return;
+    await save({
+      ...outline,
+      customized: true,
+      entries: outline.entries.map((item) => (item.id === target.id ? { ...item, title } : item)),
+    });
   }
   function edit(entry: PdfHeading, operation: 'up' | 'down' | 'hide') {
     if (!outline) return;
@@ -286,11 +313,11 @@ export function PdfOutlinePanel({
       }}
       onMouseLeave={() => {
         clearTimeout(hideTimer.current);
-        if (!pinned && !menu && !root.current?.contains(document.activeElement))
+        if (!pinned && !menu && !renaming && !root.current?.contains(document.activeElement))
           hideTimer.current = setTimeout(() => setOpen(false), 250);
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && !menu) {
+        if (event.key === 'Escape' && !menu && !renaming) {
           event.stopPropagation();
           close();
         }
@@ -403,20 +430,62 @@ export function PdfOutlinePanel({
                     />
                   ) : null}
                 </button>
-                <button
-                  type="button"
-                  className="pdf-outline-link"
-                  aria-label={entry.title}
-                  aria-current={entry.id === active ? 'location' : undefined}
-                  onClick={() => {
-                    onNavigate(entry);
-                    if (!pinned) setOpen(false);
-                  }}
-                  title={entry.title}
-                >
-                  <span>{entry.title}</span>
-                  <small>{entry.page}</small>
-                </button>
+                {renaming?.id === entry.id ? (
+                  <div className="pdf-outline-rename-wrap">
+                    <input
+                      ref={renameInput}
+                      className="pdf-outline-rename"
+                      type="text"
+                      value={renaming.value}
+                      aria-label={t('重命名标题')}
+                      autoFocus
+                      onContextMenu={(event) => event.stopPropagation()}
+                      onChange={(event) =>
+                        setRenaming((current) =>
+                          current ? { ...current, value: event.target.value } : null,
+                        )
+                      }
+                      onBlur={() => void commitRename(renaming)}
+                      onKeyDown={(event) => {
+                        event.stopPropagation();
+                        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          void commitRename(renaming);
+                        } else if (event.key === 'Escape') {
+                          event.preventDefault();
+                          cancelRename();
+                        }
+                      }}
+                    />
+                    <small>{entry.page}</small>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="pdf-outline-link"
+                    aria-label={entry.title}
+                    aria-current={entry.id === active ? 'location' : undefined}
+                    onClick={() => {
+                      onNavigate(entry);
+                      if (!pinned) setOpen(false);
+                    }}
+                    onDoubleClick={(event) => {
+                      event.preventDefault();
+                      startRename(entry);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'F2' && !busy) {
+                        event.preventDefault();
+                        startRename(entry);
+                      }
+                    }}
+                    title={entry.title}
+                  >
+                    <span>{entry.title}</span>
+                    <small>{entry.page}</small>
+                  </button>
+                )}
                 <Button
                   variant="ghost"
                   iconOnly
@@ -450,7 +519,14 @@ export function PdfOutlinePanel({
       <Menu anchor={menu?.anchor ?? null} label={t('目录选项')} onClose={() => setMenu(null)}>
         {menu?.entry ? (
           <>
-            <button role="menuitem" disabled={busy} onClick={() => void rename(menu.entry!)}>
+            <button
+              role="menuitem"
+              disabled={busy}
+              onClick={(event) => {
+                event.stopPropagation();
+                startRename(menu.entry!);
+              }}
+            >
               {t('重命名标题')}
             </button>
             <button

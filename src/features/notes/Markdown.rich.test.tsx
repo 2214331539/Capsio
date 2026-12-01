@@ -57,3 +57,36 @@ it('opens local files from answers and shows the pictures the AI made', async ()
   expect(screen.queryByAltText('远程')).toBeNull();
   expect(screen.getByText('[图片：远程]')).toBeTruthy();
 });
+
+it('keeps local images mounted without reloading or flickering as text streams in', async () => {
+  const loadImage = vi.fn(async () => new Blob(['png'], { type: 'image/png' }));
+  let counter = 0;
+  const createUrl = vi
+    .spyOn(URL, 'createObjectURL')
+    .mockImplementation(() => `blob:test-${++counter}`);
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  const view = render(
+    <Markdown rich loadImage={loadImage}>
+      {'![曲线](</data/ai/curve.png>)\n\n第一段'}
+    </Markdown>,
+  );
+  const firstImg = await screen.findByAltText('曲线');
+  expect(loadImage).toHaveBeenCalledTimes(1);
+  // Rerender as new tokens stream in: the image node stays mounted and never reloads.
+  view.rerender(
+    <Markdown rich loadImage={loadImage}>
+      {'![曲线](</data/ai/curve.png>)\n\n第一段，继续流式输出更多文字'}
+    </Markdown>,
+  );
+  expect(screen.getByAltText('曲线')).toBe(firstImg);
+  expect(loadImage).toHaveBeenCalledTimes(1);
+  // Also resolves relative image paths inside rich answers.
+  view.rerender(
+    <Markdown rich loadImage={loadImage}>
+      {'![相对图](figures/loss.png)'}
+    </Markdown>,
+  );
+  await waitFor(() => expect(screen.getByAltText('相对图')).toBeTruthy());
+  expect(loadImage).toHaveBeenCalledWith('figures/loss.png');
+  createUrl.mockRestore();
+});

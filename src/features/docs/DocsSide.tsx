@@ -71,6 +71,7 @@ export function DocsSide({
   const [recentOpen, setRecentOpen] = useState(true);
   const [menu, setMenu] = useState<{ anchor: MenuAnchor; page?: PageSummary } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const renameDone = useRef(false);
   const [drop, setDrop] = useState<Drop | null>(null);
   const dragged = useRef<string | null>(null);
   const [error, setError] = useState('');
@@ -178,14 +179,31 @@ export function DocsSide({
               autoFocus
               defaultValue={page.title}
               aria-label={t('页面名称')}
+              onFocus={(event) => {
+                renameDone.current = false;
+                event.currentTarget.select();
+              }}
+              onContextMenu={(event) => event.stopPropagation()}
               onBlur={(event) => {
+                if (renameDone.current) return;
+                renameDone.current = true;
                 setRenaming(null);
-                if (event.target.value !== page.title)
-                  void runtime.rename(page.id, event.target.value.trim());
+                const next = event.target.value.trim();
+                if (next !== page.title) void runtime.rename(page.id, next);
               }}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') event.currentTarget.blur();
-                if (event.key === 'Escape') setRenaming(null);
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  renameDone.current = true;
+                  setRenaming(null);
+                  const next = event.currentTarget.value.trim();
+                  if (next !== page.title) void runtime.rename(page.id, next);
+                } else if (event.key === 'Escape') {
+                  event.preventDefault();
+                  renameDone.current = true;
+                  setRenaming(null);
+                }
               }}
             />
           ) : (
@@ -193,6 +211,18 @@ export function DocsSide({
               type="button"
               className="doc-tree-open"
               onClick={() => onOpen(page.id)}
+              onDoubleClick={() => {
+                if (readOnly) return;
+                renameDone.current = false;
+                setRenaming(page.id);
+              }}
+              onKeyDown={(event) => {
+                if (!readOnly && event.key === 'F2') {
+                  event.preventDefault();
+                  renameDone.current = false;
+                  setRenaming(page.id);
+                }
+              }}
               title={title(page)}
             >
               <PageIcon page={page} />
@@ -369,11 +399,14 @@ export function DocsSide({
                 type="button"
                 role="menuitem"
                 key={action}
-                onClick={() => {
+                onClick={(event) => {
                   const page = menu.page!;
                   setMenu(null);
-                  if (action === 'rename') setRenaming(page.id);
-                  else onAction(action, page);
+                  if (action === 'rename') {
+                    event.stopPropagation();
+                    renameDone.current = false;
+                    setRenaming(page.id);
+                  } else onAction(action, page);
                 }}
               >
                 <Icon size={14} />

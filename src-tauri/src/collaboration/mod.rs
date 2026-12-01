@@ -714,55 +714,6 @@ async fn forget_model_token(state: &AppState, endpoint: &str) {
     }
 }
 
-/// The plan last heard of for a user: who, when and which (`free`, `pro`, `team`).
-type KnownPlan = (String, std::time::Instant, String);
-const PLAN_FRESH: std::time::Duration = std::time::Duration::from_secs(600);
-
-fn plan_slot() -> &'static std::sync::Mutex<Option<KnownPlan>> {
-    static SLOT: OnceLock<std::sync::Mutex<Option<KnownPlan>>> = OnceLock::new();
-    SLOT.get_or_init(|| std::sync::Mutex::new(None))
-}
-
-fn remember_plan(user: &str, summary: &Value) {
-    if let (Some(plan), Ok(mut slot)) = (summary["plan"]["id"].as_str(), plan_slot().lock()) {
-        *slot = Some((
-            user.to_string(),
-            std::time::Instant::now(),
-            plan.to_string(),
-        ));
-    }
-}
-
-/// The signed-in user's plan as last heard, without asking the server.
-pub(crate) fn known_plan(state: &AppState) -> Option<String> {
-    let user = snapshot(state).ok()?.user_id?;
-    let slot = plan_slot().lock().ok()?;
-    slot.as_ref()
-        .filter(|(owner, _, _)| *owner == user)
-        .map(|(_, _, plan)| plan.clone())
-}
-
-/// The signed-in user's plan, asked of the server when the last answer is ten minutes old.
-pub(crate) async fn plan(state: &AppState) -> Option<String> {
-    let current = snapshot(state).ok()?;
-    let user = current.user_id.clone()?;
-    let fresh = plan_slot().lock().ok().and_then(|slot| {
-        slot.as_ref()
-            .filter(|(owner, at, _)| *owner == user && at.elapsed() < PLAN_FRESH)
-            .map(|(_, _, plan)| plan.clone())
-    });
-    if fresh.is_some() {
-        return fresh;
-    }
-    let path = "/billing/summary";
-    if let Ok(summary) =
-        auth_request(state, &current.endpoint, path, reqwest::Method::GET, None).await
-    {
-        remember_plan(&user, &summary);
-    }
-    known_plan(state)
-}
-
 /// Plan, points, limits and storage of the signed-in account.
 #[tauri::command]
 pub async fn collaboration_billing<R: tauri::Runtime>(
@@ -771,18 +722,14 @@ pub async fn collaboration_billing<R: tauri::Runtime>(
 ) -> Result<Value, String> {
     trusted(&view)?;
     let endpoint = read(&state)?.endpoint;
-    let summary = auth_request(
+    auth_request(
         &state,
         &endpoint,
         "/billing/summary",
         reqwest::Method::GET,
         None,
     )
-    .await?;
-    if let Some(user) = snapshot(&state)?.user_id {
-        remember_plan(&user, &summary);
-    }
-    Ok(summary)
+    .await
 }
 
 /// Points per day and per model over the last `days` days.

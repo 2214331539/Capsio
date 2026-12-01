@@ -64,6 +64,7 @@ import {
 } from './blockLink';
 import { defaultCover, PageCover } from './cover';
 import { imageForWord, pageToDocx } from './docx';
+import { readDocImage } from './images';
 import { useNoteMigration } from './migrate';
 import {
   blockText,
@@ -206,13 +207,14 @@ export function DocsWorkspace({
     const page = runtime.store.getState().open[id]?.page ?? (await docs.read(project.id, id)).page;
     const images = noteImages(project.id);
     const bytes = await pageToDocx(page, {
-      image: async (asset) => imageForWord(await images.read(asset)).catch(() => null),
+      image: async (asset) =>
+        imageForWord(await readDocImage(project.id, asset, images)).catch(() => null),
     });
     if (await docs.saveFile?.(page.title || t('无标题'), 'docx', bytes))
       toast(t('已导出 Word 文档'), { tone: 'success' });
   }
   async function importMarkdown() {
-    const files = (await docs.importMarkdown?.()) ?? [];
+    const files = (await docs.importMarkdown?.(project.id)) ?? [];
     let last: Page | null = null;
     for (const file of files) {
       const parsed = markdownToPage(file.content, {
@@ -559,6 +561,23 @@ function DocPage({
   );
   const images = useMemo(() => noteImages(project.id), [project.id]);
   const imageCache = useRef(new Map<string, Promise<string>>());
+  useEffect(() => {
+    imageCache.current.clear();
+  }, [project.id]);
+  const loadImage = useCallback(
+    (asset: string) => {
+      let cached = imageCache.current.get(asset);
+      if (!cached) {
+        cached = readDocImage(project.id, asset, images).catch((reason) => {
+          imageCache.current.delete(asset);
+          throw reason;
+        });
+        imageCache.current.set(asset, cached);
+      }
+      return cached;
+    },
+    [project.id, images],
+  );
   const env: DocEnv = useMemo(
     () => ({
       projectId: project.id,
@@ -586,11 +605,7 @@ function DocPage({
           path,
           title: path,
         }),
-      loadImage: (asset) => {
-        let cached = imageCache.current.get(asset);
-        if (!cached) imageCache.current.set(asset, (cached = images.read(asset)));
-        return cached;
-      },
+      loadImage,
       saveImage: (file) => images.save(file),
       attachFiles: (files) => Promise.all(files.map((file) => saveAttachment(project.id, file))),
       pickAttachments: () => pickAttachments(project.id),
@@ -635,6 +650,7 @@ function DocPage({
       id,
       images,
       library,
+      loadImage,
       me,
       members,
       onDialog,

@@ -384,6 +384,12 @@ pub fn validate(mut data: Value) -> Result<Value, String> {
     {
         return Err("默认模型连接标识无效。".into());
     }
+    if let Some(translation_model) = data["settings"]
+        .get("translationModel")
+        .filter(|v| !v.is_null())
+    {
+        model_connection(translation_model)?;
+    }
     for chat in array(&data, "sessions")? {
         if let Some(selection) = chat.get("modelSelection") {
             if !selection["profileId"].as_str().is_some_and(valid_id) {

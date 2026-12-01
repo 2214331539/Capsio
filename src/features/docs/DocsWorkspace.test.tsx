@@ -211,3 +211,50 @@ it('turns old notes into pages under “笔记”, once', async () => {
   expect((store.getState().data!.records[0] as { migratedTo?: string }).migratedTo).toBe('note-n1');
   expect(await migrateNotes(store, docs, 'p1')).toBe(0);
 });
+
+it('renders image blocks on an open page', async () => {
+  const dataUrl =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const page = newPage({ parent: null, order: 'V', title: '实验图集' });
+  page.blocks = [
+    { id: 'img-1', type: 'image', props: { asset: dataUrl, width: 0.75, caption: '衰减曲线' } },
+  ];
+  const { docs, view, store, backend, library } = await setup([page]);
+  view.rerender(
+    <WorkspaceStoreProvider store={store}>
+      <DocsWorkspace
+        project={project}
+        backend={backend}
+        docs={docs}
+        library={library}
+        activePage={page.id}
+        onOpenPage={() => {}}
+        onContext={() => {}}
+        onTool={() => {}}
+      />
+    </WorkspaceStoreProvider>,
+  );
+  const img = await screen.findByAltText('衰减曲线');
+  expect(img.getAttribute('src')).toBe(dataUrl);
+});
+
+it('renames a page inline on double-click and cancels cleanly with Escape', async () => {
+  const first = meeting();
+  const { docs } = await setup([first]);
+  const user = userEvent.setup();
+  const tree = await screen.findByRole('tree', { name: '页面' });
+  const rowButton = within(tree).getByRole('button', { name: /组会纪要/ });
+
+  await user.dblClick(rowButton);
+  const input = await screen.findByRole('textbox', { name: '页面名称' });
+  await user.clear(input);
+  await user.type(input, '不保存的名称');
+  await user.keyboard('{Escape}');
+  expect(docs.pages.get(first.id)!.title).toBe('组会纪要');
+
+  await user.dblClick(within(tree).getByRole('button', { name: /组会纪要/ }));
+  const nextInput = await screen.findByRole('textbox', { name: '页面名称' });
+  await user.clear(nextInput);
+  await user.type(nextInput, '周会纪要{Enter}');
+  await waitFor(() => expect(docs.pages.get(first.id)!.title).toBe('周会纪要'));
+});

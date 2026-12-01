@@ -109,6 +109,8 @@ interface FormProps {
   chatgpt?: ChatGPTBackend;
   /** The providers to offer; Settings narrows the list to one kind of connection. */
   services?: readonly string[];
+  /** Hide the profile name input when configuring a single-purpose model (e.g. translation). */
+  hideName?: boolean;
 }
 
 /** Provider, endpoint, key and model of one connection; saving verifies chat and Agent. */
@@ -133,6 +135,7 @@ export function ModelConnectionForm({
   note,
   chatgpt = nativeChatGPT,
   services,
+  hideName = false,
 }: FormProps) {
   const service = serviceFor(value);
   const offered = services
@@ -345,15 +348,17 @@ export function ModelConnectionForm({
         <section aria-label={t('服务连接')}>
           <h3 className="settings-section-heading">{t('服务连接')}</h3>
           <div className="sf-model-settings-fields">
-            <label className="sf-model-settings-row">
-              <span>{t('连接名称')}</span>
-              <Input
-                value={profileName}
-                disabled={disabled}
-                maxLength={80}
-                onChange={(event) => onNameChange(event.target.value)}
-              />
-            </label>
+            {hideName ? null : (
+              <label className="sf-model-settings-row">
+                <span>{t('连接名称')}</span>
+                <Input
+                  value={profileName}
+                  disabled={disabled}
+                  maxLength={80}
+                  onChange={(event) => onNameChange(event.target.value)}
+                />
+              </label>
+            )}
             <label className="sf-model-settings-row">
               <span>{t('模型提供方')}</span>
               <Dropdown

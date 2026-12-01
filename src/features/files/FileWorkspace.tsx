@@ -11,6 +11,7 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -51,7 +52,7 @@ import {
   notifyFileRuntime,
   type FileSession,
 } from '../../editor/sessions';
-import MarkdownPreview from './MarkdownPreview';
+import MarkdownPreview, { markdownImageLoader } from './MarkdownPreview';
 import { BinaryView, fileKind, NotebookView, TableView } from './viewers';
 import { errorMessage } from '../../domain/errors';
 import './files.css';
@@ -374,6 +375,7 @@ export function FileWorkspace(props: FileWorkspaceProps) {
         <FileDocument
           key={JSON.stringify([project.id, activePath, workspaceRoot ?? ''])}
           session={session}
+          backend={backend}
           project={project}
           mode={mode}
           shortcuts={shortcuts}
@@ -411,6 +413,7 @@ export function FileWorkspace(props: FileWorkspaceProps) {
 
 function FileDocument({
   session,
+  backend,
   project,
   mode,
   shortcuts,
@@ -421,6 +424,7 @@ function FileDocument({
   onPreview,
 }: {
   session: FileSession;
+  backend: ResearchBackend;
   project: Project;
   mode: Mode;
   shortcuts?: import('../../platform/shortcuts').ShortcutSettings;
@@ -478,6 +482,13 @@ function FileDocument({
   }, []);
   const loaded =
     snapshot.phase !== 'loading' && snapshot.phase !== 'idle' && snapshot.phase !== 'error';
+  const loadMarkdownImage = useMemo(
+    () =>
+      isMarkdown
+        ? markdownImageLoader(project.id, session.path, backend, session.workspaceRoot)
+        : undefined,
+    [isMarkdown, project.id, session.path, backend, session.workspaceRoot],
+  );
   return (
     <>
       <div className="sf-file-toolbar">
@@ -695,7 +706,7 @@ function FileDocument({
               </Suspense>
             ) : null}
             {isMarkdown && actualLayout !== 'source' ? (
-              <MarkdownPreview content={deferredText} />
+              <MarkdownPreview content={deferredText} loadImage={loadMarkdownImage} />
             ) : null}
           </>
         )}

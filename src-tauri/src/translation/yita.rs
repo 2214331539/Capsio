@@ -241,8 +241,6 @@ async fn ensure_started<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<
         }
         let _ = host.emit("translation-service-stopped", error);
     });
-    // The plan picks the model, so it is known before the first configuration.
-    crate::collaboration::plan(&app.state::<crate::AppState>()).await;
     send(app, configuration(app)?).await?;
     Ok(())
 }
@@ -295,7 +293,6 @@ async fn model_request<R: tauri::Runtime>(
         return Err("模型配置已更新，请重新翻译。".into());
     }
     let provider = model["provider"].as_str().unwrap_or("ollama");
-    let endpoint = model["endpoint"].as_str().ok_or("请先配置 AI 服务地址。")?;
     // The official models take this device's model token, which is kept in
     // memory only and never in the credential store.
     let official = if model["serviceId"] == "capsio" {
@@ -303,9 +300,22 @@ async fn model_request<R: tauri::Runtime>(
     } else {
         None
     };
+    let endpoint = if official.is_some() {
+        crate::collaboration::device(&state)
+            .ok()
+            .map(|device| device.endpoint)
+            .filter(|value| !value.trim().is_empty())
+            .or_else(|| model["endpoint"].as_str().map(str::to_owned))
+            .ok_or("请先配置 AI 服务地址。")?
+    } else {
+        model["endpoint"]
+            .as_str()
+            .ok_or("请先配置 AI 服务地址。")?
+            .to_owned()
+    };
     let key = match &official {
         Some(token) => Some(token.clone()),
-        None => crate::credentials::load_for_model(state.storage.directory(), provider, endpoint)?,
+        None => crate::credentials::load_for_model(state.storage.directory(), provider, &endpoint)?,
     };
     let request = serde_json::from_value(json!({"provider":provider,"endpoint":endpoint,"apiKey":key,"model":model["model"],"messages":body["messages"],"max_tokens":body["max_tokens"],"temperature":body["temperature"]}))
         .map_err(|_| "翻译请求格式错误。")?;
@@ -392,7 +402,6 @@ pub fn refresh<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     }
     let host = app.clone();
     tauri::async_runtime::spawn(async move {
-        crate::collaboration::plan(&host.state::<crate::AppState>()).await;
         let result = async { command(&host, configuration(&host)?).await }.await;
         if let Err(error) = result {
             let _ = host.emit("translation-service-stopped", error);
@@ -513,6 +522,54 @@ mod tests {
         .err()
         .unwrap();
         assert!(error.contains("登录"), "{error}");
+    }
+
+    #[test]
+    fn independent_translation_model_overrides_default_model_when_configured() {
+        let temp = tempfile::tempdir().unwrap();
+        let storage =
+            Arc::new(capsio_core::storage::Storage::open(temp.path().join("data")).unwrap());
+        let mut data = capsio_core::workspace::empty();
+        data["revision"] = json!(1);
+        data["settings"]["model"] =
+            json!({"provider":"openai","endpoint":"http://127.0.0.1:9001","model":"chat-model"});
+        data["settings"]["translationModel"] = json!({"provider":"openai","endpoint":"http://127.0.0.1:9002","model":"translate-model"});
+        storage.save(data, 0).unwrap();
+        let app = tauri::test::mock_builder()
+            .manage(crate::AppState {
+                files: Arc::new(capsio_core::research::ResearchFiles::new(
+                    storage.directory().into(),
+                )),
+                storage,
+                legacy: temp.path().join("legacy"),
+            })
+            .build(crate::app_context())
+            .unwrap();
+        let configured_id = configuration(app.handle()).unwrap()["model"].clone();
+        let expected_id = model_identity(&json!({
+            "provider": "openai",
+            "endpoint": "http://127.0.0.1:9002",
+            "model": "translate-model"
+        }));
+        assert_eq!(configured_id, expected_id);
+        let default_id = model_identity(&json!({
+            "provider": "openai",
+            "endpoint": "http://127.0.0.1:9001",
+            "model": "chat-model"
+        }));
+        assert!(tauri::async_runtime::block_on(model_request(
+            app.handle(),
+            &json!({"model": default_id, "messages": [{"role": "user", "content": "hi"}]}),
+            None,
+        ))
+        .is_err());
+        let (_request, official) = tauri::async_runtime::block_on(model_request(
+            app.handle(),
+            &json!({"model": configured_id, "messages": [{"role": "user", "content": "hi"}]}),
+            None,
+        ))
+        .unwrap();
+        assert!(official.is_none());
     }
 }
 

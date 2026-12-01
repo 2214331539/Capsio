@@ -240,32 +240,69 @@ pub struct LocatedFile {
     path: String,
 }
 
+fn locate_in_root(
+    file: &std::path::Path,
+    root: &std::path::Path,
+) -> Option<(PathBuf, LocatedFile)> {
+    let relative = file.strip_prefix(root).ok()?;
+    let path = relative
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/");
+    Some((
+        file.to_path_buf(),
+        LocatedFile {
+            root: root.display().to_string(),
+            path,
+        },
+    ))
+}
+
 fn locate(
     storage: &Storage,
     files: &ResearchFiles,
     project: &str,
     path: &str,
 ) -> Result<Option<(PathBuf, LocatedFile)>, String> {
-    let Ok(file) = PathBuf::from(path.trim()).canonicalize() else {
-        return Ok(None);
-    };
-    if !file.is_file() {
+    let trimmed = path.trim();
+    if trimmed.is_empty() || trimmed.contains('\0') {
         return Ok(None);
     }
-    for root in project_places(storage, files, project)? {
-        if let Ok(relative) = file.strip_prefix(&root) {
-            let path = relative
-                .components()
-                .map(|part| part.as_os_str().to_string_lossy())
-                .collect::<Vec<_>>()
-                .join("/");
-            return Ok(Some((
-                file.clone(),
-                LocatedFile {
-                    root: root.display().to_string(),
-                    path,
-                },
-            )));
+    let places = project_places(storage, files, project)?;
+    let candidate = PathBuf::from(trimmed);
+    if candidate.is_absolute() {
+        let Ok(file) = candidate.canonicalize() else {
+            return Ok(None);
+        };
+        if !file.is_file() {
+            return Ok(None);
+        }
+        return Ok(places.iter().find_map(|root| locate_in_root(&file, root)));
+    }
+    // Relative paths (e.g. `figures/loss.png` or `./loss.png`) are checked inside
+    // the project's folders, preferring the AI workspace where generated artifacts live.
+    if candidate.components().any(|part| {
+        !matches!(
+            part,
+            std::path::Component::Normal(_) | std::path::Component::CurDir
+        )
+    }) {
+        return Ok(None);
+    }
+    let ai = ai_root(storage, project).ok();
+    let ordered = ai
+        .iter()
+        .chain(places.iter().filter(|place| ai.as_ref() != Some(*place)));
+    for root in ordered {
+        let Ok(file) = root.join(&candidate).canonicalize() else {
+            continue;
+        };
+        if !file.is_file() {
+            continue;
+        }
+        if let Some(found) = locate_in_root(&file, root) {
+            return Ok(Some(found));
         }
     }
     Ok(None)
@@ -951,6 +988,15 @@ mod tests {
                 .is_none()
         );
         assert!(locate(&storage, &files, "p1", "relative/path.txt")
+            .unwrap()
+            .is_none());
+        let relative = locate(&storage, &files, "p1", "figures/curve.png")
+            .unwrap()
+            .unwrap()
+            .1;
+        assert_eq!(relative.path, "figures/curve.png");
+        assert_eq!(PathBuf::from(&relative.root), ai);
+        assert!(locate(&storage, &files, "p1", "../secret.txt")
             .unwrap()
             .is_none());
     }
