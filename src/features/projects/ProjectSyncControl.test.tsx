@@ -7,7 +7,7 @@ import { createWorkspaceStore } from '../../stores/workspace';
 import { emptyWorkspace, type Workspace } from '../../domain/workspace';
 import type { WorkspaceBackend } from '../../platform/desktop';
 import { NotesPanel } from '../notes/NotesPanel';
-import { createNote, expiredNotes } from '../notes/model';
+import { createNote, expiredNotes } from '../../stores/notes';
 import { WorkspaceStoreProvider } from '../../stores/context';
 
 vi.mock('../../components/prompts', () => ({ confirmAction: vi.fn(async () => true) }));

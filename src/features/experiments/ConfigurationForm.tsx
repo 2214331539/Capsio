@@ -6,7 +6,7 @@ import { Modal } from '../../components/Modal';
 import { toastUndo } from '../../components/feedback';
 import type { Project, Workspace } from '../../domain/workspace';
 import { t, translateError } from '../../i18n';
-import { configurationsOf, parseArguments, type RunConfiguration } from './runtime';
+import { configurationsOf, parseArguments, type RunConfiguration } from '../../stores/executions';
 import { errorMessage } from '../../domain/errors';
 import { useWorkspaceStore } from '../../stores/context';
 

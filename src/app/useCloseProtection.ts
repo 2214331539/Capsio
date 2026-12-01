@@ -1,9 +1,9 @@
 import type { ResearchBackend } from '../platform/research';
 import type { WorkspaceStore } from '../stores/workspace';
 import { cancelChats } from '../features/assistant/chat-runtime';
-import { clearCodeRoot } from '../features/experiments/code-context';
+import { clearCodeRoot } from '../stores/code-context';
 import { confirmAction } from '../components/prompts';
-import { endBackgroundTasks } from '../features/experiments/development';
+import { endBackgroundTasks } from '../stores/development';
 import { flushDocs } from '../features/docs/runtime';
 import { flushPaperNotes, notesDirty, notesPending } from '../features/literature/local-session';
 import { getCurrentWindow, isTauri, listen } from '../platform/native';

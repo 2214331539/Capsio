@@ -19,10 +19,10 @@ import {
   startExecution,
   useExecutions,
   type Execution,
-} from './runtime';
+} from '../../stores/executions';
 import { ExecutionPanel, numericMetrics } from './ExecutionPanel';
 import { splitPatch } from './git-diff';
-import { codeContext, selectExperiment } from './code-context';
+import { codeContext, selectExperiment } from '../../stores/code-context';
 import { WorkspaceStoreProvider } from '../../stores/context';
 vi.mock('../../components/prompts', () => ({ confirmAction: vi.fn(async () => true) }));
 vi.mock('../../editor/CodeEditor', () => ({

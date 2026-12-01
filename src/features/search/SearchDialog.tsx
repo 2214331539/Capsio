@@ -1,5 +1,5 @@
 import { t, translateError } from '../../i18n';
-import { isTrashed } from '../notes/model';
+import { isTrashed } from '../../stores/notes';
 import { Input } from '../../components/primitives';
 import { ResourceList, ResourceRow } from '../../components/workspace/ResourceList';
 import { useDeferredValue, useEffect, useState, type KeyboardEvent } from 'react';
@@ -18,7 +18,7 @@ import type { Workspace } from '../../domain/workspace';
 import { Modal } from '../../components/Modal';
 import { nativeLibrary, type LibraryBackend, type LibraryEntry } from '../../platform/library';
 import { appDocs, type DocHit, type DocsBackend } from '../../platform/docs';
-import type { PageSummary } from '../docs/model';
+import type { PageSummary } from '../../domain/docs';
 import { relativeTime } from '../../i18n/format';
 import { formatShortcut } from '../../platform/shortcuts';
 import '../../components/workspace/palette.css';

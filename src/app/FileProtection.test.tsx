@@ -9,7 +9,7 @@ import type { WorkspaceBackend } from '../platform/desktop';
 import { createWorkspaceStore } from '../stores/workspace';
 import { getFileSession, type FileSession } from '../editor/sessions';
 import { App } from './App';
-import { codeContext } from '../features/experiments/code-context';
+import { codeContext } from '../stores/code-context';
 import { getAgentRuntime } from '../features/assistant/agent-runtime';
 import { newConversation } from '../features/assistant/model';
 import type { AgentBackend, AgentEvent } from '../platform/agent';

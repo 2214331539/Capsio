@@ -32,7 +32,7 @@ import {
 } from '../../platform/collaboration';
 import { nativeLibrary } from '../../platform/library';
 import { isMacOS } from '../../platform/os';
-import { maskPhone } from '../account/account';
+import { maskPhone } from '../../domain/account';
 import {
   classifyCloud,
   isNewCloudProject,
@@ -41,7 +41,7 @@ import {
   reloadMembers,
   useCloud,
   type CloudEntry,
-} from './cloud';
+} from '../../stores/cloud';
 import {
   InviteMemberDialog,
   inviteRoles,

@@ -5,8 +5,8 @@ import { Button, Dropdown } from '../../components/primitives';
 import { Modal } from '../../components/Modal';
 import { t, translateError } from '../../i18n';
 import { ExecutionPanel } from '../experiments/ExecutionPanel';
-import { statusLabel } from '../experiments/status';
-import { executionStore, experimentApi, openExecution } from '../experiments/runtime';
+import { statusLabel } from '../../domain/experiments';
+import { executionStore, experimentApi, openExecution } from '../../stores/executions';
 import { errorMessage } from '../../domain/errors';
 
 export function AssistantRuns({

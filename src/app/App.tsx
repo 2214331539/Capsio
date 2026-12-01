@@ -25,8 +25,8 @@ import {
   markOpened,
   type CenterPage,
 } from '../features/projects/model';
-import { classifyCloud, isNewCloudProject } from '../features/projects/cloud';
-import { purgeExpiredNotes } from '../features/notes/model';
+import { classifyCloud, isNewCloudProject } from '../stores/cloud';
+import { purgeExpiredNotes } from '../stores/notes';
 import { SettingsDialog } from '../features/settings/Settings';
 import { SearchDialog, type SearchTarget } from '../features/search/SearchDialog';
 import { LocalLiterature } from '../features/literature/LocalLiterature';
@@ -35,8 +35,8 @@ import { WebPreview } from '../shell/WebPreview';
 import { FilePreview } from '../shell/FilePreview';
 import { installPaperService } from '../reader/paper-service';
 import { ExperimentWorkspace } from '../features/experiments/ExperimentWorkspace';
-import { useExecutions } from '../features/experiments/runtime';
-import { useDevelopmentRuntime } from '../features/experiments/development';
+import { useExecutions } from '../stores/executions';
+import { useDevelopmentRuntime } from '../stores/development';
 import { GlobalDock } from '../shell/GlobalDock';
 import { DocsWorkspace } from '../features/docs/DocsWorkspace';
 import { docsRuntime } from '../features/docs/runtime';

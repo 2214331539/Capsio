@@ -5,7 +5,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import type { Entity, Project } from '../../domain/workspace';
 import { confirmAction } from '../../components/prompts';
 import { Modal } from '../../components/Modal';
-import { MANUAL_STATUSES, statusLabel } from './status';
+import { MANUAL_STATUSES, statusLabel } from '../../domain/experiments';
 import './runs.css';
 import { useWorkspaceStore } from '../../stores/context';
 

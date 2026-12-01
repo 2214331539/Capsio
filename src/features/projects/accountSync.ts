@@ -6,7 +6,7 @@ import {
   type CollaborationProject,
 } from '../../platform/collaboration';
 import type { WorkspaceStore } from '../../stores/workspace';
-import type { CloudSnapshot } from './cloud';
+import type { CloudSnapshot } from '../../stores/cloud';
 import { COLLABORATION_TEAM_ID, ensureCollaborationTeam } from './model';
 import { emit } from '../../platform/events';
 

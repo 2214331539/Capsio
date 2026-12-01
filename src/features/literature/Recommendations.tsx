@@ -14,7 +14,7 @@ import {
   type Recommendations as RecommendationsView,
 } from '../../platform/radar';
 import { eventToShortcut, normalizeShortcut } from '../../platform/shortcuts';
-import { dismissBrief } from '../recommendations/briefs';
+import { dismissBrief } from '../../stores/recommendations';
 import './recommendations.css';
 import { storageKeys } from '../../domain/storage-keys';
 import { readStorage, writeStorage } from '../../platform/storage';

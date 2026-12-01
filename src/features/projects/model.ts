@@ -1,8 +1,10 @@
 import type { Workspace, Project } from '../../domain/workspace';
-import { isSyncedProject } from '../../platform/collaboration';
+import { isTeamProject } from '../../stores/cloud';
 import { locale } from '../../i18n';
 import { storageKeys } from '../../domain/storage-keys';
 import { readStorageJson, writeStorageJson } from '../../platform/storage';
+
+export { isTeamProject } from '../../stores/cloud';
 
 /** Local space of projects that are shared with other people. */
 export const COLLABORATION_TEAM_ID = 'capsio-collaboration';
@@ -41,11 +43,6 @@ export function ensureCollaborationTeam(data: Workspace) {
       color: '#56746a',
       description: 'Capsio collaboration projects',
     });
-}
-
-/** Team projects are shared with other people; personal projects may still sync to the owner's devices. */
-export function isTeamProject(project: Project) {
-  return isSyncedProject(project) && project.space !== 'personal';
 }
 
 export function personalProjects(data: Workspace) {

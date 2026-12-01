@@ -3,7 +3,7 @@ import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { emptyWorkspace, type Workspace } from '../domain/workspace';
-import { createNote } from '../features/notes/model';
+import { createNote } from '../stores/notes';
 import type { WorkspaceBackend } from '../platform/desktop';
 import type { ResearchBackend } from '../platform/research';
 import { createWorkspaceStore } from '../stores/workspace';

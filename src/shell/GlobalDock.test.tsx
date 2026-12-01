@@ -8,7 +8,7 @@ import type { WorkspaceBackend } from '../platform/desktop';
 import type { ResearchBackend } from '../platform/research';
 import { createWorkspaceStore } from '../stores/workspace';
 import { GlobalDock } from './GlobalDock';
-import { createNote } from '../features/notes/model';
+import { createNote } from '../stores/notes';
 import { useWorkspaceStore, WorkspaceStoreProvider } from '../stores/context';
 
 afterEach(cleanup);

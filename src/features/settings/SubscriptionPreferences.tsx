@@ -8,7 +8,7 @@ import {
   type BillingUsage,
   type ModelDevice,
 } from '../../platform/collaboration';
-import { describeError } from '../account/account';
+import { describeError } from '../../domain/account';
 
 const day = (value: string) => value.slice(0, 10);
 const points = (value: number) => Math.round(value).toLocaleString('en-US');

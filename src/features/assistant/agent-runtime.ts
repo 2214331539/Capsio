@@ -8,7 +8,7 @@ import type {
 } from '../../platform/agent';
 import type { WorkspaceStore } from '../../stores/workspace';
 import { t } from '../../i18n';
-import { PERSONAL_SCOPE } from '../notes/model';
+import { PERSONAL_SCOPE } from '../../stores/notes';
 import { noticeAssistant, type AssistantNotice } from './notices';
 import {
   AgentSession,

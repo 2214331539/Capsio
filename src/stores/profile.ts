@@ -1,7 +1,7 @@
 import { createStore } from 'zustand/vanilla';
 import { useStore } from 'zustand';
-import { collaboration } from '../../platform/collaboration';
-import { maskPhone } from './account';
+import { collaboration } from '../platform/collaboration';
+import { maskPhone } from '../domain/account';
 
 /** The signed-in account's name, shared by the sidebar and Settings → 账号与订阅. */
 export type Profile = { name: string; loaded: boolean };

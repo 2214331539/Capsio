@@ -35,7 +35,7 @@ import { AssistantInstructions } from './AssistantInstructions';
 import { McpServers } from './McpServers';
 import { errorReportsOn, setErrorReports } from '../../platform/error-reports';
 import { radar } from '../../platform/radar';
-import { useProfile } from '../account/profile';
+import { useProfile } from '../../stores/profile';
 import { serviceFor } from '../assistant/providers';
 import '../../components/layout/settings-dialog.css';
 import './settings.css';

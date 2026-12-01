@@ -1,8 +1,8 @@
-import { isTauri } from '../../platform/native';
+import { isTauri } from '../platform/native';
 import { createStore } from 'zustand/vanilla';
 import { useStore } from 'zustand';
-import type { Project } from '../../domain/workspace';
-import { translateError } from '../../i18n';
+import type { Project } from '../domain/workspace';
+import { translateError } from '../i18n';
 import {
   collaboration,
   isSyncedProject,
@@ -11,10 +11,14 @@ import {
   type CollaborationProject,
   type CollaborationState,
   type ProjectSyncState,
-} from '../../platform/collaboration';
-import { isTeamProject } from './model';
-import { storageKeys } from '../../domain/storage-keys';
-import { readStorageJson, writeStorageJson } from '../../platform/storage';
+} from '../platform/collaboration';
+import { storageKeys } from '../domain/storage-keys';
+import { readStorageJson, writeStorageJson } from '../platform/storage';
+
+/** Team projects are shared with other people; personal projects may still sync to the owner's devices. */
+export function isTeamProject(project: Project) {
+  return isSyncedProject(project) && project.space !== 'personal';
+}
 
 /** What the project center knows about cloud projects; shared by the sidebar and every page. */
 export type CloudSnapshot = {

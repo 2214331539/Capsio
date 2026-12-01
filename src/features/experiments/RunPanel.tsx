@@ -1,8 +1,8 @@
 import { Button } from '../../components/primitives';
 import { t } from '../../i18n';
 import { ExecutionPanel } from './ExecutionPanel';
-import { statusLabel } from './status';
-import type { Execution } from './runtime';
+import { statusLabel } from '../../domain/experiments';
+import type { Execution } from '../../stores/executions';
 
 /** The panel's Run tab: each run on the left, its output on the right. */
 export function RunPanel({

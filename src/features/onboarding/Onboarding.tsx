@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { isTauri } from '../../platform/native';
 import { Button } from '../../components/primitives';
 import { t, translateError } from '../../i18n';
-import { restartApp, useDataLocation } from '../settings/DataLocation';
+import { restartApp, useDataLocation } from '../../stores/data-location';
 import { Tour, type TourStep } from './Tour';
 import { storageKeys } from '../../domain/storage-keys';
 import { on } from '../../platform/events';

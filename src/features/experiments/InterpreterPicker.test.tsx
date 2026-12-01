@@ -14,7 +14,7 @@ import { emptyWorkspace, normalizeExperiments, type Project } from '../../domain
 import { createWorkspaceStore } from '../../stores/workspace';
 import type { ResearchBackend } from '../../platform/research';
 import { confirmAction } from '../../components/prompts';
-import { codeContext } from './code-context';
+import { codeContext } from '../../stores/code-context';
 import { WorkspaceStoreProvider } from '../../stores/context';
 
 vi.mock('../../components/prompts', () => ({ confirmAction: vi.fn(async () => true) }));

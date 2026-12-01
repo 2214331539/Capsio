@@ -1,24 +1,15 @@
 import { useEffect, useState } from 'react';
-import { createStore } from 'zustand/vanilla';
 import { useStore } from 'zustand';
 import { Check, LoaderCircle } from 'lucide-react';
 import { Modal } from '../../components/Modal';
 import { Button } from '../../components/primitives';
 import { t } from '../../i18n';
 import { collaboration } from '../../platform/collaboration';
-import { describeError } from './account';
+import { describeError } from '../../domain/account';
+import { upgradeStore } from '../../stores/upgrade';
 import './upgrade.css';
 
-/** Which model asked for the upgrade card, if any; null while it is closed. */
-const upgradeStore = createStore<{ open: boolean; model: string }>(() => ({
-  open: false,
-  model: '',
-}));
-
-/** Opens the upgrade card, from the model list or a "plan does not include" notice. */
-export function openUpgrade(model = '') {
-  upgradeStore.setState({ open: true, model });
-}
+export { openUpgrade } from '../../stores/upgrade';
 
 const features = [
   '每月 3,000 点，开放全部官方模型',

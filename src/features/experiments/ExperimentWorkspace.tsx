@@ -36,7 +36,7 @@ import type { Project, Experiment } from '../../domain/workspace';
 import type { WorkContext } from '../../domain/context';
 import type { ResearchBackend } from '../../platform/research';
 import { getFileRuntime, getFileSession } from '../../editor/sessions';
-import { manuscriptsOf } from '../writing/manuscripts';
+import { manuscriptsOf } from '../../stores/manuscripts';
 import {
   FileResources,
   FileWorkspace,
@@ -47,7 +47,12 @@ import { t, translateError } from '../../i18n';
 import { displayPath, operatingSystem } from '../../platform/os';
 import { GitWorkspace, type GitView } from './GitWorkspace';
 import { CodeSearch, type SearchHit } from '../../components/workspace/CodeSearch';
-import { clearCodeRoot, codeContext, selectExperiment, useCodeWorkspace } from './code-context';
+import {
+  clearCodeRoot,
+  codeContext,
+  selectExperiment,
+  useCodeWorkspace,
+} from '../../stores/code-context';
 import { ExperimentManager } from './ExperimentManager';
 import { experimentCatalog, experimentsFor, registerExperiment, sameCodeRoot } from './catalog';
 import { useSidebarSlot } from '../../components/layout/SidebarSlot';
@@ -68,7 +73,7 @@ import {
   executionStore,
   type Execution,
   type RunConfiguration,
-} from './runtime';
+} from '../../stores/executions';
 import { errorMessage } from '../../domain/errors';
 import { useGitActions } from './git-actions';
 import { BranchWidget, CloneDialog, FolderWidget, RunWidget } from './Toolbar';

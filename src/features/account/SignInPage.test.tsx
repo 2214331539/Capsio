@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { passwordProblem, SignInPage } from './SignInPage';
-import { describeError, isPhone, maskPhone, normalizePhone } from './account';
+import { describeError, isPhone, maskPhone, normalizePhone } from '../../domain/account';
 
 const api = vi.hoisted(() => ({
   status: vi.fn(),

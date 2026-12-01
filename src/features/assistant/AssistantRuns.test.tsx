@@ -8,7 +8,7 @@ import {
   experimentApi,
   experimentOutput,
   type Execution,
-} from '../experiments/runtime';
+} from '../../stores/executions';
 
 afterEach(() => {
   cleanup();

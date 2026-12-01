@@ -11,7 +11,7 @@ import {
   type ProjectSyncState,
   type SyncConflict,
 } from '../../platform/collaboration';
-import { maskPhone, normalizePhone } from '../account/account';
+import { maskPhone, normalizePhone } from '../../domain/account';
 import {
   inviteRoles,
   roleDescriptions,

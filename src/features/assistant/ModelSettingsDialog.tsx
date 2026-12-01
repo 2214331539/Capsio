@@ -7,7 +7,7 @@ import type { AIModel, ResearchBackend } from '../../platform/research';
 import type { AISettings } from './model';
 import type { AIProtocol, ModelProfile } from '../../domain/workspace';
 import { modelServices, serviceFor } from './providers';
-import { openUpgrade } from '../account/Upgrade';
+import { openUpgrade } from '../../stores/upgrade';
 import { ChatGPTAccount } from './ChatGPTAccount';
 import { chatgpt as nativeChatGPT, type ChatGPTBackend } from '../../platform/chatgpt';
 import { errorMessage } from '../../domain/errors';

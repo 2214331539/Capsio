@@ -16,13 +16,8 @@ import { Popover } from '../components/primitives/Popover';
 import { t } from '../i18n';
 import type { WorkContext } from '../domain/context';
 import { isSyncedProject, type CollaborationProject } from '../platform/collaboration';
-import { maskPhone } from '../features/account/account';
-import {
-  classifyCloud,
-  isNewCloudProject,
-  markCloudSeen,
-  useCloud,
-} from '../features/projects/cloud';
+import { maskPhone } from '../domain/account';
+import { classifyCloud, isNewCloudProject, markCloudSeen, useCloud } from '../stores/cloud';
 import { relativeTime } from '../i18n/format';
 import {
   dismissUpdate,
@@ -43,7 +38,7 @@ import {
   dismissAlert,
   dismissBrief,
   openRecommendations,
-} from '../features/recommendations/briefs';
+} from '../stores/recommendations';
 import './notifications.css';
 import { storageKeys } from '../domain/storage-keys';
 import { emit } from '../platform/events';

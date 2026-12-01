@@ -12,11 +12,11 @@ import { AssistantConversations, type AssistantMenu } from './AssistantConversat
 import { AssistantTranscript } from './AssistantTranscript';
 import { undoTurn } from './undo';
 import { getFileRuntime, reloadDirectorySessions } from '../../editor/sessions';
-import { codeContext } from '../experiments/code-context';
-import { experimentsFor } from '../experiments/catalog';
-import { currentManuscript } from '../writing/manuscripts';
+import { codeContext } from '../../stores/code-context';
+import { experimentsFor } from '../../domain/experiments';
+import { currentManuscript } from '../../stores/manuscripts';
 import { Menu } from '../../components/primitives/Menu';
-import { PERSONAL_SCOPE } from '../notes/model';
+import { PERSONAL_SCOPE } from '../../stores/notes';
 import { Modal } from '../../components/Modal';
 import { Panel } from '../../components/layout/Panel';
 import { confirmAction } from '../../components/prompts';

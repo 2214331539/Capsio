@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
 import { useStore } from 'zustand';
 import { t } from '../../i18n';
-import { maskPhone } from '../account/account';
-import { classifyCloud, refreshCloud, useCloud } from '../projects/cloud';
+import { maskPhone } from '../../domain/account';
+import { classifyCloud, refreshCloud, useCloud } from '../../stores/cloud';
 import { roleName } from '../projects/ProjectDialogs';
 import { ProjectSyncControl } from '../projects/ProjectSyncControl';
 import { useWorkspaceStore } from '../../stores/context';

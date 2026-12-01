@@ -1,4 +1,4 @@
-import { t, translateError } from '../../i18n';
+import { t, translateError } from '../i18n';
 
 /** A mainland mobile number as the server expects it: 11 digits, no +86 or separators. */
 export function normalizePhone(value: string): string {

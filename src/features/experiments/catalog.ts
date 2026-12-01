@@ -1,22 +1,9 @@
-import type { Experiment, Workspace } from '../../domain/workspace';
+import type { Experiment } from '../../domain/workspace';
 import type { WorkspaceStore } from '../../stores/workspace';
 import { experimentCatalog } from '../../platform/experiments';
 
 export { experimentCatalog } from '../../platform/experiments';
-export function experimentsFor(data: Workspace | null, project: string) {
-  return (data?.experiments ?? []).filter((experiment) => experiment.project === project);
-}
-export function sameCodeRoot(a: string | undefined, b: string | undefined): boolean {
-  if (!a || !b) return false;
-  const normalize = (value: string) => {
-    const path = value
-      .replace(/^\\\\\?\\/, '')
-      .replaceAll('\\', '/')
-      .replace(/\/$/, '');
-    return /^[a-z]:\//i.test(path) ? path.toLowerCase() : path;
-  };
-  return normalize(a) === normalize(b);
-}
+export { experimentsFor, sameCodeRoot } from '../../domain/experiments';
 export async function registerExperiment(
   store: WorkspaceStore,
   project: string,

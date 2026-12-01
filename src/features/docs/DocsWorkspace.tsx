@@ -40,7 +40,7 @@ import { appDocs, type DocsBackend } from '../../platform/docs';
 import { nativeLibrary, type LibraryBackend } from '../../platform/library';
 import { noteImages } from '../../platform/note-images';
 import type { ResearchBackend } from '../../platform/research';
-import { useCloud } from '../projects/cloud';
+import { useCloud } from '../../stores/cloud';
 import { useActiveView } from '../../components/workspace/ViewTransition';
 import { useSidebarSlot } from '../../components/layout/SidebarSlot';
 import { listenZoom } from '../../platform/zoom-gestures';

@@ -22,7 +22,7 @@ import { gitApi, type GitAction, type GitCommit } from '../../platform/git';
 import type { ResearchBackend, GitChange } from '../../platform/research';
 import { t, translateError } from '../../i18n';
 import { displayPath } from '../../platform/os';
-import { clearCodeRoot, selectCodeRoot, type useCodeWorkspace } from './code-context';
+import { clearCodeRoot, selectCodeRoot, type useCodeWorkspace } from '../../stores/code-context';
 import { splitPatch } from './git-diff';
 import { gitDrafts } from './git-drafts';
 import { useGitActions } from './git-actions';

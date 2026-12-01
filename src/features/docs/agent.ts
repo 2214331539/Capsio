@@ -4,7 +4,7 @@
  */
 import { errorMessage } from '../../domain/errors';
 import { nativeDocs, serveDocsAgent, type DocsBackend } from '../../platform/docs';
-import { cloudStore } from '../projects/cloud';
+import { cloudStore } from '../../stores/cloud';
 import { markdownToBlocks, pageToMarkdown } from './markdown';
 import { childrenOf, pathTo, type Block } from './model';
 import { docsRuntime, setDocsUser } from './runtime';

@@ -5,7 +5,13 @@ import { emptyWorkspace, type Workspace } from '../../domain/workspace';
 import type { WorkContext } from '../../domain/context';
 import type { WorkspaceBackend } from '../../platform/desktop';
 import { createWorkspaceStore } from '../../stores/workspace';
-import { createNote, expiredNotes, purgeExpiredNotes, selectNotes, TRASH_DAYS } from './model';
+import {
+  createNote,
+  expiredNotes,
+  purgeExpiredNotes,
+  selectNotes,
+  TRASH_DAYS,
+} from '../../stores/notes';
 import { NotesPanel } from './NotesPanel';
 import { WorkspaceStoreProvider } from '../../stores/context';
 

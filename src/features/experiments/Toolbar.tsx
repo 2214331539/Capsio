@@ -30,7 +30,7 @@ import type { GitSnapshot } from '../../platform/git';
 import { t, translateError } from '../../i18n';
 import { displayPath } from '../../platform/os';
 import { errorMessage } from '../../domain/errors';
-import type { RunConfiguration } from './runtime';
+import type { RunConfiguration } from '../../stores/executions';
 import { useWorkspaceStore } from '../../stores/context';
 
 const below = (event: MouseEvent<HTMLElement>): MenuAnchor => {

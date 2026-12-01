@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { isTrashed } from '../notes/model';
+import { isTrashed } from '../../stores/notes';
 import { useStore } from 'zustand';
 import {
   ArrowUpDown,
@@ -21,7 +21,7 @@ import { Menu, menuAnchor, type MenuAnchor } from '../../components/primitives/M
 import { ViewTransition } from '../../components/workspace/ViewTransition';
 import type { Project } from '../../domain/workspace';
 import { nativeLibrary } from '../../platform/library';
-import { useCloud } from './cloud';
+import { useCloud } from '../../stores/cloud';
 import { ProjectActions, type ProjectAction } from './ProjectActions';
 import { DeleteProjectDialog, ShareProjectDialog } from './ProjectDialogs';
 import { CenterEmpty, CenterHeader, MiniCover, ProjectCoverArt } from './ProjectCover';

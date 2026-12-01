@@ -6,7 +6,7 @@ import { BrandMark } from '../../components/layout/BrandMark';
 import { WindowControls } from '../../components/layout/WindowControls';
 import { t } from '../../i18n';
 import { collaboration, type SignInMode } from '../../platform/collaboration';
-import { describeError, isPhone, maskPhone, normalizePhone } from './account';
+import { describeError, isPhone, maskPhone, normalizePhone } from '../../domain/account';
 import './sign-in.css';
 import { storageKeys } from '../../domain/storage-keys';
 import { emit } from '../../platform/events';

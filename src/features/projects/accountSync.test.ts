@@ -3,7 +3,7 @@ import { emptyWorkspace, type Project } from '../../domain/workspace';
 import { collaboration, type CollaborationMember } from '../../platform/collaboration';
 import { createWorkspaceStore } from '../../stores/workspace';
 import { changedProjects, reconcileAccount, sharedWithOthers, syncAccount } from './accountSync';
-import type { CloudSnapshot } from './cloud';
+import type { CloudSnapshot } from '../../stores/cloud';
 import { COLLABORATION_TEAM_ID } from './model';
 
 const me = 'user-me';

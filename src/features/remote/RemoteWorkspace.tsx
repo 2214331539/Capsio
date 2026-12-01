@@ -48,7 +48,7 @@ import {
   writeStorage,
   writeStorageJson,
 } from '../../platform/storage';
-import { developmentStore } from '../experiments/development';
+import { developmentStore } from '../../stores/development';
 import {
   disconnected,
   expandHome,

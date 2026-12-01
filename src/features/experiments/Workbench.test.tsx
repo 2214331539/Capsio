@@ -10,8 +10,8 @@ import { ExperimentWorkspace } from './ExperimentWorkspace';
 import { DiffView, SourceControl } from './SourceControl';
 import { BranchWidget } from './Toolbar';
 import { experimentCatalog } from './catalog';
-import { codeContext, type useCodeWorkspace } from './code-context';
-import { executionStore, experimentApi } from './runtime';
+import { codeContext, type useCodeWorkspace } from '../../stores/code-context';
+import { executionStore, experimentApi } from '../../stores/executions';
 import { developmentApi, developmentStore, type TerminalInfo } from './development';
 import { WorkspaceStoreProvider } from '../../stores/context';
 

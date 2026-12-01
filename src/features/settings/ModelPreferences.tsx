@@ -20,7 +20,7 @@ import {
   storeConnectionKey,
 } from '../assistant/connections';
 import { modelServices, serviceFor } from '../assistant/providers';
-import { openUpgrade } from '../account/Upgrade';
+import { openUpgrade } from '../../stores/upgrade';
 import { useWorkspaceStore } from '../../stores/context';
 
 type Editing = {

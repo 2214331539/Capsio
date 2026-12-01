@@ -1,13 +1,13 @@
 import { createStore } from 'zustand/vanilla';
-import { listen } from '../../platform/native';
+import { listen } from '../platform/native';
 import { useStore } from 'zustand';
 import { useCallback, useEffect, useState } from 'react';
-import { gitApi, type GitSnapshot } from '../../platform/git';
-import type { Project, Experiment } from '../../domain/workspace';
-import { errorMessage } from '../../domain/errors';
-import { storageKeys } from '../../domain/storage-keys';
-import { on } from '../../platform/events';
-import { readStorageJson, writeStorageJson } from '../../platform/storage';
+import { gitApi, type GitSnapshot } from '../platform/git';
+import type { Project, Experiment } from '../domain/workspace';
+import { errorMessage } from '../domain/errors';
+import { storageKeys } from '../domain/storage-keys';
+import { on } from '../platform/events';
+import { readStorageJson, writeStorageJson } from '../platform/storage';
 // Selection is navigation state. Persisted native conversations own their original cwd.
 function rememberedRoots(key: string = storageKeys.codeWorktrees): Record<string, string> {
   const value = readStorageJson<unknown>(key, {});

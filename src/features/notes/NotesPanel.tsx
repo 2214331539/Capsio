@@ -38,7 +38,7 @@ import {
   trashNote,
   TRASH_DAYS,
   type Note,
-} from './model';
+} from '../../stores/notes';
 import { MarkdownLiveEditor } from '../../editor/MarkdownLiveEditor';
 import { emit, on } from '../../platform/events';
 import { useWorkspaceStore } from '../../stores/context';

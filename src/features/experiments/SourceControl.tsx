@@ -19,7 +19,7 @@ import { t, translateError } from '../../i18n';
 import { errorMessage } from '../../domain/errors';
 import { relativeTime } from '../../i18n/format';
 import { useFlip } from '../../components/workspace/flip';
-import type { useCodeWorkspace } from './code-context';
+import type { useCodeWorkspace } from '../../stores/code-context';
 import { useGitActions } from './git-actions';
 import { changeSides, Patch } from './GitWorkspace';
 import { SideSection } from '../../components/workspace/SideSection';

@@ -5,8 +5,8 @@ import { App } from './App';
 import { emptyWorkspace, type Project, type Workspace } from '../domain/workspace';
 import { createWorkspaceStore } from '../stores/workspace';
 import type { WorkspaceBackend } from '../platform/desktop';
-import { createNote } from '../features/notes/model';
-import { isTeamCloudProject } from '../features/projects/cloud';
+import { createNote } from '../stores/notes';
+import { isTeamCloudProject } from '../stores/cloud';
 import {
   COLLABORATION_TEAM_ID,
   deleteProject,

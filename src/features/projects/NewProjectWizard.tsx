@@ -7,7 +7,7 @@ import { Button, Input, Textarea } from '../../components/primitives';
 import { t, translateError } from '../../i18n';
 import { collaboration } from '../../platform/collaboration';
 import { nativeLibrary } from '../../platform/library';
-import { refreshCloud, useCloud } from './cloud';
+import { refreshCloud, useCloud } from '../../stores/cloud';
 import { InviteList, type InviteRole } from './ProjectDialogs';
 import { ProjectCoverArt } from './ProjectCover';
 import { COLLABORATION_TEAM_ID, ensureCollaborationTeam, projectCoverColors } from './model';

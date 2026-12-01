@@ -1,7 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { Project } from '../../domain/workspace';
-import { gitApi, type GitSnapshot } from '../../platform/git';
+import type { Project } from '../domain/workspace';
+import { gitApi, type GitSnapshot } from '../platform/git';
 import { codeContext, selectCodeRoot, useCodeWorkspace } from './code-context';
 
 vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {} }));

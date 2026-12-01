@@ -7,7 +7,7 @@ import { createWorkspaceStore } from '../../stores/workspace';
 import { emptyWorkspace } from '../../domain/workspace';
 import type { ResearchBackend } from '../../platform/research';
 import { getFileSession } from '../../editor/sessions';
-import { selectCodeRoot, codeContext } from './code-context';
+import { selectCodeRoot, codeContext } from '../../stores/code-context';
 import { WorkspaceStoreProvider } from '../../stores/context';
 
 vi.mock('../../components/prompts', () => ({ confirmAction: vi.fn(async () => true) }));

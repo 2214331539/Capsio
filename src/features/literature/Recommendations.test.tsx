@@ -8,7 +8,7 @@ import type {
   RecommendationDigest,
   Recommendations as View,
 } from '../../platform/radar';
-import { briefNotices, noticeBrief } from '../recommendations/briefs';
+import { briefNotices, noticeBrief } from '../../stores/recommendations';
 
 const openBrowserSource = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('../../platform/browser-pane', () => ({ openBrowserSource }));

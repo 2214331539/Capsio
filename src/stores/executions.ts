@@ -1,13 +1,13 @@
-import { listen } from '../../platform/native';
+import { listen } from '../platform/native';
 import { useEffect } from 'react';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
-import type { WorkspaceStore } from '../../stores/workspace';
-import { errorMessage } from '../../domain/errors';
-import { experimentApi, type RunConfiguration, type Execution } from '../../platform/experiments';
-import { emit } from '../../platform/events';
+import type { WorkspaceStore } from './workspace';
+import { errorMessage } from '../domain/errors';
+import { experimentApi, type RunConfiguration, type Execution } from '../platform/experiments';
+import { emit } from '../platform/events';
 
-export { experimentApi, type RunConfiguration, type Execution } from '../../platform/experiments';
+export { experimentApi, type RunConfiguration, type Execution } from '../platform/experiments';
 let generation = 0;
 export const executionStore = createStore<{ runs: Execution[]; error: string }>(() => ({
   runs: [],

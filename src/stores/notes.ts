@@ -1,8 +1,8 @@
-import { t } from '../../i18n';
-import type { WorkContext } from '../../domain/context';
-import type { ResearchRecord, Workspace } from '../../domain/workspace';
-import type { WorkspaceStore } from '../../stores/workspace';
-import { canEditProject, requestProjectSync } from '../../platform/collaboration';
+import { t } from '../i18n';
+import type { WorkContext } from '../domain/context';
+import type { ResearchRecord, Workspace } from '../domain/workspace';
+import type { WorkspaceStore } from './workspace';
+import { canEditProject, requestProjectSync } from '../platform/collaboration';
 
 export const PERSONAL_SCOPE = '__inbox__';
 export type NoteSource = WorkContext & { id: string; capturedAt: string; messageId?: string };

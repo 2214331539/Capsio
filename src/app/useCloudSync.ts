@@ -1,6 +1,6 @@
 import type { WorkspaceStore } from '../stores/workspace';
 import { changedProjects, reconcileAccount, syncAccount } from '../features/projects/accountSync';
-import { cloudStore, refreshCloud, useCloud } from '../features/projects/cloud';
+import { cloudStore, refreshCloud, useCloud } from '../stores/cloud';
 import { on } from '../platform/events';
 import { useEffect, useRef } from 'react';
 

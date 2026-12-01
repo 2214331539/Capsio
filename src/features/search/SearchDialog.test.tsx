@@ -5,7 +5,7 @@ import { emptyWorkspace } from '../../domain/workspace';
 import type { WorkspaceBackend } from '../../platform/desktop';
 import type { LibraryBackend, LibraryScan } from '../../platform/library';
 import { createWorkspaceStore } from '../../stores/workspace';
-import { createNote } from '../notes/model';
+import { createNote } from '../../stores/notes';
 import { SearchDialog, searchWorkspace } from './SearchDialog';
 import { memoryDocs } from '../../platform/docs';
 import { newPage } from '../docs/model';

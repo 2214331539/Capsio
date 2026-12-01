@@ -16,7 +16,7 @@ import type { WorkContext } from '../domain/context';
 import type { ResearchBackend } from '../platform/research';
 import { AssistantPanel } from '../features/assistant/AssistantPanel';
 import { NotesPanel } from '../features/notes/NotesPanel';
-import { scopeFor } from '../features/notes/model';
+import { scopeFor } from '../stores/notes';
 import {
   translationConversation,
   type TranslationConversationRequest,

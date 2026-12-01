@@ -10,8 +10,8 @@ import {
   isSyncedProject,
   type CollaborationRole,
 } from '../../platform/collaboration';
-import { maskPhone, normalizePhone } from '../account/account';
-import { refreshCloud } from './cloud';
+import { maskPhone, normalizePhone } from '../../domain/account';
+import { refreshCloud } from '../../stores/cloud';
 import { MiniCover } from './ProjectCover';
 import {
   COLLABORATION_TEAM_ID,

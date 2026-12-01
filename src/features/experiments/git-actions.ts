@@ -7,7 +7,7 @@ import type { ResearchBackend } from '../../platform/research';
 import type { WorkspaceStore } from '../../stores/workspace';
 import { t } from '../../i18n';
 import { errorMessage } from '../../domain/errors';
-import type { useCodeWorkspace } from './code-context';
+import type { useCodeWorkspace } from '../../stores/code-context';
 import { beginGitOperation, gitDraftKey, gitDrafts, setGitMessage } from './git-drafts';
 
 /** Git actions on the selected folder, shared by Source Control and the Git tab. */
