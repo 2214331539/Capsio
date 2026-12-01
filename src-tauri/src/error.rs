@@ -11,6 +11,8 @@ pub(crate) enum ErrorKind {
     Transient,
     /// The service refused the credentials it was given.
     Refused,
+    /// The requested remote resource does not exist (e.g. HTTP 404).
+    NotFound,
     /// Anything else. Trying again the same way will not help.
     Failed,
 }
@@ -34,6 +36,9 @@ impl AppError {
     }
     pub(crate) fn refused(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::Refused, message)
+    }
+    pub(crate) fn not_found(message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::NotFound, message)
     }
     pub(crate) fn kind(&self) -> ErrorKind {
         self.kind
@@ -84,5 +89,6 @@ mod tests {
         let plain: AppError = "失败。".into();
         assert_eq!(plain.kind(), ErrorKind::Failed);
         assert_eq!(AppError::refused("拒绝。").kind(), ErrorKind::Refused);
+        assert_eq!(AppError::not_found("未找到。").kind(), ErrorKind::NotFound);
     }
 }

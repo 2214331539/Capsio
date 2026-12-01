@@ -85,21 +85,30 @@ fn client() -> Result<reqwest::Client, String> {
         .map_err(|e| e.to_string())
 }
 
-async fn fetch(url: &reqwest::Url) -> Result<String, String> {
+async fn fetch(url: &reqwest::Url) -> Result<String, crate::error::AppError> {
     let response = client()?
         .get(url.clone())
         .send()
         .await
-        .map_err(|e| format!("网络请求失败：{e}"))?;
+        .map_err(|e| crate::error::AppError::transient(format!("网络请求失败：{e}")))?;
     let status = response.status();
     if !status.is_success() {
-        return Err(format!(
+        let message = format!(
             "{} 返回 HTTP {}。",
             url.host_str().unwrap_or("服务"),
             status.as_u16()
-        ));
+        );
+        return Err(match status.as_u16() {
+            404 => crate::error::AppError::not_found(message),
+            401 | 403 => crate::error::AppError::refused(message),
+            429 | 500..=599 => crate::error::AppError::transient(message),
+            _ => crate::error::AppError::from(message),
+        });
     }
-    response.text().await.map_err(|e| e.to_string())
+    response
+        .text()
+        .await
+        .map_err(|e| crate::error::AppError::from(e.to_string()))
 }
 
 fn url(base: &str, query: &[(&str, &str)]) -> reqwest::Url {
@@ -261,7 +270,7 @@ impl OpenAlex {
         }
     }
 
-    async fn get(&self, url: &reqwest::Url) -> Result<String, String> {
+    async fn get(&self, url: &reqwest::Url) -> Result<String, crate::error::AppError> {
         if let Some((endpoint, token)) = &self.through {
             let address = format!("{endpoint}/v1/openalex{}", url.path());
             if let Ok(mut proxied) = reqwest::Url::parse(&address) {
@@ -272,18 +281,25 @@ impl OpenAlex {
                         .bearer_auth(token)
                         .send()
                         .await
-                        .map_err(|e| e.to_string())?;
+                        .map_err(|e| crate::error::AppError::transient(e.to_string()))?;
                     // The service's own refusals (signed out, its limit, no key) and OpenAlex's
                     // alike fall back to asking OpenAlex directly; a 404 is OpenAlex's answer.
                     match response.status().as_u16() {
-                        200 => response.text().await.map_err(|e| e.to_string()),
-                        404 => Err("api.openalex.org 返回 HTTP 404。".to_string()),
-                        status => Err(format!("HTTP {status}")),
+                        200 => response
+                            .text()
+                            .await
+                            .map_err(|e| crate::error::AppError::from(e.to_string())),
+                        404 => Err(crate::error::AppError::not_found(
+                            "api.openalex.org 返回 HTTP 404。",
+                        )),
+                        status => Err(crate::error::AppError::from(format!("HTTP {status}"))),
                     }
                 };
                 match answer.await {
                     Ok(body) => return Ok(body),
-                    Err(error) if error.contains("HTTP 404") => return Err(error),
+                    Err(error) if error.kind() == crate::error::ErrorKind::NotFound => {
+                        return Err(error)
+                    }
                     Err(_) => {}
                 }
             }
@@ -371,8 +387,8 @@ impl OpenAlex {
             .map_err(|e| e.to_string())?;
         let body = match self.get(&address).await {
             Ok(body) => body,
-            Err(error) if error.contains("HTTP 404") => return Ok(None),
-            Err(error) => return Err(error),
+            Err(error) if error.kind() == crate::error::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
         };
         let value: Value =
             serde_json::from_str(&body).map_err(|_| "OpenAlex 返回的内容无法解析。")?;

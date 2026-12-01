@@ -1,5 +1,9 @@
 //! Remote native webviews have no application capabilities or application preload.
 mod agent;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(windows)]
+mod windows;
 pub(crate) use agent::operate as agent_operation;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -9,27 +13,11 @@ use std::{
         Arc, Mutex,
     },
 };
-#[cfg(target_os = "macos")]
-use std::{sync::mpsc, time::Duration};
 use tauri::{
     webview::{NewWindowResponse, WebviewBuilder},
     Emitter, Manager, WebviewUrl,
 };
 use tauri_plugin_opener::OpenerExt;
-#[cfg(target_os = "macos")]
-use {
-    block2::Block,
-    objc2::{
-        define_class, ffi, msg_send,
-        rc::Retained,
-        runtime::{AnyObject, NSObject, ProtocolObject, Sel},
-        DefinedClass, MainThreadOnly,
-    },
-    objc2_foundation::{MainThreadMarker, NSHTTPURLResponse, NSObjectProtocol},
-    objc2_web_kit::{
-        WKNavigationDelegate, WKNavigationResponse, WKNavigationResponsePolicy, WKWebView,
-    },
-};
 fn trace(message: impl std::fmt::Display) {
     #[cfg(debug_assertions)]
     if let Some(report) = std::env::var_os("CAPSIO_NATIVE_REPORT") {
@@ -560,174 +548,10 @@ pub(crate) fn navigate(
         t.http_status = None;
     });
     #[cfg(windows)]
-    install_native(&view, protected)?;
+    windows::install_native(&view, protected)?;
     #[cfg(target_os = "macos")]
-    install_macos(&view)?;
+    macos::install_macos(&view)?;
     view.navigate(url).map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-#[cfg(target_os = "macos")]
-struct HttpNavigationDelegateIvars {
-    original: Retained<ProtocolObject<dyn WKNavigationDelegate>>,
-    app: tauri::AppHandle,
-    id: String,
-}
-
-#[cfg(target_os = "macos")]
-define_class!(
-    #[unsafe(super(NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[ivars = HttpNavigationDelegateIvars]
-    struct HttpNavigationDelegate;
-
-    unsafe impl NSObjectProtocol for HttpNavigationDelegate {}
-
-    unsafe impl WKNavigationDelegate for HttpNavigationDelegate {
-        #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
-        fn navigation_response(
-            &self,
-            webview: &WKWebView,
-            response: &WKNavigationResponse,
-            handler: &Block<dyn Fn(WKNavigationResponsePolicy)>,
-        ) {
-            unsafe {
-                if response.isForMainFrame() {
-                    if let Ok(http) = response.response().downcast::<NSHTTPURLResponse>() {
-                        if let Ok(status) = u16::try_from(http.statusCode()) {
-                            update(&self.ivars().app, &self.ivars().id, |tab| {
-                                tab.http_status = Some(status);
-                                tab.error = http_status_error(status);
-                            });
-                        }
-                    }
-                }
-                self.ivars()
-                    .original
-                    .webView_decidePolicyForNavigationResponse_decisionHandler(
-                        webview, response, handler,
-                    );
-            }
-        }
-    }
-
-    impl HttpNavigationDelegate {
-        #[unsafe(method(respondsToSelector:))]
-        fn responds_to_selector(&self, selector: Sel) -> bool {
-            selector
-                == objc2::sel!(webView:decidePolicyForNavigationResponse:decisionHandler:)
-                || self.ivars().original.respondsToSelector(selector)
-        }
-
-        #[unsafe(method(forwardingTargetForSelector:))]
-        fn forwarding_target_for_selector(&self, _selector: Sel) -> *mut AnyObject {
-            Retained::as_ptr(&self.ivars().original).cast_mut().cast()
-        }
-    }
-);
-
-#[cfg(target_os = "macos")]
-impl HttpNavigationDelegate {
-    fn new(
-        mtm: MainThreadMarker,
-        original: Retained<ProtocolObject<dyn WKNavigationDelegate>>,
-        app: tauri::AppHandle,
-        id: String,
-    ) -> Retained<Self> {
-        let delegate =
-            mtm.alloc::<Self>()
-                .set_ivars(HttpNavigationDelegateIvars { original, app, id });
-        unsafe { msg_send![super(delegate), init] }
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn capture_http_status(
-    webview: &WKWebView,
-    app: tauri::AppHandle,
-    id: String,
-) -> Result<(), String> {
-    unsafe {
-        let original = webview
-            .navigationDelegate()
-            .ok_or("浏览器导航代理不存在，无法读取 HTTP 状态。")?;
-        let mtm = MainThreadMarker::new().ok_or("浏览器导航代理必须在主线程安装。")?;
-        let delegate = HttpNavigationDelegate::new(mtm, original, app, id);
-        let protocol = ProtocolObject::from_ref(&*delegate);
-        webview.setNavigationDelegate(Some(protocol));
-        static ASSOCIATED_KEY: u8 = 0;
-        ffi::objc_setAssociatedObject(
-            webview as *const WKWebView as *mut AnyObject,
-            (&raw const ASSOCIATED_KEY).cast(),
-            Retained::as_ptr(&delegate) as *mut AnyObject,
-            ffi::OBJC_ASSOCIATION_RETAIN_NONATOMIC,
-        );
-    }
-    Ok(())
-}
-
-#[cfg(target_os = "macos")]
-fn install_macos(view: &tauri::Webview) -> Result<(), String> {
-    let app = view.app_handle().clone();
-    let id = view.label().to_owned();
-    let capture_app = app.clone();
-    let capture_id = id.clone();
-    let (capture_tx, capture_rx) = mpsc::sync_channel(1);
-    view.with_webview(move |native| unsafe {
-        let webview = &*(native.inner() as *const WKWebView);
-        let result = capture_http_status(webview, capture_app, capture_id);
-        if let Err(error) = &result {
-            trace(format!("HTTP status capture unavailable: {error}"));
-        }
-        let _ = capture_tx.send(result);
-    })
-    .map_err(|error| error.to_string())?;
-    capture_rx
-        .recv_timeout(Duration::from_secs(2))
-        .map_err(|_| "浏览器 HTTP 状态监测安装超时。".to_string())??;
-    // Read WebKit state on its UI thread. The navigation wrapper above forwards
-    // every unhandled selector to Wry's delegate so downloads, permissions and
-    // page lifecycle handling remain intact.
-    std::thread::spawn(move || loop {
-        let Some(view) = app.get_webview(&id) else {
-            break;
-        };
-        let app = app.clone();
-        let id = id.clone();
-        if view
-            .with_webview(move |native| unsafe {
-                let webview = &*(native.inner() as *const objc2_web_kit::WKWebView);
-                let title = webview.title().map(|s| s.to_string()).unwrap_or_default();
-                let loading = webview.isLoading();
-                let back = webview.canGoBack();
-                let forward = webview.canGoForward();
-                let changed = app
-                    .state::<BrowserState>()
-                    .0
-                    .lock()
-                    .ok()
-                    .and_then(|tabs| tabs.get(&id).cloned())
-                    .is_some_and(|tab| {
-                        tab.title != title
-                            || tab.loading != loading
-                            || tab.can_back != back
-                            || tab.can_forward != forward
-                    });
-                if changed {
-                    update(&app, &id, |tab| {
-                        tab.title = title;
-                        tab.loading = loading;
-                        tab.can_back = back;
-                        tab.can_forward = forward;
-                    });
-                }
-            })
-            .is_err()
-        {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(250));
-    });
     Ok(())
 }
 
@@ -770,214 +594,6 @@ pub(crate) fn perform_action(view: &tauri::Webview, action: &str) -> Result<(), 
     Err(format!("当前平台不支持浏览器操作：{action}"))
 }
 
-#[cfg(windows)]
-fn install_native(view: &tauri::Webview, protected: Arc<AtomicBool>) -> Result<(), String> {
-    use std::{cell::Cell, rc::Rc};
-    use webview2_com::{
-        HistoryChangedEventHandler, Microsoft::Web::WebView2::Win32::*,
-        NavigationCompletedEventHandler, NavigationStartingEventHandler,
-        PermissionRequestedEventHandler, WebResourceRequestedEventHandler,
-    };
-    use windows::{
-        core::{w, Interface, BOOL, PWSTR},
-        Win32::System::Com::CoTaskMemFree,
-    };
-    let a = view.app_handle().clone();
-    let id = view.label().to_string();
-    view.with_webview(move |native| unsafe {
-        trace("install native handlers");
-        let Ok(core) = native.controller().CoreWebView2() else {
-            return;
-        };
-        let environment = native.environment();
-        let mut secured = true;
-        // Remote pages have no app capabilities. Also deny app-owned resource origins.
-        for pattern in [
-            w!("https://tauri.localhost/*"),
-            w!("http://tauri.localhost/*"),
-            w!("https://ipc.localhost/*"),
-            w!("http://ipc.localhost/*"),
-            w!("https://asset.localhost/*"),
-            w!("http://asset.localhost/*"),
-            w!("http://localhost:1420/*"),
-            w!("https://localhost:1420/*"),
-            w!("http://localhost:1421/*"),
-            w!("https://localhost:1421/*"),
-        ] {
-            secured &= core
-                .AddWebResourceRequestedFilter(pattern, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
-                .is_ok();
-        }
-        secured &= core
-            .add_WebResourceRequested(
-                &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
-                    if let Some(args) = args {
-                        let request = args.Request()?;
-                        let mut raw = PWSTR::null();
-                        request.Uri(&mut raw)?;
-                        let value = raw.to_string().unwrap_or_default();
-                        CoTaskMemFree(Some(raw.0.cast()));
-                        if let Ok(url) = tauri::Url::parse(&value) {
-                            trace(format!("blocked web resource {}", url));
-                            if !allowed(&url) && !matches!(url.scheme(), "data" | "blob") {
-                                let response = environment.CreateWebResourceResponse(
-                                    None::<&windows::Win32::System::Com::IStream>,
-                                    403,
-                                    w!("Forbidden"),
-                                    w!("Content-Type: text/plain"),
-                                )?;
-                                args.SetResponse(&response)?;
-                            }
-                        }
-                    }
-                    Ok(())
-                })),
-                &mut 0,
-            )
-            .is_ok();
-        secured &= core
-            .add_PermissionRequested(
-                &PermissionRequestedEventHandler::create(Box::new(|_, args| {
-                    if let Some(args) = args {
-                        args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
-                    }
-                    Ok(())
-                })),
-                &mut 0,
-            )
-            .is_ok();
-        protected.store(secured, Ordering::Release);
-        if !secured {
-            trace("browser protection unavailable; remote navigation stays blocked");
-        }
-        let app = a.clone();
-        let label = id.clone();
-        let navigation = Rc::new(Cell::new(0u64));
-        let starting = navigation.clone();
-        let _ = core.add_NavigationStarting(
-            &NavigationStartingEventHandler::create(Box::new(move |_, args| {
-                if let Some(args) = args {
-                    let mut id = 0;
-                    args.NavigationId(&mut id)?;
-                    starting.set(id);
-                }
-                update(&app, &label, |t| {
-                    t.loading = true;
-                    t.error = None;
-                });
-                Ok(())
-            })),
-            &mut 0,
-        );
-        let app = a.clone();
-        let label = id.clone();
-        let _ = core.add_NavigationCompleted(
-            &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
-                if let Some(args) = args {
-                    let mut id = 0;
-                    args.NavigationId(&mut id)?;
-                    if id != navigation.get() {
-                        return Ok(()); // A replaced navigation must not overwrite the new page.
-                    }
-                    let mut ok = BOOL(0);
-                    args.IsSuccess(&mut ok)?;
-                    let mut status = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
-                    args.WebErrorStatus(&mut status)?;
-                    let mut http = 0;
-                    if let Ok(details) = args.cast::<ICoreWebView2NavigationCompletedEventArgs2>() {
-                        let _ = details.HttpStatusCode(&mut http);
-                    }
-                    trace(format!(
-                        "navigation completed success={} status={} http={} id={}",
-                        ok.as_bool(),
-                        status.0,
-                        http,
-                        label
-                    ));
-                    update(&app, &label, |t| {
-                        t.loading = false;
-                        t.http_status = u16::try_from(http).ok().filter(|status| *status >= 100);
-                        t.error = navigation_error(ok.as_bool(), status, http);
-                    });
-                }
-                Ok(())
-            })),
-            &mut 0,
-        );
-        let _ = core.add_HistoryChanged(
-            &HistoryChangedEventHandler::create(Box::new(move |sender, _| {
-                if let Some(core) = sender {
-                    let (mut back, mut forward) = (BOOL(0), BOOL(0));
-                    core.CanGoBack(&mut back)?;
-                    core.CanGoForward(&mut forward)?;
-                    let mut source = PWSTR::null();
-                    core.Source(&mut source)?;
-                    let url = source.to_string().unwrap_or_default();
-                    CoTaskMemFree(Some(source.0.cast()));
-                    update(&a, &id, |t| {
-                        t.can_back = back.as_bool();
-                        t.can_forward = forward.as_bool();
-                        if let Ok(u) = tauri::Url::parse(&url) {
-                            if allowed(&u) {
-                                t.url = url;
-                            }
-                        }
-                    });
-                }
-                Ok(())
-            })),
-            &mut 0,
-        );
-    })
-    .map_err(|e| e.to_string())
-}
-#[cfg(windows)]
-fn navigation_error(
-    success: bool,
-    status: webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_ERROR_STATUS,
-    http: i32,
-) -> Option<String> {
-    use webview2_com::Microsoft::Web::WebView2::Win32::*;
-    if status == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
-        return None;
-    }
-    // HTTP errors still carry a useful page, including Google's verification form.
-    if let Some(error) = u16::try_from(http).ok().and_then(http_status_error) {
-        return Some(error);
-    }
-    if success {
-        return None;
-    }
-    let reason = match status {
-        COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED => {
-            "代理需要身份验证，请检查系统代理设置。"
-        }
-        COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => {
-            "无法解析网站地址，请检查网络、DNS 或系统代理。"
-        }
-        COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT
-        | COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED
-        | COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET
-        | COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT
-        | COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED => {
-            "网页连接失败，请检查网络和系统代理是否可用。"
-        }
-        COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT
-        | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED
-        | COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS
-        | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED
-        | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID => {
-            "网站证书验证失败，请检查系统时间和代理证书。"
-        }
-        _ => {
-            return Some(format!(
-                "网页加载失败（WebView2 {code}），可刷新或在系统浏览器打开。",
-                code = status.0
-            ))
-        }
-    };
-    Some(reason.into())
-}
 pub fn close_owner(app: &tauri::AppHandle, owner: &str) {
     let ids: Vec<_> = app
         .state::<BrowserState>()
@@ -1270,6 +886,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn distinguishes_http_verification_from_connection_failure_and_cancellation() {
+        use super::windows::navigation_error;
         use webview2_com::Microsoft::Web::WebView2::Win32::*;
         assert!(navigation_error(
             false,
