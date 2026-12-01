@@ -1,35 +1,11 @@
-import { canEditProject } from '../../platform/collaboration';
-import { t, translateError } from '../../i18n';
-import { isTauri } from '../../platform/native';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useStore } from 'zustand';
 import { ContextPanel } from '../../components/ai/ContextPanel';
-import { AssistantComposer, type ComposerCommand } from './AssistantComposer';
-import '../../components/ai/ai-panel.css';
-import { Button } from '../../components/primitives';
-import {
-  ModelSettingsDialog,
-  applyConnection,
-  connectionProfile,
-  removeConnection,
-  serviceFor,
-  storeConnectionKey,
-} from '../models';
-import { AssistantConversations, type AssistantMenu } from './AssistantConversations';
-import { AssistantTranscript } from './AssistantTranscript';
-import { undoTurn } from './undo';
-import { getFileRuntime, reloadDirectorySessions } from '../../editor/sessions';
-import { codeContext } from '../../stores/code-context';
-import { experimentsFor } from '../../domain/experiments';
-import { currentManuscript } from '../../stores/manuscripts';
-import { Menu } from '../../components/primitives/Menu';
-import { PERSONAL_SCOPE } from '../../stores/notes';
-import { Modal } from '../../components/Modal';
 import { Panel } from '../../components/layout/Panel';
-import { confirmAction } from '../../components/prompts';
-import { toastUndo } from '../../components/feedback';
+import { Modal } from '../../components/Modal';
+import { Menu } from '../../components/primitives/Menu';
+import { t } from '../../i18n';
 import type { WorkContext } from '../../domain/context';
-import { errorMessage } from '../../domain/errors';
 import {
   domainForWorkspace,
   engineSupports,
@@ -37,45 +13,31 @@ import {
   type AgentBackend,
   type AgentConnection,
   type AgentDomain,
-  type ApprovalDecision,
-  type ApprovalRequest,
-  type AgentSkillListing,
-  type AgentSkillRef,
-  type PermissionMode,
-  type TurnPlace,
 } from '../../platform/agent';
-import type { ResearchBackend } from '../../platform/research';
-import {
-  credentialSlot,
-  nativeCredentials,
-  type CredentialBackend,
-} from '../../platform/credentials';
-import { collaboration, officialModelProblem } from '../../platform/collaboration';
-import { radar } from '../../platform/radar';
-import { OfficialModelNotice, openAccountSettings } from './OfficialModelNotice';
-import { startersFor } from './starters';
-import type { AIProtocol } from '../../domain/workspace';
-import { hasPendingWork, initialAgentSession } from './agent-session';
-import { getAgentRuntime } from './agent-runtime';
-import { getChatRuntime } from './chat-runtime';
-import { readAttachment } from './attachments';
-import { showConversation } from './notices';
-import type { ReasoningEffort } from '../../platform/agent';
-import {
-  asConversation,
-  freezeContext,
-  newConversation,
-  persistConversation,
-  instructionsText,
-  requestMessages,
-  type AISettings,
-  type ChatAttachment,
-  type ChatMessage,
-  type Conversation,
-} from './model';
-import { ChatOptionsMenu, GoalBar, ModelMenu, PermissionMenu } from './AssistantMenus';
+import { canEditProject, officialModelProblem } from '../../platform/collaboration';
+import { nativeCredentials, type CredentialBackend } from '../../platform/credentials';
 import { on, type AppEvents } from '../../platform/events';
+import { isTauri } from '../../platform/native';
+import type { ResearchBackend } from '../../platform/research';
+import { codeContext } from '../../stores/code-context';
 import { useWorkspaceStore } from '../../stores/context';
+import { PERSONAL_SCOPE } from '../../stores/notes';
+import { ModelSettingsDialog } from '../models';
+import { getAgentRuntime } from './agent-runtime';
+import { hasPendingWork, initialAgentSession } from './agent-session';
+import { AssistantComposer, type ComposerCommand } from './AssistantComposer';
+import { AssistantConversations, type AssistantMenu } from './AssistantConversations';
+import { ChatOptionsMenu, ModelMenu, PermissionMenu } from './AssistantMenus';
+import { AssistantEmptyState, AssistantNotices } from './AssistantNotices';
+import { AssistantTranscript } from './AssistantTranscript';
+import { getChatRuntime } from './chat-runtime';
+import { asConversation, newConversation, type AISettings, type Conversation } from './model';
+import { showConversation } from './notices';
+import { useAssistantActions } from './useAssistantActions';
+import { useAssistantCredentials } from './useAssistantCredentials';
+import { useAssistantInputs } from './useAssistantInputs';
+import { useAssistantModels } from './useAssistantModels';
+import '../../components/ai/ai-panel.css';
 
 interface Props {
   backend: ResearchBackend;
@@ -127,52 +89,9 @@ export function AssistantPanel({
       defaultSettings,
   };
   const [settings, setSettings] = useState<AISettings>(defaultSelection.settings);
-  const verification =
-    settings.verification?.model === settings.model &&
-    (!settings.verification.endpoint ||
-      credentialSlot(settings.provider, settings.endpoint) ===
-        credentialSlot(
-          settings.verification.provider ?? settings.provider,
-          settings.verification.endpoint,
-        ))
-      ? settings.verification
-      : undefined;
-  const [editingProfileId, setEditingProfileId] = useState(defaultSelection.profileId);
-  const [profileName, setProfileName] = useState('');
-  const profileRecall = useRef(0);
-  const [showSettings, setShowSettings] = useState(false);
-  const [settingsDraft, setSettingsDraft] = useState(settings);
-  const [draftKey, setDraftKey] = useState('');
-  const [settingsError, setSettingsError] = useState('');
-  const [settingsBusy, setSettingsBusy] = useState(false);
   const [showContext, setShowContext] = useState(false);
-  const [officialEndpoint, setOfficialEndpoint] = useState('');
   const [menu, setMenu] = useState<AssistantMenu | null>(null);
-  /** The model source the open menu lists; null is the conversation's own. */
-  const [browsing, setBrowsing] = useState<string | null>(null);
   const pinnedToBottom = useRef(true);
-
-  const [credential, setCredential] = useState({ slot: '', key: '', stored: false });
-  const selectedSlot = credentialSlot(settings.provider, settings.endpoint);
-  const officialModel = settings.serviceId === 'capsio';
-  // A key belongs to its endpoint even during an asynchronous session switch.
-  const apiKey = credential.slot === selectedSlot ? credential.key : '';
-  const keyStored = credential.slot === selectedSlot && credential.stored;
-  const credentialsReady = officialModel
-    ? credential.slot === selectedSlot && !!credential.key
-    : credential.slot === selectedSlot ||
-      settings.provider === 'ollama' ||
-      settings.provider === 'chatgpt';
-  // Nothing to answer with yet: no model chosen, or the official one while signed out.
-  const needsModel =
-    !settings.model.trim() ||
-    !settings.endpoint.trim() ||
-    (officialModel && credential.slot === selectedSlot && !credential.key);
-  // Keys read back once per provider endpoint; a second open of the dialog must
-  // not wait on the disk again.
-  const keyCache = useRef(new Map<string, string>());
-  const keyTicket = useRef(0);
-  const savingKey = useRef(false);
   const [localConversation, setConversation] = useState<Conversation>(() => {
     const recent = data?.sessions
       .filter((item) => item.project === scope)
@@ -209,41 +128,18 @@ export function AssistantPanel({
   const chatPending = !!chatTask?.pending;
   const agentState = activeTask?.state ?? initialAgentSession;
   const agentPending = !!activeTask && (activeTask.starting || hasPendingWork(agentState));
+  const pending = agentPending || chatPending;
   const [newDomain, setNewDomain] = useState<AgentDomain | null>(null);
   const domain =
     conversation.agentDomain ??
     newDomain ??
     (scope === PERSONAL_SCOPE ? 'inbox' : (domainForWorkspace(context.workspace) ?? 'code'));
   const [prompt, updatePrompt] = useState('');
-  const [attachments, updateAttachments] = useState<NonNullable<ChatMessage['attachments']>>([]);
-  const [selectedSkills, setSelectedSkills] = useState<AgentSkillRef[]>([]);
   const [permissionSaving, setPermissionSaving] = useState(false);
   const savingPermission = useRef(false);
-  const skillCache = useRef(new Map<string, Promise<AgentSkillListing>>());
-  const [skillListings, setSkillListings] = useState<
-    Record<string, { loading: boolean; listing: AgentSkillListing }>
-  >({});
-  const attachmentValues = useRef(attachments);
-  const pendingAttachments = useRef(0);
-  function setAttachments(
-    value: typeof attachments | ((current: typeof attachments) => typeof attachments),
-  ) {
-    // Reserve against the latest input, including drops before React renders.
-    const next = typeof value === 'function' ? value(attachmentValues.current) : value;
-    attachmentValues.current = next;
-    updateAttachments(next);
-  }
-  const [attachmentReads, setAttachmentReads] = useState(0);
   const [preparingContexts, setPreparingContexts] = useState<string[]>([]);
   const preparing = useRef(new Set<string>());
   const preparingContext = preparingContexts.includes(conversation.id);
-  const attachmentTicket = useRef(0);
-  useEffect(
-    () => () => {
-      ++attachmentTicket.current;
-    },
-    [],
-  );
   const drafts = useRef(new Map<string, string>());
   const draftChats = useRef(new Map<string, Conversation>());
   const [, refreshDrafts] = useState(0);
@@ -256,50 +152,6 @@ export function AssistantPanel({
   const submitReplacement = useRef(false);
   const submitContinue = useRef(false);
   const reconnected = useRef(new Set<string>());
-  function attachImages(files: File[]) {
-    if (files.length + attachmentValues.current.length + pendingAttachments.current > 4) {
-      setError(t('每条消息最多附带 4 个文件。'));
-      return;
-    }
-    const conversationId = activeConversationId.current;
-    const ticket = attachmentTicket.current;
-    setError('');
-    pendingAttachments.current += files.length;
-    setAttachmentReads((count) => count + 1);
-    // The agent gets attachments as files and reads all of them itself; quick chat gets their text.
-    const read = async (file: File): Promise<ChatAttachment> => {
-      if (
-        !routesToAgent ||
-        !agentProject ||
-        !agent.saveAttachment ||
-        file.type.startsWith('image/')
-      )
-        return readAttachment(file);
-      const saved = await agent.saveAttachment(agentProject, conversationId, file);
-      return {
-        name: saved.name,
-        mimeType: file.type || 'application/octet-stream',
-        data: '',
-        path: saved.path,
-      };
-    };
-    void Promise.all(files.map(read))
-      .then((next) => {
-        if (ticket !== attachmentTicket.current || conversationId !== activeConversationId.current)
-          return;
-        setAttachments((current) => [...current, ...next]);
-      })
-      .catch((reason) => {
-        if (ticket === attachmentTicket.current && conversationId === activeConversationId.current)
-          setError(safeError(reason));
-      })
-      .finally(() => {
-        if (ticket === attachmentTicket.current) {
-          pendingAttachments.current -= files.length;
-          setAttachmentReads((count) => count - 1);
-        }
-      });
-  }
   function restorePrompt(id: string, text: string) {
     const restored = [text, drafts.current.get(id)].filter(Boolean).join('\n\n');
     drafts.current.set(id, restored);
@@ -315,6 +167,10 @@ export function AssistantPanel({
   const [sandboxBusy, setSandboxBusy] = useState(false);
   // Inbox chats run the agent too, in the inbox folder.
   const agentProject = context.projectId ?? (scope === PERSONAL_SCOPE ? PERSONAL_SCOPE : undefined);
+  const canEditCode = canEditProject(
+    data?.projects.find((project) => project.id === scope),
+    'code',
+  );
   // One rule picks the mode and the composer shows it: inside a project with an
   // OpenAI-compatible connection the built-in agent answers; otherwise quick chat.
   const routesToAgent =
@@ -326,6 +182,125 @@ export function AssistantPanel({
     ) &&
     !!domain &&
     engineSupports(settings.provider);
+
+  const {
+    officialEndpoint,
+    officialModel,
+    apiKey,
+    keyStored,
+    credentialsReady,
+    needsModel,
+    keyCache,
+    savingKey,
+    setCredential,
+    safeError,
+    recallKey,
+    turnPoints,
+    reconnectOfficial,
+  } = useAssistantCredentials({
+    settings,
+    credentials,
+    pending,
+    onError: setError,
+  });
+
+  const {
+    verification,
+    editingProfileId,
+    profileName,
+    setProfileName,
+    profileRecall,
+    showSettings,
+    setShowSettings,
+    settingsDraft,
+    setSettingsDraft,
+    draftKey,
+    setDraftKey,
+    settingsError,
+    setSettingsError,
+    settingsBusy,
+    setBrowsing,
+    currentSource,
+    sources,
+    listed,
+    effort,
+    openSettings,
+    startWithAccount,
+    handleProfileChange,
+    saveSettings,
+    reverifyConnection,
+    chooseModel,
+    chooseEffort,
+    deleteProfile,
+  } = useAssistantModels({
+    store,
+    backend,
+    credentials,
+    scope,
+    data,
+    defaultSettings,
+    defaultSelection,
+    profiles,
+    settings,
+    setSettings,
+    conversation,
+    savedConversation,
+    setConversation,
+    activeConversationId,
+    draftChats,
+    apiKey,
+    credentialsReady,
+    officialEndpoint,
+    recallKey,
+    keyCache,
+    savingKey,
+    setCredential,
+    safeError,
+    busyRef,
+    agentPending,
+    chatPending,
+    activeTask,
+    chatTask,
+    setMenu,
+    setError,
+  });
+
+  const skillsAvailable =
+    !!agent.skills &&
+    !!agentProject &&
+    (agent !== nativeAgent || isTauri()) &&
+    engineSupports(settings.provider);
+
+  const {
+    attachments,
+    setAttachments,
+    attachmentReads,
+    selectedSkills,
+    setSelectedSkills,
+    skillListing,
+    loadSkills,
+    attachImages,
+    restoreInputs,
+    turnPlace,
+    captureContext,
+  } = useAssistantInputs({
+    scope,
+    data,
+    context,
+    conversation,
+    activeConversationId,
+    agent,
+    agentProject,
+    domain,
+    routesToAgent,
+    skillsAvailable,
+    selectedCodeRoot,
+    selectedExperimentId,
+    includeContext,
+    safeError,
+    setError,
+  });
+
   const agentConnection: AgentConnection = {
     endpoint: settings.endpoint,
     model: settings.model,
@@ -374,14 +349,81 @@ export function AssistantPanel({
     !!chatTask?.saveError ||
     unsaved ||
     needsReconnect;
-  const skillsAvailable =
-    !!agent.skills &&
-    !!agentProject &&
-    (agent !== nativeAgent || isTauri()) &&
-    engineSupports(settings.provider);
-  const skillRoot = conversation.agentCwd ?? (domain === 'code' ? selectedCodeRoot : undefined);
-  const skillKey = JSON.stringify([scope, conversation.id, domain, skillRoot]);
-  const skillListing = skillListings[skillKey];
+
+  const {
+    choosePermission,
+    saveConversation,
+    runRequest,
+    undoLastTurn,
+    renameConversation,
+    deleteConversation,
+    send,
+    setupWindowsSandbox,
+    decideApproval,
+    interruptAgent,
+    steerAgent,
+  } = useAssistantActions({
+    store,
+    backend,
+    scope,
+    agent,
+    agentProject,
+    domain,
+    routesToAgent,
+    settings,
+    verification,
+    apiKey,
+    credentialsReady,
+    settingsBusy,
+    agentConnection,
+    defaultSelection,
+    conversation,
+    history,
+    runtime,
+    chatRuntime,
+    activeTask,
+    chatTask,
+    agentState,
+    agentPending,
+    chatPending,
+    selectedCodeRoot,
+    selectedExperimentId,
+    prompt,
+    attachments,
+    attachmentReads,
+    selectedSkills,
+    replacing,
+    unsaved,
+    needsReconnect,
+    permission,
+    permissionDisabled,
+    conversationActionsDisabled,
+    activeConversationId,
+    busyRef,
+    savingPermission,
+    preparing,
+    drafts,
+    draftChats,
+    pinnedToBottom,
+    setMenu,
+    setError,
+    setBusy,
+    setSandboxBusy,
+    setPermissionSaving,
+    setPreparingContexts,
+    setUnsaved,
+    setConversation,
+    setPrompt,
+    restorePrompt,
+    setAttachments,
+    setSelectedSkills,
+    setReplacing,
+    openSettings,
+    safeError,
+    captureContext,
+    turnPlace,
+  });
+
   const selection = conversation.modelSelection;
   useEffect(() => {
     if (selection) setSettings(selection.settings);
@@ -396,160 +438,8 @@ export function AssistantPanel({
     store.getState().setDirtySource(key, dirty);
     onDirtyChange?.(dirty);
   }, [store, key, dirty, onDirtyChange]);
-  const safeError = useCallback(
-    (reason: unknown) => {
-      const message = errorMessage(reason);
-      return apiKey ? message.split(apiKey).join(t('[已隐藏密钥]')) : message;
-    },
-    [apiKey],
-  );
-  const loadSkills = useCallback(
-    (refresh = false) => {
-      if (!skillsAvailable || !agent.skills) return;
-      const previous = skillCache.current.get(skillKey);
-      if (previous && !refresh) return;
-      setSkillListings((current) => ({
-        ...current,
-        [skillKey]: { loading: true, listing: { skills: [], errors: [] } },
-      }));
-      const request = agent.skills({
-        projectId: scope,
-        domain,
-        conversationId: conversation.id,
-        workspaceRoot: skillRoot,
-      });
-      skillCache.current.set(skillKey, request);
-      void request
-        .then((listing) => {
-          if (skillCache.current.get(skillKey) === request)
-            setSkillListings((current) => ({
-              ...current,
-              [skillKey]: { loading: false, listing },
-            }));
-        })
-        .catch((reason) => {
-          if (skillCache.current.get(skillKey) === request) {
-            setSkillListings((current) => ({
-              ...current,
-              [skillKey]: { loading: false, listing: { skills: [], errors: [safeError(reason)] } },
-            }));
-          }
-        });
-    },
-    [skillsAvailable, agent, skillKey, scope, domain, conversation.id, skillRoot, safeError],
-  );
-  const recallKey = useCallback(
-    async (provider: AIProtocol, endpoint: string, serviceId?: string) => {
-      const slot = credentialSlot(provider, endpoint);
-      if (serviceId === 'capsio') {
-        const token = await collaboration.modelToken();
-        keyCache.current.set(slot, token);
-        return token;
-      }
-      if (provider === 'chatgpt') return '';
-      const remembered = keyCache.current.get(slot);
-      if (remembered !== undefined) return remembered;
-      if (credentials === nativeCredentials && !isTauri()) return '';
-      const stored = (await credentials.load({ provider, endpoint: endpoint.trim() })) ?? '';
-      keyCache.current.set(slot, stored);
-      return stored;
-    },
-    [credentials],
-  );
-  // A saved key has to survive a restart, so fill the field from this machine
-  // instead of asking for it again.
-  useEffect(() => {
-    let active = true;
-    const ticket = ++keyTicket.current;
-    void recallKey(settings.provider, settings.endpoint, settings.serviceId)
-      .then((stored) => {
-        if (active && ticket === keyTicket.current)
-          setCredential({ slot: selectedSlot, key: stored, stored: !!stored });
-      })
-      .catch((reason) => {
-        if (!active || ticket !== keyTicket.current) return;
-        setCredential({ slot: selectedSlot, key: '', stored: false });
-        setError(safeError(reason));
-      });
-    return () => {
-      active = false;
-    };
-  }, [
-    recallKey,
-    settings.provider,
-    settings.endpoint,
-    settings.serviceId,
-    selectedSlot,
-    safeError,
-  ]);
-  // Settings or another panel saved a different key for an endpoint: read it again instead of
-  // keeping the one this panel remembered.
-  useEffect(() => {
-    const changed = (detail: AppEvents['capsio-connection-key-changed']) => {
-      if (savingKey.current) return;
-      const slot = credentialSlot(detail.provider, detail.endpoint);
-      keyCache.current.delete(slot);
-      if (slot !== selectedSlot || settings.serviceId === 'capsio') return;
-      const ticket = ++keyTicket.current;
-      void recallKey(settings.provider, settings.endpoint, settings.serviceId)
-        .then((stored) => {
-          if (ticket === keyTicket.current) setCredential({ slot, key: stored, stored: !!stored });
-        })
-        .catch(() => {
-          /* The key is read again the next time the connection changes. */
-        });
-    };
-    return on('capsio-connection-key-changed', changed);
-  }, [recallKey, selectedSlot, settings.provider, settings.endpoint, settings.serviceId]);
-  useEffect(() => {
-    void collaboration
-      .status()
-      .then((current) => setOfficialEndpoint(current.endpoint))
-      .catch((reason) => {
-        if (isTauri()) setError(safeError(reason));
-      });
-  }, [safeError]);
   useEffect(() => () => store.getState().setDirtySource(key, false), [store, key]);
 
-  function openSettings() {
-    ++profileRecall.current;
-    setMenu(null);
-    setSettingsDraft(
-      settings.serviceId === 'capsio' && officialEndpoint
-        ? { ...settings, endpoint: officialEndpoint }
-        : settings,
-    );
-    setEditingProfileId(conversation.modelSelection?.profileId ?? 'legacy');
-    setProfileName(
-      profiles.find((profile) => profile.id === conversation.modelSelection?.profileId)?.name ??
-        settings.serviceId ??
-        t('模型配置'),
-    );
-    setDraftKey(apiKey);
-    setSettingsError('');
-    setShowSettings(true);
-  }
-  /** Signs in first if needed, then opens the model dialog on the official models. */
-  async function startWithAccount() {
-    const state = await collaboration.status().catch(() => null);
-    if (!state?.authenticated) {
-      openAccountSettings();
-      return;
-    }
-    const endpoint = officialEndpoint || state.endpoint;
-    const token = await recallKey('openai', endpoint, 'capsio').catch(() => '');
-    openSettings();
-    setSettingsDraft({
-      ...settings,
-      provider: 'openai',
-      serviceId: 'capsio',
-      endpoint,
-      model: '',
-      verification: undefined,
-    });
-    setProfileName(t('Capsio 官方模型'));
-    setDraftKey(token);
-  }
   function openMenu(kind: AssistantMenu['kind'], trigger: HTMLButtonElement) {
     const r = trigger.getBoundingClientRect();
     const upward = kind === 'models' || kind === 'permissions';
@@ -564,664 +454,7 @@ export function AssistantPanel({
       },
     });
   }
-  async function choosePermission(value: PermissionMode) {
-    if (permissionDisabled || savingPermission.current) return;
-    setMenu(null);
-    if (value === permission) return;
-    const id = conversation.id;
-    savingPermission.current = true;
-    setPermissionSaving(true);
-    setError('');
-    try {
-      const saved = await store.getState().update((data) => {
-        let entry = data.sessions.find((item) => item.id === id && item.project === scope);
-        if (!entry) {
-          entry = structuredClone(conversation);
-          data.sessions.push(entry);
-        }
-        entry.agentPermission = value;
-      });
-      if (!saved && activeConversationId.current === id)
-        setError(store.getState().error ?? t('权限保存失败，请重试。'));
-    } finally {
-      savingPermission.current = false;
-      setPermissionSaving(false);
-    }
-  }
-  const recentModels = Array.isArray(model?.recentModels)
-    ? model.recentModels.filter((value): value is string => typeof value === 'string').slice(0, 12)
-    : [];
-  const models = [
-    ...new Set([
-      settings.model,
-      ...(settings.modelCatalog ?? (model?.endpoint === settings.endpoint ? recentModels : [])),
-    ]),
-  ].filter(Boolean);
-  // Where models come from: the official models, a ChatGPT account, or one of the user's own
-  // services. The model menu lists one source at a time, so it is always clear which one a
-  // conversation uses.
-  const sourceLabel = (value: AISettings & { name?: string }) => {
-    const service = serviceFor(value);
-    if (service.id === 'capsio') return t('官方');
-    if (service.id === 'chatgpt') return 'ChatGPT';
-    return value.name || t(service.name);
-  };
-  const currentSource = conversation.modelSelection?.profileId ?? 'legacy';
-  const sources = [
-    // The workspace default when it is not a saved connection (settings from before them).
-    ...(defaultSelection.profileId === 'legacy' &&
-    currentSource !== 'legacy' &&
-    defaultSettings.model
-      ? [
-          {
-            id: 'legacy',
-            label: sourceLabel(defaultSettings),
-            settings: defaultSettings,
-            models: [
-              ...new Set([
-                defaultSettings.model,
-                ...(defaultSettings.modelCatalog ?? recentModels),
-              ]),
-            ].filter(Boolean),
-          },
-        ]
-      : []),
-    ...(profiles.some((profile) => profile.id === currentSource)
-      ? []
-      : [{ id: currentSource, label: sourceLabel(settings), settings, models }]),
-    ...profiles.map((profile) =>
-      profile.id === currentSource
-        ? { id: profile.id, label: sourceLabel(profile), settings, models }
-        : {
-            id: profile.id,
-            label: sourceLabel(profile),
-            settings: profile as AISettings,
-            models: [...new Set([profile.model, ...(profile.modelCatalog ?? [])])].filter(Boolean),
-          },
-    ),
-  ];
-  const listed = sources.find((source) => source.id === (browsing ?? currentSource)) ?? sources[0];
-  const effort = conversation.modelSelection?.effort;
-  async function saveSettings(value = settingsDraft, keyValue = draftKey) {
-    if (
-      settingsBusy ||
-      busyRef.current ||
-      agentPending ||
-      chatPending ||
-      activeTask?.saving ||
-      chatTask?.saving
-    )
-      return;
-    value = { ...value, endpoint: value.endpoint.trim(), model: value.model.trim() };
-    if (!value.endpoint || !value.model) {
-      setSettingsError(t('请先填写模型名称与服务地址。'));
-      return;
-    }
-    setSettingsBusy(true);
-    const profile = connectionProfile(value, editingProfileId, profileName);
-    try {
-      // This panel records the key itself below; only the other panels need the event.
-      savingKey.current = true;
-      await storeConnectionKey(value, keyValue, credentials);
-    } catch (reason) {
-      setSettingsBusy(false);
-      setSettingsError(safeError(reason));
-      return;
-    } finally {
-      savingKey.current = false;
-    }
-    const result = await store.getState().update((workspace) => {
-      applyConnection(workspace, value, profile);
-      const chat = workspace.sessions.find(
-        (item) => item.id === conversation.id && item.project === scope,
-      );
-      if (chat) chat.modelSelection = { profileId: profile.id, settings: value };
-    });
-    setSettingsBusy(false);
-    if (result) {
-      const stored = keyValue.trim();
-      const slot = credentialSlot(value.provider, value.endpoint);
-      // Remember before the effect above runs, so the panel cannot restore the
-      // previous key for this endpoint.
-      keyCache.current.set(slot, stored);
-      setSettings(value);
-      setConversation((chat) => ({
-        ...chat,
-        modelSelection: { profileId: profile.id, settings: value },
-      }));
-      setCredential({ slot, key: stored, stored: !!stored });
-      setShowSettings(false);
-      setError('');
-    } else if (showSettings) setSettingsError(store.getState().error ?? t('模型配置保存失败'));
-    else setError(store.getState().error ?? t('模型配置保存失败'));
-  }
 
-  async function reverifyConnection() {
-    if (!backend.verifyModel || settingsBusy || !credentialsReady || agentPending || chatPending)
-      return;
-    const connection = { ...settings };
-    const matches = (value: AISettings) =>
-      value.model === connection.model &&
-      value.provider === connection.provider &&
-      value.endpoint.trim().replace(/\/$/, '') === connection.endpoint.trim().replace(/\/$/, '');
-    setSettingsBusy(true);
-    setError('');
-    try {
-      const result = await backend.verifyModel({ ...connection, apiKey });
-      const verification = {
-        ...result,
-        model: connection.model,
-        endpoint: connection.endpoint,
-        provider: connection.provider,
-        checkedAt: new Date().toISOString(),
-      };
-      const saved = await store.getState().update((workspace) => {
-        const model = workspace.settings.model;
-        if (matches({ ...model, provider: model.provider ?? 'ollama' }))
-          model.verification = verification;
-        for (const profile of workspace.settings.modelProfiles ?? [])
-          if (matches(profile)) profile.verification = verification;
-        for (const entity of workspace.sessions) {
-          const chat = entity as Conversation;
-          const tasks = store.getState().agentTasks;
-          if (tasks[`${chat.project}:${chat.id}`] || tasks[`${chat.project}:${chat.id}:chat`])
-            continue;
-          if (chat.modelSelection && matches(chat.modelSelection.settings))
-            chat.modelSelection.settings.verification = verification;
-        }
-      });
-      if (!saved) throw new Error(store.getState().error ?? t('模型配置保存失败'));
-      for (const chat of draftChats.current.values())
-        if (chat.modelSelection && matches(chat.modelSelection.settings))
-          chat.modelSelection.settings.verification = verification;
-      setSettings((current) => (matches(current) ? { ...current, verification } : current));
-      setConversation((chat) =>
-        chat.modelSelection && matches(chat.modelSelection.settings)
-          ? {
-              ...chat,
-              modelSelection: {
-                ...chat.modelSelection,
-                settings: { ...chat.modelSelection.settings, verification },
-              },
-            }
-          : chat,
-      );
-    } catch (reason) {
-      setError(safeError(reason));
-    } finally {
-      setSettingsBusy(false);
-    }
-  }
-
-  async function chooseModel(profileId: string, value: AISettings) {
-    if (agentPending || chatPending || settingsBusy || activeTask?.saving || chatTask?.saving)
-      return;
-    const next = {
-      ...conversation,
-      modelSelection: {
-        profileId,
-        settings: structuredClone(value),
-        ...(conversation.modelSelection?.effort
-          ? { effort: conversation.modelSelection.effort }
-          : {}),
-      },
-    };
-    if (savedConversation && !(await persistConversation(store, next))) {
-      if (activeConversationId.current === next.id)
-        setError(store.getState().error ?? t('模型配置保存失败'));
-      return;
-    }
-    // The user may have opened another conversation while this one was saved.
-    if (activeConversationId.current !== next.id) return;
-    setConversation(next);
-    setSettings(value);
-  }
-
-  /** How hard the model thinks in this conversation; undefined is the model's default. */
-  async function chooseEffort(value: ReasoningEffort | undefined) {
-    if (agentPending || chatPending || settingsBusy || activeTask?.saving || chatTask?.saving)
-      return;
-    const { effort: _previous, ...selection } = conversation.modelSelection ?? {
-      profileId: currentSource,
-      settings: structuredClone(settings),
-    };
-    const next = {
-      ...conversation,
-      modelSelection: value ? { ...selection, effort: value } : selection,
-    };
-    if (savedConversation && !(await persistConversation(store, next))) {
-      if (activeConversationId.current === next.id)
-        setError(store.getState().error ?? t('模型配置保存失败'));
-      return;
-    }
-    if (activeConversationId.current !== next.id) return;
-    setConversation(next);
-  }
-
-  async function deleteProfile(id: string) {
-    if (!(await confirmAction(t('删除此连接配置？已有会话保留原配置。')))) return;
-    const saved = await store.getState().update((workspace) => removeConnection(workspace, id));
-    if (!saved) setSettingsError(store.getState().error ?? t('模型配置保存失败'));
-  }
-
-  async function saveConversation(value = conversation) {
-    const success = await persistConversation(store, value);
-    setUnsaved(!success);
-    if (!success) setError(store.getState().error || t('对话保存失败，内容仍保留在当前面板。'));
-    else setError('');
-    return success;
-  }
-
-  async function runRequest(value: Conversation, replaceFrom?: string) {
-    setError('');
-    // What Capsio knows of the user and the project; the chat works the same without it.
-    const background = await radar.context(scope).catch(() => '');
-    const sent = await chatRuntime.send(
-      value,
-      {
-        endpoint: settings.endpoint,
-        provider: settings.provider,
-        model: settings.model,
-        ...(apiKey ? { apiKey } : {}),
-        messages: requestMessages(
-          value,
-          instructionsText(
-            store.getState().data?.settings.assistantInstructions,
-            store.getState().data?.projects.find((item) => item.id === scope)?.aiInstructions,
-          ),
-          background,
-        ),
-      },
-      replaceFrom,
-    );
-    if (activeConversationId.current === value.id) {
-      setUnsaved(!sent && !!chatRuntime.get(scope, value.id)?.saveError);
-      if (!sent)
-        setError(
-          chatRuntime.get(scope, value.id)?.saveError ??
-            t('当前输入尚未发送，请在任务结束后重试。'),
-        );
-    }
-  }
-
-  /** Puts the files the last turn changed back as they were. */
-  async function undoLastTurn() {
-    const run = conversation.agentRun;
-    if (!run?.diff || run.undone) return;
-    const count = run.files?.length ?? 0;
-    if (!(await confirmAction(t('把这一轮 AI 改过的 {count} 个文件恢复原样？', { count })))) return;
-    const id = conversation.id;
-    try {
-      const files = (run.files ?? []).map((file) => file.path);
-      const { skipped } = await undoTurn(scope, run.diff, files, conversation.agentCwd);
-      setError(skipped.length ? t('以下文件没能撤销：{files}', { files: skipped.join('、') }) : '');
-    } catch (reason) {
-      setError(safeError(reason));
-      return;
-    }
-    const saved = await store.getState().update((workspace) => {
-      const target = workspace.sessions.find((entry) => entry.id === id && entry.project === scope);
-      if (target?.agentRun) target.agentRun = { ...target.agentRun, undone: true };
-    });
-    if (!saved) setError(store.getState().error || t('对话保存失败，内容仍保留在当前面板。'));
-    if (activeConversationId.current === id)
-      setConversation((current) =>
-        current.agentRun
-          ? { ...current, agentRun: { ...current.agentRun, undone: true } }
-          : current,
-      );
-  }
-
-  async function renameConversation(id: string, nextTitle: string): Promise<boolean> {
-    if (conversationActionsDisabled) return false;
-    const title = nextTitle.trim();
-    if (!title) return false;
-    const item = history.find((entry) => entry.id === id);
-    const updatedAt = new Date().toISOString();
-    if (!item) {
-      if (activeConversationId.current !== id) return false;
-      if (title === conversation.title) return true;
-      setConversation((current) =>
-        current.id === id ? { ...current, title, updatedAt } : current,
-      );
-      const draft = draftChats.current.get(id);
-      if (draft) draftChats.current.set(id, { ...draft, title, updatedAt });
-      return true;
-    }
-    if (title === String(item.title || '')) return true;
-    const saved = await store.getState().update((workspace) => {
-      const target = workspace.sessions.find((entry) => entry.id === id && entry.project === scope);
-      if (target) {
-        target.title = title;
-        target.updatedAt = updatedAt;
-      } else workspace.sessions.push({ ...asConversation(item), title, updatedAt });
-    });
-    if (!saved) {
-      setError(store.getState().error || t('对话重命名失败，请重试。'));
-      return false;
-    }
-    const draft = draftChats.current.get(id);
-    if (draft) draftChats.current.set(id, { ...draft, title, updatedAt });
-    if (activeConversationId.current === id)
-      setConversation((current) => ({ ...current, title, updatedAt }));
-    return true;
-  }
-
-  async function deleteConversation(id: string) {
-    if (conversationActionsDisabled) return;
-    const item = history.find((entry) => entry.id === id);
-    if (!item) return;
-    const targetTask = runtime.get(scope, id);
-    const targetChat = chatRuntime.get(scope, id);
-    if (targetChat && (targetChat.pending || targetChat.saving || targetChat.saveError)) {
-      setError(t('请先中止并等待此会话任务结束。'));
-      return;
-    }
-    if (targetTask && (runtime.pending(targetTask) || targetTask.saveError)) {
-      setError(t('请先中止并等待此会话任务结束。'));
-      return;
-    }
-    const name = String(item.title || t('历史对话'));
-    // Taken out of the history at once; the record is kept to put back until the offer lapses.
-    const kept = structuredClone(item);
-    let saved = false;
-    try {
-      saved = await runtime.deleteConversation(scope, id);
-    } catch (reason) {
-      setError(safeError(reason));
-      return;
-    }
-    if (!saved) {
-      setError(store.getState().error || t('对话删除失败，请重试。'));
-      return;
-    }
-    toastUndo(t('已删除对话“{name}”', { name }), async () => {
-      const restored = await store.getState().update((workspace) => {
-        if (!workspace.sessions.some((entry) => entry.id === id && entry.project === scope))
-          workspace.sessions.push(kept);
-      });
-      if (!restored) throw new Error(store.getState().error || t('对话恢复失败，请重试。'));
-    });
-    drafts.current.delete(id);
-    chatRuntime.forget(scope, id);
-    draftChats.current.delete(id);
-    // `conversation` is from before the awaits above; the open one may have changed since.
-    if (activeConversationId.current !== id) return;
-    const next = { ...newConversation(scope), modelSelection: structuredClone(defaultSelection) };
-    activeConversationId.current = next.id;
-    setConversation(next);
-    setPrompt('');
-    setError('');
-  }
-
-  /** Run the prompt through the built-in engine instead of a single request. */
-  async function sendToAgent() {
-    const text = prompt.trim();
-    if (!agentProject) {
-      setError(t('个人收集箱没有可操作的目录，请先进入一个项目。'));
-      return;
-    }
-    if (!domain) {
-      setError(t('当前页面没有可操作的目录，请进入文献库或项目文件后再让 Agent 执行。'));
-      return;
-    }
-    if (!engineSupports(settings.provider)) {
-      setError(t('内置 Agent 引擎使用 OpenAI Responses 协议，暂不支持该服务商的原始协议。'));
-      return;
-    }
-    if (!settings.model.trim() || !settings.endpoint.trim()) {
-      openSettings();
-      return;
-    }
-    setError('');
-    const sendingId = conversation.id;
-    const boundRoot = conversation.agentCwd ?? (domain === 'code' ? selectedCodeRoot : undefined);
-    if (domain === 'code') {
-      const drafts = [...getFileRuntime(backend).sessions.values()].filter(
-        (session) =>
-          session.projectId === scope &&
-          (session.workspaceRoot ?? '') === (boundRoot ?? '') &&
-          session.getSnapshot().dirty,
-      );
-      if (drafts.length) {
-        busyRef.current = true;
-        setBusy(true);
-        try {
-          if (
-            !(await confirmAction(
-              t('运行前保存此项目的 {count} 个未保存文件？保存失败时不会启动。', {
-                count: drafts.length,
-              }),
-            ))
-          )
-            return;
-          for (const session of drafts)
-            if (!(await session.save())) {
-              setError(t('文件保存失败，请处理冲突后再运行。'));
-              return;
-            }
-        } catch (reason) {
-          setError(safeError(reason));
-          return;
-        } finally {
-          busyRef.current = false;
-          setBusy(false);
-        }
-      }
-    }
-    if (activeConversationId.current !== sendingId) return;
-    const submittedAttachments = attachments ?? [];
-    const submittedSkills = selectedSkills;
-    const snapshot = await captureContext(boundRoot);
-    if (activeConversationId.current !== sendingId) return;
-    const cleared = drafts.current.get(sendingId)?.trim() === text;
-    if (cleared) setPrompt('');
-    pinnedToBottom.current = true;
-    const root = snapshot?.workspaceRoot ?? boundRoot;
-    const seed = {
-      ...conversation,
-      ...(root ? { agentCwd: root } : {}),
-      ...(domain === 'code'
-        ? { experimentId: conversation.experimentId ?? selectedExperimentId }
-        : {}),
-    };
-    const sent = await runtime.send(
-      seed,
-      domain,
-      agentConnection,
-      text,
-      snapshot,
-      submittedAttachments,
-      submittedSkills,
-      turnPlace(),
-      replacing ?? undefined,
-    );
-    if (sent !== false && activeConversationId.current === sendingId) setReplacing(null);
-    if (sent === false) {
-      if (cleared) restorePrompt(sendingId, text);
-      if (activeConversationId.current === sendingId) {
-        setError(store.getState().error ?? t('当前输入尚未发送，请在任务结束后重试。'));
-      }
-    } else if (activeConversationId.current === sendingId) {
-      setAttachments((current) => current?.filter((item) => !submittedAttachments.includes(item)));
-      setSelectedSkills((current) => current.filter((item) => !submittedSkills.includes(item)));
-    }
-  }
-
-  /** The page this message is sent from; the turn works in that page's folder. */
-  function turnPlace(): TurnPlace | undefined {
-    if (scope === PERSONAL_SCOPE || context.projectId !== scope || context.workspace === 'projects')
-      return undefined;
-    const experiments = experimentsFor(data, scope).filter((item) => !item.archived);
-    const chosen = context.experimentId ?? selectedExperimentId;
-    const experiment = experiments.find((item) => item.id === chosen) ?? experiments[0];
-    const manuscript =
-      context.workspace === 'writing'
-        ? currentManuscript(data?.projects.find((item) => item.id === scope))
-        : null;
-    const path = !includeContext
-      ? undefined
-      : context.workspace === 'literature'
-        ? context.paperPath
-        : context.path;
-    return {
-      page: context.workspace,
-      ...(experiment ? { experimentId: experiment.id } : {}),
-      ...(manuscript ? { manuscriptId: manuscript.id } : {}),
-      ...(path ? { path } : {}),
-    };
-  }
-
-  async function captureContext(boundRoot?: string) {
-    if (!includeContext) return undefined;
-    const matches = context.browser
-      ? context.projectId === scope
-      : (!context.experimentId ||
-          !conversation.experimentId ||
-          context.experimentId === conversation.experimentId) &&
-        (!context.workspaceRoot || !boundRoot || context.workspaceRoot === boundRoot) &&
-        (!domainForWorkspace(context.workspace) ||
-          domainForWorkspace(context.workspace) === domain ||
-          // Code chats can read papers too, so the open paper stays in their context.
-          (domain === 'code' && context.workspace === 'literature'));
-    if (!matches && !context.browser && context.projectId === scope) {
-      // A page outside this chat's folder is still described; the turn works in its folder
-      // (see turnPlace) and the agent reads the files itself.
-      const page = { ...context };
-      delete page.workspaceRoot;
-      delete page.experimentId;
-      return freezeContext(page);
-    }
-    const visible = matches ? freezeContext(context) : undefined;
-    if (!agent.context || !agentProject || (agent === nativeAgent && !isTauri())) return visible;
-    const discovered = await agent.context({
-      projectId: scope,
-      domain,
-      conversationId: conversation.id,
-      workspaceRoot: boundRoot,
-      ...(visible ? { path: visible.path, resourceId: visible.resourceId } : {}),
-    });
-    return {
-      ...(visible ??
-        freezeContext({
-          workspace:
-            domain === 'code' ? 'experiments' : domain === 'inbox' ? 'projects' : 'literature',
-          title: t('当前会话工作区'),
-          projectId: scope,
-        })),
-      workspaceRoot: discovered.root,
-      materials: discovered.materials,
-      warnings: discovered.warnings,
-    };
-  }
-
-  async function send() {
-    const sendingId = conversation.id;
-    if (preparing.current.has(sendingId)) return;
-    preparing.current.add(sendingId);
-    setPreparingContexts([...preparing.current]);
-    try {
-      await submitMessage();
-    } catch (reason) {
-      if (activeConversationId.current === sendingId) setError(safeError(reason));
-    } finally {
-      preparing.current.delete(sendingId);
-      setPreparingContexts([...preparing.current]);
-    }
-  }
-
-  async function submitMessage() {
-    if (
-      (!prompt.trim() && !attachments?.length) ||
-      busyRef.current ||
-      settingsBusy ||
-      savingPermission.current ||
-      attachmentReads > 0 ||
-      !credentialsReady ||
-      agentPending ||
-      chatPending ||
-      chatTask?.saving ||
-      chatTask?.saveError ||
-      activeTask?.saving ||
-      activeTask?.saveError ||
-      needsReconnect
-    )
-      return;
-    // The question (only the user's words) tells the recommendations what they care about.
-    void radar.note(scope, prompt).catch(() => {});
-    // The global assistant automatically uses the local harness whenever the
-    // current page has a project root and the configured provider speaks an
-    // OpenAI-shaped protocol. Users should describe the outcome; they should
-    // not have to choose a transport mode before every request.
-    // Conversations that began in the translation popup also move to the agent once
-    // they continue inside a project, so they can read whole papers.
-    if (routesToAgent) {
-      await sendToAgent();
-      return;
-    }
-    if (unsaved) return;
-    if (selectedSkills.length) {
-      setError(t('技能需要内置 Agent 执行，当前连接仅支持聊天。请更换连接或移除技能。'));
-      return;
-    }
-    if (verification && !verification.chat) {
-      setError(t('此连接未通过聊天验证，请进入项目使用 Agent 或更换模型。'));
-      return;
-    }
-    // A ChatGPT sign-in only works through the agent; without this the settings just reopened.
-    if (settings.provider === 'chatgpt') {
-      setError(t('ChatGPT 账号只能通过 Agent 使用：请在可以编辑的项目里提问，或换一个模型。'));
-      return;
-    }
-    if (
-      !settings.model.trim() ||
-      !settings.endpoint.trim() ||
-      (settings.provider !== 'ollama' && !apiKey)
-    ) {
-      openSettings();
-      return;
-    }
-    const sendingId = conversation.id;
-    const submittedAttachments = attachments ?? [];
-    const snapshot = await captureContext(
-      conversation.agentCwd ?? (domain === 'code' ? selectedCodeRoot : undefined),
-    );
-    if (activeConversationId.current !== sendingId) return;
-    const message: ChatMessage = {
-      id: crypto.randomUUID(),
-      role: 'user',
-      text: prompt.trim(),
-      createdAt: new Date().toISOString(),
-      ...(snapshot ? { context: snapshot } : {}),
-      ...(attachments?.length ? { attachments: structuredClone(attachments) } : {}),
-    };
-    pinnedToBottom.current = true;
-    const next: Conversation = {
-      ...conversation,
-      ...(snapshot?.workspaceRoot ? { agentCwd: snapshot.workspaceRoot, agentDomain: domain } : {}),
-      title:
-        conversation.messages.length ||
-        (conversation.title.trim() && conversation.title !== t('新对话'))
-          ? conversation.title
-          : prompt.trim().slice(0, 36) || submittedAttachments[0]?.name || t('新对话'),
-      messages: [
-        ...(replacing && conversation.messages.some((item) => item.id === replacing)
-          ? conversation.messages.slice(
-              0,
-              conversation.messages.findIndex((item) => item.id === replacing),
-            )
-          : conversation.messages),
-        message,
-      ],
-      context: [...conversation.context, ...(snapshot ? [snapshot] : [])],
-      updatedAt: new Date().toISOString(),
-    };
-    setConversation(next);
-    if (drafts.current.get(sendingId)?.trim() === message.text) setPrompt('');
-    setAttachments((current) => current?.filter((item) => !submittedAttachments.includes(item)));
-    setReplacing(null);
-    await runRequest(next, replacing ?? undefined);
-  }
   const sendRef = useRef(send);
   sendRef.current = send;
   const attachmentCountRef = useRef(attachments?.length ?? 0);
@@ -1240,11 +473,7 @@ export function AssistantPanel({
     submitContinue.current = false;
     void sendRef.current();
   }, [prompt]);
-  /** A question asked again comes back with the files and skills it was sent with. */
-  function restoreInputs(message: ChatMessage) {
-    setAttachments(message.attachments ? structuredClone(message.attachments) : []);
-    setSelectedSkills(message.skills ? structuredClone(message.skills) : []);
-  }
+
   function continueTurn() {
     if (prompt === t('继续')) {
       void send();
@@ -1253,10 +482,9 @@ export function AssistantPanel({
     submitContinue.current = true;
     setPrompt(t('继续'));
   }
+
   // A turn left running when the app closed is read back once, without sending anything, so
   // the conversation is usable again at once instead of waiting for "恢复连接".
-  // `settings` follows the conversation's model a render later, so wait until it does: the
-  // connection and key above are those of the conversation that was open before.
   const settingsCurrent =
     !selection ||
     (settings.provider === selection.settings.provider &&
@@ -1334,78 +562,6 @@ export function AssistantPanel({
     }),
   );
 
-  async function setupWindowsSandbox() {
-    if (!agentProject || !domain || !agent.setupSandbox) return;
-    setSandboxBusy(true);
-    setError('');
-    try {
-      const result = await agent.setupSandbox(agentProject, domain, agentConnection);
-      // A setup request may start an elevated helper. Reopen the Codex thread
-      // after the user completes that flow so it picks up the new sandbox.
-      if (activeTask && !runtime.pending(activeTask)) await runtime.remove(scope, conversation.id);
-      if (result.status === 'setupCompleted') {
-        setError(t('Windows 沙箱配置已完成，请再次发送任务。'));
-      } else if (result.started) {
-        setError(t('Windows 沙箱配置未完成，请检查系统权限后重试。'));
-      } else {
-        setError(t('Windows 沙箱配置没有启动，请重试或查看系统权限设置。'));
-      }
-    } catch (reason) {
-      setError(safeError(reason));
-    } finally {
-      setSandboxBusy(false);
-    }
-  }
-
-  async function decideApproval(approval: ApprovalRequest, decision: ApprovalDecision) {
-    if (approval.method === 'capsio/git/requestApproval' && decision === 'accept') {
-      const params = approval.params as {
-        cwd?: string;
-        request?: { kind?: string; target?: string };
-      };
-      const target =
-        params.request?.kind === 'worktree-remove' ? params.request.target : params.cwd;
-      const drafts = [...getFileRuntime(backend).sessions.values()].filter(
-        (file) =>
-          file.projectId === scope && (!file.workspaceRoot || file.workspaceRoot === target),
-      );
-      if (
-        drafts.some(
-          (file) =>
-            file.getSnapshot().dirty || ['loading', 'saving'].includes(file.getSnapshot().phase),
-        )
-      ) {
-        setError(t('此目录有未保存或正在读写的文件，请先保存后再批准 Git 操作。'));
-        return;
-      }
-    }
-    await activeTask?.session.decide(approval, decision);
-    if (approval.method === 'capsio/git/requestApproval')
-      await reloadDirectorySessions(backend, scope, agentState.cwd ?? undefined);
-  }
-
-  async function interruptAgent() {
-    if (chatTask?.pending) {
-      await chatRuntime.cancel(chatTask);
-      return;
-    }
-    const session = activeTask?.session;
-    if (!session) return;
-    setError('');
-    if (!(await session.interrupt())) setError(session.state.error ?? t('中止任务失败，请重试。'));
-  }
-  async function steerAgent() {
-    const text = prompt.trim();
-    if (!activeTask || !text || activeTask.steering) return;
-    const id = conversation.id;
-    setPrompt('');
-    if (!(await runtime.steer(activeTask, text))) {
-      restorePrompt(id, text);
-      if (activeConversationId.current === id) {
-        setError(activeTask.session.state.error ?? t('补充指令未发送，请重试。'));
-      }
-    }
-  }
   function runCommand(command: ComposerCommand) {
     if (command === 'context') setShowContext(true);
     else if (command === 'new') selectConversation('', '');
@@ -1423,38 +579,6 @@ export function AssistantPanel({
     [conversationActionsDisabled],
   );
 
-  // Points a turn on the official models used: the balance before and after it.
-  // Turns running at the same time in other conversations are counted together.
-  const pending = agentPending || chatPending;
-  const [turnPoints, setTurnPoints] = useState<{
-    before: number | null;
-    spent?: number;
-    left?: number;
-  }>({
-    before: null,
-  });
-  const wasPending = useRef(false);
-  useEffect(() => {
-    if (!officialModel || !isTauri() || pending === wasPending.current) return;
-    wasPending.current = pending;
-    let alive = true;
-    void collaboration
-      .billing()
-      .then(({ balance }) => {
-        if (!alive) return;
-        setTurnPoints((current) =>
-          pending
-            ? { before: balance }
-            : current.before === null
-              ? { before: null, left: balance }
-              : { before: null, spent: Math.max(0, current.before - balance), left: balance },
-        );
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [pending, officialModel]);
   const shownError =
     chatTask?.saveError ||
     chatTask?.error ||
@@ -1463,17 +587,6 @@ export function AssistantPanel({
     agentState.error ||
     conversation.agentRun?.error;
   const officialProblem = officialModel ? officialModelProblem(shownError) : null;
-  async function reconnectOfficial() {
-    try {
-      const token = await collaboration.modelToken(true);
-      keyCache.current.set(selectedSlot, token);
-      setCredential({ slot: selectedSlot, key: token, stored: true });
-      chatRuntime.forget(scope, conversation.id);
-      setError('');
-    } catch (reason) {
-      setError(safeError(reason));
-    }
-  }
 
   return (
     <Panel
@@ -1586,20 +699,7 @@ export function AssistantPanel({
           profileId={editingProfileId}
           profileName={profileName}
           onNameChange={setProfileName}
-          onProfileChange={async (profile) => {
-            const ticket = ++profileRecall.current;
-            const next = profile ?? { ...defaultSettings, model: '', modelCatalog: undefined };
-            setEditingProfileId(profile?.id ?? crypto.randomUUID());
-            setProfileName(profile?.name ?? t('新连接'));
-            setSettingsDraft(next);
-            setDraftKey('');
-            try {
-              const stored = await recallKey(next.provider, next.endpoint, next.serviceId);
-              if (ticket === profileRecall.current) setDraftKey(stored);
-            } catch (reason) {
-              if (ticket === profileRecall.current) setSettingsError(safeError(reason));
-            }
-          }}
+          onProfileChange={handleProfileChange}
           onDeleteProfile={deleteProfile}
           apiKey={draftKey}
           keyStored={keyStored}
@@ -1647,234 +747,86 @@ export function AssistantPanel({
         onSetupSandbox={agent.setupSandbox ? () => void setupWindowsSandbox() : undefined}
         onDecide={decideApproval}
         empty={
-          needsModel ? (
-            <div className="sf-ai-start">
-              <span>{t('选一个模型就能开始。')}</span>
-              <Button variant="primary" size="sm" onClick={() => void startWithAccount()}>
-                {t('用 Capsio 账号开始')}
-              </Button>
-              <Button variant="ghost" size="sm" onClick={openSettings}>
-                {t('用自己的模型')}
-              </Button>
-            </div>
-          ) : (
-            <div className="sf-ai-start">
-              <span>{t('提问，或描述要完成的任务')}</span>
-              <div className="sf-ai-starters">
-                {startersFor(context, scope === PERSONAL_SCOPE).map((text) => (
-                  <button
-                    key={text}
-                    type="button"
-                    className="sf-ai-starter"
-                    onClick={() => {
-                      setPrompt(text);
-                      composerRef.current?.focus();
-                    }}
-                  >
-                    {text}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )
+          <AssistantEmptyState
+            needsModel={needsModel}
+            context={context}
+            scope={scope}
+            onStartWithAccount={() => void startWithAccount()}
+            onOpenSettings={openSettings}
+            onPickStarter={(text) => {
+              setPrompt(text);
+              composerRef.current?.focus();
+            }}
+          />
         }
       />
-      {needsReconnect ? (
-        <div className="sf-agent-sandbox-notice" role="status">
-          <span>{t('上次任务没有正常结束。恢复后读取已有结果，不会重发。')}</span>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => void runtime.resume(conversation, agentConnection)}
-          >
-            {t('恢复连接')}
-          </Button>
-        </div>
-      ) : null}
-      {goal ? <GoalBar goal={goal} session={activeTask?.session} /> : null}
-      {conversation.agentStatus === 'interrupted' && !agentPending && !needsReconnect ? (
-        <div className="sf-agent-sandbox-notice" role="status">
-          <span>{t('任务已中止。')}</span>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={!!prompt.trim() && prompt !== t('继续')}
-            onClick={continueTurn}
-          >
-            {t('继续')}
-          </Button>
-        </div>
-      ) : null}
-      {conversation.chatRun?.status === 'running' && !chatTask ? (
-        <div className="sf-agent-sandbox-notice" role="status">
-          {t('上次回答连接已断开，可以继续提问。')}
-        </div>
-      ) : null}
-      {activeTask?.session.handle?.browserTools === false ? (
-        <div className="sf-agent-sandbox-notice" role="status">
-          {t('这个旧对话不能用浏览器，新建对话后可以。')}
-        </div>
-      ) : null}
-      {activeTask?.session.handle?.paperTools === false &&
-      (domain === 'literature' || context.workspace === 'literature') ? (
-        <div className="sf-agent-sandbox-notice" role="status">
-          {t('这个旧对话不能读论文，新建对话后可以读全文。')}
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={conversationActionsDisabled}
-            onClick={() =>
-              selectConversation('', prompt, {
-                agentDomain: 'literature',
-                // A code chat's directory is not a literature folder; let the new chat bind its own.
-                ...(domain === 'literature'
-                  ? { agentCwd: conversation.agentCwd ?? activeTask.session.handle?.cwd }
-                  : {}),
-                modelSelection: conversation.modelSelection,
-              })
-            }
-          >
-            {t('新建会话')}
-          </Button>
-        </div>
-      ) : null}
-      {agentProject && verification && !verification.agent ? (
-        <div className="sf-agent-sandbox-notice sf-agent-verification-notice" role="status">
-          <span>
-            {engineSupports(settings.provider)
-              ? t('Agent 验证未通过，发送时仍会尝试 Agent。')
-              : t('这个连接不支持 Agent，请换用 OpenAI 兼容的连接。')}
-            {verification.agentError && <small>{translateError(verification.agentError)}</small>}
-          </span>
-          {backend.verifyModel && (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={settingsBusy || !credentialsReady || agentPending || chatPending}
-              onClick={() => void reverifyConnection()}
-            >
-              {settingsBusy ? t('正在验证…') : t('重新验证')}
-            </Button>
-          )}
-          <Button variant="ghost" size="sm" onClick={openSettings}>
-            {t('模型设置')}
-          </Button>
-        </div>
-      ) : null}
-      {!canEditProject(
-        data?.projects.find((p) => p.id === scope),
-        'code',
-      ) && (
-        <div className="sf-agent-sandbox-notice" role="status">
-          {t('当前项目角色仅允许问答，不能使用 Agent 修改文件或执行命令。')}
-        </div>
-      )}
-      {activeTask?.saving ? (
-        <div className="sf-ai-task-status" role="status">
-          {t('正在保存结果…')}
-        </div>
-      ) : null}
-      {preparingContext && !agentPending && !chatPending ? (
-        <div className="sf-ai-task-status" role="status">
-          {t('正在准备材料…')}
-        </div>
-      ) : null}
-      {officialModel && !pending && turnPoints.left !== undefined && !officialProblem ? (
-        <div className="sf-official-usage" role="status">
-          {turnPoints.spent !== undefined
-            ? t('本轮 {spent} 点 · 剩余 {left} 点', {
-                spent: turnPoints.spent.toLocaleString('en-US'),
-                left: turnPoints.left.toLocaleString('en-US'),
-              })
-            : t('官方模型剩余 {left} 点', { left: turnPoints.left.toLocaleString('en-US') })}
-        </div>
-      ) : null}
-      {error ||
-      chatTask?.error ||
-      chatTask?.saveError ||
-      agentState.error ||
-      activeTask?.saveError ||
-      (!activeTask && conversation.agentRun?.error) ? (
-        <div className="sf-aux-error" role="alert">
-          {officialProblem ? (
-            <OfficialModelNotice
-              problem={officialProblem}
-              onChooseModel={openSettings}
-              onReconnect={() => void reconnectOfficial()}
-            />
-          ) : (
-            translateError(shownError)
-          )}
-          <div>
-            {chatTask?.saveError ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={async () => {
-                  if (await chatRuntime.retrySave(chatTask)) setUnsaved(false);
-                }}
-              >
-                {t('重试保存对话')}
-              </Button>
-            ) : null}
-            {activeTask?.saveError ? (
-              <Button variant="ghost" size="sm" onClick={() => void runtime.retrySave(activeTask)}>
-                {t('重试保存对话')}
-              </Button>
-            ) : null}
-            {retry ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                onClick={() => void runRequest(retry)}
-              >
-                {t('重试本次请求')}
-              </Button>
-            ) : null}
-            {unsaved && !retry ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                onClick={() => void saveConversation()}
-              >
-                {t('重试保存对话')}
-              </Button>
-            ) : null}
-            {retry && !unsaved ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                onClick={() => {
-                  chatRuntime.forget(scope, conversation.id);
-                  setError('');
-                }}
-              >
-                {t('保留对话，继续提问')}
-              </Button>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
-      {replacing && !submitReplacement.current ? (
-        <div className="sf-ai-replacing" role="status">
-          <span>{t('正在修改这条问题，发送后会替换它和之后的回答。')}</span>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setReplacing(null);
-              setPrompt('');
-              setAttachments([]);
-              setSelectedSkills([]);
-            }}
-          >
-            {t('取消')}
-          </Button>
-        </div>
-      ) : null}
+      <AssistantNotices
+        conversation={conversation}
+        context={context}
+        domain={domain}
+        agentProject={agentProject}
+        canEditCode={canEditCode}
+        settings={settings}
+        verification={verification}
+        hasVerifyModel={!!backend.verifyModel}
+        settingsBusy={settingsBusy}
+        credentialsReady={credentialsReady}
+        busy={busy}
+        unsaved={unsaved}
+        prompt={prompt}
+        replacing={replacing}
+        submittingReplacement={submitReplacement.current}
+        needsReconnect={needsReconnect}
+        goal={goal}
+        activeTask={activeTask}
+        chatTask={chatTask}
+        agentState={agentState}
+        agentPending={agentPending}
+        chatPending={chatPending}
+        preparingContext={preparingContext}
+        conversationActionsDisabled={conversationActionsDisabled}
+        officialModel={officialModel}
+        turnPoints={turnPoints}
+        error={error}
+        shownError={shownError}
+        officialProblem={officialProblem}
+        retry={retry}
+        onResume={() => void runtime.resume(conversation, agentConnection)}
+        onContinueTurn={continueTurn}
+        onNewLiteratureChat={() =>
+          selectConversation('', prompt, {
+            agentDomain: 'literature',
+            // A code chat's directory is not a literature folder; let the new chat bind its own.
+            ...(domain === 'literature'
+              ? { agentCwd: conversation.agentCwd ?? activeTask?.session.handle?.cwd }
+              : {}),
+            modelSelection: conversation.modelSelection,
+          })
+        }
+        onReverify={() => void reverifyConnection()}
+        onOpenSettings={openSettings}
+        onReconnectOfficial={() =>
+          void reconnectOfficial(() => chatRuntime.forget(scope, conversation.id))
+        }
+        onRetrySaveChat={async () => {
+          if (chatTask && (await chatRuntime.retrySave(chatTask))) setUnsaved(false);
+        }}
+        onRetrySaveAgent={() => {
+          if (activeTask) void runtime.retrySave(activeTask);
+        }}
+        onRetryRequest={(seed) => void runRequest(seed)}
+        onSaveConversation={() => void saveConversation()}
+        onKeepConversation={() => {
+          chatRuntime.forget(scope, conversation.id);
+          setError('');
+        }}
+        onCancelReplace={() => {
+          setReplacing(null);
+          setPrompt('');
+          setAttachments([]);
+          setSelectedSkills([]);
+        }}
+      />
       <AssistantComposer
         inputRef={composerRef}
         prompt={prompt}
