@@ -56,8 +56,8 @@ import { latexCompletion, type LatexSource } from '../../editor/latex';
 import { t, translateError } from '../../i18n';
 import { errorMessage } from '../../domain/errors';
 import { FileResources, FileWorkspace } from '../files/FileWorkspace';
-import { CodeSearch } from '../experiments/CodeSearch';
-import { SideSection } from '../experiments/SideSection';
+import { CodeSearch } from '../../components/workspace/CodeSearch';
+import { SideSection } from '../../components/workspace/SideSection';
 import {
   bibKeys,
   citations,
@@ -90,7 +90,7 @@ import {
   removeManuscript,
   saveManuscript,
 } from './manuscripts';
-import '../experiments/workbench.css';
+import '../../components/workspace/workbench.css';
 import './writing.css';
 import { storageKeys } from '../../domain/storage-keys';
 import { emit, on } from '../../platform/events';

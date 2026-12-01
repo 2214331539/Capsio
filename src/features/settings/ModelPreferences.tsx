@@ -21,7 +21,6 @@ import {
 } from '../assistant/connections';
 import { modelServices, serviceFor } from '../assistant/providers';
 import { openUpgrade } from '../account/Upgrade';
-import '../assistant/model-settings.css';
 import { useWorkspaceStore } from '../../stores/context';
 
 type Editing = {

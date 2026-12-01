@@ -55,7 +55,7 @@ import {
 import MarkdownPreview, { markdownImageLoader } from '../../components/markdown/MarkdownPreview';
 import { BinaryView, fileKind, NotebookView, TableView } from './viewers';
 import { errorMessage } from '../../domain/errors';
-import './files.css';
+import '../../components/workspace/files.css';
 import { emit, on } from '../../platform/events';
 import { useWorkspaceStore } from '../../stores/context';
 

@@ -18,11 +18,11 @@ import type { GitChange, ResearchBackend } from '../../platform/research';
 import { t, translateError } from '../../i18n';
 import { errorMessage } from '../../domain/errors';
 import { relativeTime } from '../../i18n/format';
-import { useFlip } from '../files/flip';
+import { useFlip } from '../../components/workspace/flip';
 import type { useCodeWorkspace } from './code-context';
 import { useGitActions } from './git-actions';
 import { changeSides, Patch } from './GitWorkspace';
-import { SideSection } from './SideSection';
+import { SideSection } from '../../components/workspace/SideSection';
 import { useWorkspaceStore } from '../../stores/context';
 
 const name = (path: string) => path.split('/').at(-1) ?? path;

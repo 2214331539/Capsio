@@ -21,7 +21,7 @@ import { appDocs, type DocHit, type DocsBackend } from '../../platform/docs';
 import type { PageSummary } from '../docs/model';
 import { relativeTime } from '../../i18n/format';
 import { formatShortcut } from '../../platform/shortcuts';
-import './search.css';
+import '../../components/workspace/palette.css';
 import { useWorkspaceStore } from '../../stores/context';
 
 /** An action the palette can run, listed with its shortcut. */

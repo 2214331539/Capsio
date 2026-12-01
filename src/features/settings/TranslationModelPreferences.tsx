@@ -17,7 +17,6 @@ import {
 } from '../assistant/connections';
 import { modelServices, serviceFor } from '../assistant/providers';
 import { useWorkspaceStore } from '../../stores/context';
-import '../assistant/model-settings.css';
 
 /** Every provider that speaks a text HTTP API; ChatGPT sign-in only drives the Agent engine. */
 const TRANSLATION_SERVICES = modelServices.map((item) => item.id).filter((id) => id !== 'chatgpt');

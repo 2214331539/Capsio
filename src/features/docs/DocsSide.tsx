@@ -22,7 +22,7 @@ import { t } from '../../i18n';
 import { errorMessage } from '../../domain/errors';
 import type { DocHit } from '../../platform/docs';
 import { childrenOf, type PageSummary } from './model';
-import { useFlip } from '../files/flip';
+import { useFlip } from '../../components/workspace/flip';
 import { useDocs, type DocsRuntime } from './runtime';
 
 export type PageAction =

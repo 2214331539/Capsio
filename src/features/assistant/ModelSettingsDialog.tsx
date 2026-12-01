@@ -11,7 +11,7 @@ import { openUpgrade } from '../account/Upgrade';
 import { ChatGPTAccount } from './ChatGPTAccount';
 import { chatgpt as nativeChatGPT, type ChatGPTBackend } from '../../platform/chatgpt';
 import { errorMessage } from '../../domain/errors';
-import '../settings/settings.css';
+import '../../components/layout/settings-dialog.css';
 import './model-settings.css';
 
 interface Props extends FormProps {

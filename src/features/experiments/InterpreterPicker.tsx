@@ -27,7 +27,7 @@ import {
   type EnvironmentTask,
   type Interpreter,
 } from './development';
-import '../search/search.css';
+import '../../components/workspace/palette.css';
 import { useWorkspaceStore } from '../../stores/context';
 
 type Step = 'pick' | 'path' | 'kind' | 'venv' | 'conda';

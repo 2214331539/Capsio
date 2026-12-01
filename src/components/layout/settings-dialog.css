@@ -1,0 +1,130 @@
+dialog.settings-dialog {
+  width: min(860px, calc(100vw - 48px));
+  height: min(640px, calc(100dvh - 64px));
+  max-height: none;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--sf-surface-canvas);
+}
+dialog.settings-dialog[open] {
+  display: grid;
+  grid-template-columns: 196px minmax(0, 1fr);
+}
+.settings-dialog .settings-navigation {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 10px;
+  background: var(--sf-surface-chrome);
+  border-right: 1px solid var(--sf-border-subtle);
+}
+.settings-title {
+  padding: 2px 10px 12px;
+  flex-shrink: 0;
+  font-size: var(--sf-font-size-md);
+  font-weight: 600;
+}
+.settings-navigation .sf-button {
+  justify-content: flex-start;
+  gap: 9px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--sf-radius);
+  background: transparent;
+  color: var(--sf-text-secondary);
+  font-size: var(--sf-font-size-md);
+  overflow: hidden;
+}
+.settings-navigation .sf-button:hover:not(:disabled) {
+  background: var(--sf-surface-hover);
+  color: var(--sf-text-primary);
+}
+.settings-navigation .sf-button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.settings-navigation .sf-button[aria-current='page'] {
+  background: var(--sf-surface-selected);
+  color: var(--sf-text-primary);
+  font-weight: 500;
+}
+.settings-dialog .modal-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.settings-dialog .dialog-heading {
+  height: 56px;
+  padding: 0 16px 0 28px;
+  flex-shrink: 0;
+  border-bottom: 0;
+}
+.settings-dialog .dialog-heading h2 {
+  font-size: 17px;
+  font-weight: 600;
+}
+.settings-scroll {
+  flex: 1;
+  padding: 4px 28px 28px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+.settings-scroll [hidden] {
+  display: none !important;
+}
+/* A category fades in when it is chosen; the sections stay mounted. */
+.settings-scroll > section:not([hidden]) {
+  animation: sf-fade-in var(--sf-motion-content) var(--sf-ease-enter);
+}
+.settings-section-heading {
+  font-size: var(--sf-font-size-sm);
+  font-weight: 600;
+  color: var(--sf-text-secondary);
+  margin: 28px 0 10px;
+}
+section > .settings-section-heading:first-child {
+  margin-top: 4px;
+}
+.settings-note {
+  color: var(--sf-text-muted);
+  font-size: var(--sf-font-size-sm);
+  margin-top: 8px;
+  line-height: 1.6;
+}
+.settings-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: var(--sf-font-size-sm);
+  color: var(--sf-text-muted);
+}
+.settings-actions button {
+  min-width: 96px;
+}
+.settings-brand {
+  margin-top: auto;
+  padding: 20px 10px 0;
+  color: var(--sf-text-muted);
+  font-size: var(--sf-font-size-xs);
+}
+@media (max-width: 640px) {
+  dialog.settings-dialog {
+    width: calc(100vw - 24px);
+    height: calc(100dvh - 32px);
+  }
+  dialog.settings-dialog[open] {
+    grid-template-columns: 132px minmax(0, 1fr);
+  }
+  .settings-scroll {
+    padding: 12px;
+  }
+}

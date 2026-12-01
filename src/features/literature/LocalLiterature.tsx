@@ -78,7 +78,7 @@ import { BatchBar } from './BatchBar';
 import { BrowserPane } from './BrowserPane';
 import { Recommendations } from './Recommendations';
 import type { Recommendation } from '../../platform/radar';
-import '../files/files.css';
+import '../../components/workspace/files.css';
 import type { Project } from '../../domain/workspace';
 import type { PdfBackend, ResearchBackend } from '../../platform/research';
 import type { WorkContext } from '../../domain/context';

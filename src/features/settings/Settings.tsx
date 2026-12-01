@@ -37,6 +37,7 @@ import { errorReportsOn, setErrorReports } from '../../platform/error-reports';
 import { radar } from '../../platform/radar';
 import { useProfile } from '../account/profile';
 import { serviceFor } from '../assistant/providers';
+import '../../components/layout/settings-dialog.css';
 import './settings.css';
 import { useWorkspaceStore } from '../../stores/context';
 

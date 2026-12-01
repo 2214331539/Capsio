@@ -747,3 +747,54 @@
     sf-fade-in var(--sf-motion-overlay-fade) var(--sf-ease-enter),
     sf-pop-scale var(--sf-motion-overlay) var(--sf-ease-pop);
 }
+
+/* Shared code-and-bottom-panel workbench layout (experiments and remote hosts). */
+.sf-experiment-code {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.sf-experiment-code[hidden] {
+  display: none;
+}
+.sf-experiment-editor {
+  flex: 1;
+  min-height: 0;
+}
+.sf-experiment-editor[hidden] {
+  display: none;
+}
+.sf-experiment-bottom {
+  position: relative;
+  height: 225px;
+  min-height: 33px;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  border-top: 1px solid var(--sf-border-subtle);
+}
+.sf-experiment-bottom.is-collapsed {
+  height: 34px;
+  min-height: 34px;
+}
+.sf-experiment-bottom.is-maximized {
+  flex: 1;
+  height: auto;
+  max-height: none;
+}
+.sf-experiment-bottom > header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  min-height: 34px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--sf-border-subtle);
+}
+.sf-experiment-bottom [aria-current='page'] {
+  color: var(--sf-text-primary);
+  border-bottom: 2px solid var(--sf-accent);
+  border-radius: 0;
+}

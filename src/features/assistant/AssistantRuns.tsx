@@ -8,7 +8,6 @@ import { ExecutionPanel } from '../experiments/ExecutionPanel';
 import { statusLabel } from '../experiments/status';
 import { executionStore, experimentApi, openExecution } from '../experiments/runtime';
 import { errorMessage } from '../../domain/errors';
-import '../experiments/experiments.css';
 
 export function AssistantRuns({
   projectId,

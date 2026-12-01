@@ -9,6 +9,7 @@ import { experimentApi, experimentOutput, type Execution } from './runtime';
 import { statusLabel } from './status';
 import { errorMessage } from '../../domain/errors';
 import { displayPath } from '../../platform/os';
+import './experiments.css';
 
 export function ExecutionPanel({
   run,

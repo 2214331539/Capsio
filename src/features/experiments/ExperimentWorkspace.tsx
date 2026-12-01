@@ -46,7 +46,7 @@ import {
 import { t, translateError } from '../../i18n';
 import { displayPath, operatingSystem } from '../../platform/os';
 import { GitWorkspace, type GitView } from './GitWorkspace';
-import { CodeSearch, type SearchHit } from './CodeSearch';
+import { CodeSearch, type SearchHit } from '../../components/workspace/CodeSearch';
 import { clearCodeRoot, codeContext, selectExperiment, useCodeWorkspace } from './code-context';
 import { ExperimentManager } from './ExperimentManager';
 import { experimentCatalog, experimentsFor, registerExperiment, sameCodeRoot } from './catalog';
@@ -77,7 +77,7 @@ import { RunPanel } from './RunPanel';
 import { StatusBar } from './StatusBar';
 import './experiments.css';
 import './development.css';
-import './workbench.css';
+import '../../components/workspace/workbench.css';
 import { storageKeys } from '../../domain/storage-keys';
 import { ConfigurationForm } from './ConfigurationForm';
 import { useWorkspaceStore } from '../../stores/context';

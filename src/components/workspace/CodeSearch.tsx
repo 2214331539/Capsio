@@ -10,11 +10,12 @@ import {
   Square,
   WholeWord,
 } from 'lucide-react';
-import { Button, Input } from '../../components/primitives';
+import { Button, Input } from '../primitives';
 import { getFileRuntime } from '../../editor/sessions';
 import type { ResearchBackend } from '../../platform/research';
 import { t, translateError } from '../../i18n';
 import { errorMessage } from '../../domain/errors';
+import './code-search.css';
 
 export type SearchHit = { path: string; from: number; to: number; line: number; preview: string };
 export function fileMatches(

@@ -11,7 +11,7 @@ import { BinaryView, NotebookView, TableView, fileKind } from '../features/files
 import MarkdownPreview, { markdownImageLoader } from '../components/markdown/MarkdownPreview';
 import { BrowserPane } from '../features/literature/BrowserPane';
 import { DocxView, PptxView } from '../features/files/OfficeViews';
-import '../features/files/files.css';
+import '../components/workspace/files.css';
 import './web-preview.css';
 
 /** A file in one of the project's folders: `root` is the folder, `path` inside it. */

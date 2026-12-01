@@ -63,9 +63,8 @@ import {
   type RemoteEntry,
   type RemoteHost,
 } from '../../platform/remote';
-import '../experiments/experiments.css';
-import '../experiments/workbench.css';
-import '../files/files.css';
+import '../../components/workspace/workbench.css';
+import '../../components/workspace/files.css';
 import './remote.css';
 import { storageKeys } from '../../domain/storage-keys';
 import { HostList, FolderPicker, RemoteEditor, type Recent } from './RemoteParts';
