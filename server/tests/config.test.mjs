@@ -20,4 +20,12 @@ test('deployment aliases accept the Alibaba SMS environment names', () => {
   assert.equal(config.sms.accessKeySecret, 'sms-secret');
   assert.equal(config.sms.signName, '清屿科技');
   assert.equal(config.sms.templateCode, 'SMS_306496012');
+  assert.deepEqual(config.officialModel.allowedChannelHosts, []);
+});
+
+test('CHANNEL_ALLOWED_HOSTS parses an optional comma-separated channel host allowlist', () => {
+  const config = readConfig({
+    CHANNEL_ALLOWED_HOSTS: ' api.deepseek.com , .Example.COM , ',
+  });
+  assert.deepEqual(config.officialModel.allowedChannelHosts, ['api.deepseek.com', '.example.com']);
 });

@@ -9,15 +9,29 @@ import { addDays, addMonths, chinaDay, currentPlan, subscriptionEnd } from './pl
 
 const uuid = () => crypto.randomUUID();
 
-/** Bytes of synced files in the projects a user owns; members do not pay for them. */
+/**
+ * Bytes of synced and in-flight pending files in the projects a user owns; members do not pay for
+ * them. Including `pending` prevents uncompleted uploads from bypassing storage quotas until reaped.
+ */
 export async function storageUsed(db, userId) {
   const result = await db.query(
     `SELECT COALESCE(SUM(b.size_bytes), 0) AS bytes
        FROM blobs b JOIN projects p ON p.id = b.project_id
-      WHERE p.owner_id = $1 AND b.status = 'complete' AND b.deleted_at IS NULL`,
+      WHERE p.owner_id = $1 AND b.status IN ('complete', 'pending') AND b.deleted_at IS NULL`,
     [userId],
   );
   return Number(result.rows[0].bytes);
+}
+
+/** Number of uncompleted upload reservations held against the projects a user owns. */
+export async function pendingBlobCount(db, userId) {
+  const result = await db.query(
+    `SELECT COUNT(*)::int AS count
+       FROM blobs b JOIN projects p ON p.id = b.project_id
+      WHERE p.owner_id = $1 AND b.status = 'pending' AND b.deleted_at IS NULL`,
+    [userId],
+  );
+  return Number(result.rows[0].count);
 }
 
 /** Points counted towards today's limit: today's usage, less what an administrator reset. */

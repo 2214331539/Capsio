@@ -72,6 +72,11 @@ export function readConfig(env = process.env) {
       provider: optional(env, 'OFFICIAL_MODEL_PROVIDER') || 'openai',
       models: officialModels,
       maxBodyBytes: integer(env.MAX_MODEL_BODY_BYTES, 4_194_304, 16_384, 16_777_216),
+      // Optional comma-separated host allowlist for model channels (e.g. api.deepseek.com).
+      allowedChannelHosts: optional(env, 'CHANNEL_ALLOWED_HOSTS')
+        .split(',')
+        .map((host) => host.trim().toLowerCase())
+        .filter(Boolean),
     },
   };
 }

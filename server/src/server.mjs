@@ -21,7 +21,7 @@ import {
   sendCode,
 } from './signin.mjs';
 import { handleBilling } from './billing/routes.mjs';
-import { storageUsed } from './billing/account.mjs';
+import { pendingBlobCount, storageUsed } from './billing/account.mjs';
 import { currentPlan } from './billing/plans.mjs';
 import { importFromEnvironment } from './billing/models.mjs';
 import { handleAdmin } from './admin/routes.mjs';
@@ -31,6 +31,30 @@ import { recordError } from './errors.mjs';
 
 const now = () => new Date();
 const uuid = () => crypto.randomUUID();
+
+// Per-user sliding window for presign-upload so an account cannot flood OSS or the blobs table.
+const presignRequests = new Map();
+const PRESIGN_WINDOW_MS = 60_000;
+const PRESIGNS_PER_WINDOW = 180;
+const MAX_PENDING_BLOBS_PER_OWNER = 500;
+
+function limitPresign(userId, nowMs = Date.now()) {
+  const recent = (presignRequests.get(userId) ?? []).filter((at) => nowMs - at < PRESIGN_WINDOW_MS);
+  if (recent.length >= PRESIGNS_PER_WINDOW) {
+    throw Object.assign(new Error('文件上传请求过于频繁，请稍后再试。'), {
+      status: 429,
+      code: 'rate_limited',
+      retryAfter: Math.max(1, Math.ceil((PRESIGN_WINDOW_MS - (nowMs - recent[0])) / 1000)),
+    });
+  }
+  recent.push(nowMs);
+  presignRequests.set(userId, recent);
+  if (presignRequests.size > 20_000) {
+    for (const [key, times] of presignRequests) {
+      if (times.every((at) => nowMs - at >= PRESIGN_WINDOW_MS)) presignRequests.delete(key);
+    }
+  }
+}
 
 function cors(response) {
   response.setHeader('access-control-allow-origin', '*');
@@ -149,6 +173,7 @@ async function resetPassword(db, config, phone, code, password) {
       secret,
     ]);
     await client.query('DELETE FROM refresh_tokens WHERE user_id = $1', [user.id]);
+    await client.query('DELETE FROM admin_sessions WHERE user_id = $1', [user.id]);
   });
   clearPasswordFailures(phone);
   return startSession(db, config, user);
@@ -507,10 +532,15 @@ async function handle(request, response, context) {
       }
       if (request.method === 'POST' && suffix === 'blobs/presign-upload') {
         await requireMember(db, projectId, user.sub, true);
+        limitPresign(user.sub);
         const input = await body(request, 16_384);
         const sha256 = String(input.sha256 ?? '').toLowerCase();
         const size = Number(input.size);
-        const contentType = String(input.contentType ?? 'application/octet-stream').slice(0, 160);
+        const contentType =
+          String(input.contentType ?? 'application/octet-stream')
+            .replace(/[\r\n]+/g, ' ')
+            .trim()
+            .slice(0, 160) || 'application/octet-stream';
         if (
           !/^[a-f0-9]{64}$/.test(sha256) ||
           !Number.isSafeInteger(size) ||
@@ -531,29 +561,40 @@ async function handle(request, response, context) {
             downloadUrl: signedDownloadUrl(config, existing.rows[0].objectKey),
           });
         }
+        const key = objectKey(projectId, sha256);
+        const pending = await db.query(
+          `SELECT size_bytes FROM blobs WHERE object_key = $1 AND status = 'pending' AND deleted_at IS NULL LIMIT 1`,
+          [key],
+        );
+        const previousPendingSize = Number(pending.rows[0]?.size_bytes ?? 0);
         const { ownerId, plan } = await ownerPlan(db, projectId);
         const used = await storageUsed(db, ownerId);
-        if (used + size > plan.storageBytes)
+        if (used - previousPendingSize + size > plan.storageBytes)
           throw Object.assign(
             new Error(
               `云端空间不够了：项目所有者已用 ${gigabytes(used)}，套餐共 ${gigabytes(plan.storageBytes)}。请删掉不用的文件，或升级套餐。`,
             ),
             { status: 413, code: 'storage_full' },
           );
-        const key = objectKey(projectId, sha256);
+        if (!pending.rows[0] && (await pendingBlobCount(db, ownerId)) >= MAX_PENDING_BLOBS_PER_OWNER)
+          throw Object.assign(new Error('未完成的上传文件过多，请稍后再试。'), {
+            status: 429,
+            code: 'too_many_pending_uploads',
+            retryAfter: 60,
+          });
         // An interrupted or deleted upload of the same content keeps its row id.
         const row = await db.query(
           `INSERT INTO blobs(id, project_id, object_key, sha256, size_bytes, content_type, status, created_by)
            VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7)
            ON CONFLICT (object_key) DO UPDATE SET size_bytes = EXCLUDED.size_bytes,
-             content_type = EXCLUDED.content_type, status = 'pending', deleted_at = NULL
+             content_type = EXCLUDED.content_type, status = 'pending', deleted_at = NULL, created_at = NOW()
            RETURNING id`,
           [uuid(), projectId, key, sha256, size, contentType, user.sub],
         );
         return send(response, 200, {
           existing: false,
           blob: { id: row.rows[0].id, objectKey: key },
-          uploadUrl: signedUploadUrl(config, key, contentType),
+          uploadUrl: signedUploadUrl(config, key, contentType, Math.floor(Date.now() / 1000), size),
         });
       }
     }
@@ -636,7 +677,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   await initDb(db);
   if (await importFromEnvironment(db, config))
     console.log('Imported the OFFICIAL_MODEL_* settings as a channel; set prices in /admin to list its models.');
-  const stopJobs = startJobs(db);
+  const stopJobs = startJobs(db, config);
   const server = createServer(config, db);
   server.listen(config.port, config.host, () => {
     console.log(`Capsio collaboration server listening on ${config.host}:${config.port}`);

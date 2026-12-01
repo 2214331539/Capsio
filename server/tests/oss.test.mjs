@@ -83,6 +83,54 @@ test('upload signatures include the content type', () => {
   assert.notEqual(sig('application/pdf'), sig('text/plain'));
 });
 
+test('upload signatures bind exact Content-Length via x-oss-additional-headers', () => {
+  const urlA = new URL(signedUploadUrl(config, 'projects/p1/blobs/hash', 'application/pdf', 1000, 128));
+  const urlB = new URL(
+    signedUploadUrl(config, 'projects/p1/blobs/hash', 'application/pdf', 1000, 5_000_000_000),
+  );
+  assert.equal(urlA.searchParams.get('x-oss-additional-headers'), 'content-length');
+  assert.notEqual(
+    urlA.searchParams.get('x-oss-signature'),
+    urlB.searchParams.get('x-oss-signature'),
+  );
+  // Empty files (0 bytes) bind Content-Length: 0 cleanly; invalid lengths throw.
+  const emptyUrl = new URL(signedUploadUrl(config, 'projects/p1/blobs/empty', 'text/plain', 1000, 0));
+  assert.equal(emptyUrl.searchParams.get('x-oss-additional-headers'), 'content-length');
+  assert.throws(() => signedUploadUrl(config, 'projects/p1/blobs/bad', 'text/plain', 1000, -1));
+
+  // Verify the exact OSS V4 canonical request hash with content-length signed before content-type.
+  const canonicalQuery = [
+    'x-oss-additional-headers=content-length',
+    'x-oss-credential=key-id%2F19700101%2Fcn-hangzhou%2Foss%2Faliyun_v4_request',
+    'x-oss-date=19700101T001640Z',
+    'x-oss-expires=900',
+    'x-oss-signature-version=OSS4-HMAC-SHA256',
+  ].join('&');
+  const expectedCanonical = [
+    'PUT',
+    '/scientify-files/projects/p1/blobs/hash',
+    canonicalQuery,
+    'content-length:128\ncontent-type:application/pdf\n',
+    'content-length',
+    'UNSIGNED-PAYLOAD',
+  ].join('\n');
+  assert.equal(
+    urlA.searchParams.get('x-oss-signature'),
+    signatureV4({
+      secret: 'secret',
+      timestamp: '19700101T001640Z',
+      region: 'cn-hangzhou',
+      canonicalRequest: expectedCanonical,
+    }),
+  );
+  assert.equal(
+    new URL(signedDownloadUrl(config, 'projects/p1/blobs/hash', 1000)).searchParams.get(
+      'x-oss-additional-headers',
+    ),
+    null,
+  );
+});
+
 test('the signing region comes from OSS_REGION or the endpoint', () => {
   assert.equal(
     regionOf({ region: 'cn-beijing', endpoint: 'oss-cn-hangzhou.aliyuncs.com' }),

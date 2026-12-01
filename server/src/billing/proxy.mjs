@@ -11,6 +11,7 @@ import { catalog, availableTo, openKey } from './models.mjs';
 import { acquire, effectiveLimits } from './limits.mjs';
 import { charge, createMeter, promptChars } from './meter.mjs';
 import { recordUsage, usedToday } from './account.mjs';
+import { assertSafeChannelTarget, isAllowedUpstreamContentType } from './ssrf.mjs';
 
 const KINDS = {
   '/v1/responses': 'responses',
@@ -156,16 +157,26 @@ async function relay({ response, config, db, kind, input, model, channels, plan,
   for (const [index, candidate] of attempts.entries()) {
     const last = index === attempts.length - 1;
     try {
-      upstream = await fetch(upstreamUrl(candidate, kind), {
+      const target = await assertSafeChannelTarget(upstreamUrl(candidate, kind), config);
+      upstream = await fetch(target, {
         method: 'POST',
         headers: {
           authorization: `Bearer ${openKey(config, candidate.key_cipher)}`,
           'content-type': 'application/json',
         },
         body: JSON.stringify(payload),
+        redirect: 'manual',
         signal: abort.signal,
       });
       channel = candidate;
+      // Never follow upstream 3xx redirects: a compromised or misconfigured channel could
+      // bounce POST->GET to internal/IMDS endpoints that were not validated.
+      if (upstream.status >= 300 && upstream.status < 400) {
+        await record(candidate, zero, 'error', upstream.status);
+        await upstream.body?.cancel().catch(() => {});
+        if (!last) continue;
+        throw fail(502, '模型服务返回了无效重定向，请稍后再试。', 'upstream_unreachable');
+      }
       // A failing primary hands over to the backup before anything reached the user.
       if (upstream.status >= 500 && !last) {
         await record(candidate, zero, 'error', upstream.status);
@@ -175,14 +186,24 @@ async function relay({ response, config, db, kind, input, model, channels, plan,
       break;
     } catch (error) {
       // Stopped before the model answered: the prompt has gone out, so it is paid for.
-      if (gone) return record(candidate, createMeter().finish(promptChars(input)), 'aborted', null);
+      if (gone && error?.code !== 'channel_blocked')
+        return record(candidate, createMeter().finish(promptChars(input)), 'aborted', null);
+      if (error?.code === 'upstream_unreachable') throw error;
       await record(candidate, zero, 'error', null);
       if (last) throw fail(502, '模型服务连接失败，请稍后再试。', 'upstream_unreachable');
     }
   }
 
+  // Only relay JSON or SSE API responses verbatim; never echo arbitrary HTML/plain-text pages.
+  const upstreamType = upstream.headers.get('content-type');
+  if (!isAllowedUpstreamContentType(upstreamType)) {
+    await upstream.body?.cancel().catch(() => {});
+    await record(channel, zero, 'error', upstream.status);
+    throw fail(502, '模型服务返回了非预期响应，请稍后再试。', 'upstream_invalid_response');
+  }
+
   response.writeHead(upstream.status, {
-    'content-type': upstream.headers.get('content-type') ?? 'application/json',
+    'content-type': upstreamType,
     'cache-control': 'no-cache',
     connection: 'keep-alive',
   });

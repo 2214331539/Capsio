@@ -57,11 +57,27 @@ const isoBasic = (seconds) =>
     .replace(/[-:]/g, '')
     .replace(/\.\d{3}/, '');
 
-function sign(config, method, key, now, contentType = '') {
+function sign(config, method, key, now, { contentType = '', contentLength = null } = {}) {
   const { bucket, accessKeyId, accessKeySecret, urlTtl } = config.oss;
   const region = regionOf(config.oss);
   const timestamp = isoBasic(now);
+  const signedAdditional = [];
+  const headerEntries = [];
+  if (contentLength !== null && contentLength !== undefined) {
+    if (!Number.isSafeInteger(contentLength) || contentLength < 0) {
+      throw new Error(`Invalid OSS content length: ${contentLength}`);
+    }
+    signedAdditional.push('content-length');
+    headerEntries.push(['content-length', String(contentLength)]);
+  }
+  const cleanType = String(contentType ?? '').replace(/[\r\n]+/g, ' ').trim();
+  if (cleanType) {
+    headerEntries.push(['content-type', cleanType]);
+  }
+  headerEntries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const additionalHeaders = signedAdditional.sort().join(';');
   const query = {
+    ...(additionalHeaders ? { 'x-oss-additional-headers': additionalHeaders } : {}),
     'x-oss-credential': `${accessKeyId}/${timestamp.slice(0, 8)}/${region}/oss/aliyun_v4_request`,
     'x-oss-date': timestamp,
     'x-oss-expires': String(urlTtl),
@@ -71,16 +87,16 @@ function sign(config, method, key, now, contentType = '') {
     .sort()
     .map((name) => `${uriEncode(name)}=${uriEncode(query[name])}`)
     .join('&');
-  // Content-Type is signed whenever a request carries it, so an upload must send
-  // exactly this value and a download must send none.
-  const headers = contentType ? `content-type:${contentType.trim()}\n` : '';
+  // Content-Type is signed whenever a request carries it, and Content-Length is bound via
+  // x-oss-additional-headers on presigned PUTs so uploads cannot exceed their declared size.
+  const headers = headerEntries.map(([name, value]) => `${name}:${value}\n`).join('');
   const canonicalRequest = [
     method,
     // The canonical URI names the bucket even for virtual-hosted URLs.
     `/${bucket}/${encodedPath(key)}`,
     canonicalQuery,
     headers,
-    '',
+    additionalHeaders,
     'UNSIGNED-PAYLOAD',
   ].join('\n');
   const signature = signatureV4({
@@ -97,8 +113,14 @@ export function objectKey(projectId, sha256) {
   return `projects/${projectId}/blobs/${sha256.toLowerCase()}`;
 }
 
-export function signedUploadUrl(config, key, contentType, now = Math.floor(Date.now() / 1000)) {
-  return sign(config, 'PUT', key, now, contentType);
+export function signedUploadUrl(
+  config,
+  key,
+  contentType,
+  now = Math.floor(Date.now() / 1000),
+  contentLength = null,
+) {
+  return sign(config, 'PUT', key, now, { contentType, contentLength });
 }
 
 export function signedDownloadUrl(config, key, now = Math.floor(Date.now() / 1000)) {

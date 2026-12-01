@@ -19,6 +19,7 @@ import { catalog, channelView, forgetModels, keyHint, openKey, sealKey } from '.
 import { typical } from '../billing/meter.mjs';
 import { resetLimits } from '../billing/limits.mjs';
 import { upstreamUrl } from '../billing/proxy.mjs';
+import { assertSafeChannelTarget, validateChannelUrl } from '../billing/ssrf.mjs';
 import { requireAdmin, resetPassword, signIn, signOut, ROLES } from './session.mjs';
 import { auditView, maskPhone, modelStats, overview, teamDetail, teams, usageReport, userDetail, users } from './queries.mjs';
 
@@ -136,15 +137,46 @@ export function readModelList(value) {
   return out.sort((a, b) => Number(b.chat) - Number(a.chat) || a.id.localeCompare(b.id));
 }
 
+const channelProbes = new Map();
+const CHANNEL_PROBE_WINDOW_MS = 60_000;
+const CHANNEL_PROBES_PER_WINDOW = 20;
+
+function limitChannelProbes(adminId) {
+  const nowMs = Date.now();
+  const recent = (channelProbes.get(adminId) ?? []).filter((at) => nowMs - at < CHANNEL_PROBE_WINDOW_MS);
+  if (recent.length >= CHANNEL_PROBES_PER_WINDOW) {
+    throw fail(429, '渠道测试过于频繁，请稍后再试。', 'rate_limited');
+  }
+  recent.push(nowMs);
+  channelProbes.set(adminId, recent);
+  if (channelProbes.size > 1_000) {
+    for (const [key, times] of channelProbes) {
+      if (times.every((at) => nowMs - at >= CHANNEL_PROBE_WINDOW_MS)) channelProbes.delete(key);
+    }
+  }
+}
+
 async function upstreamModels(config, channel) {
   const url = upstreamUrl(channel, 'responses');
   url.pathname = url.pathname.replace(/\/responses$/, '/models');
   const started = Date.now();
   try {
-    const answer = await fetch(url, {
+    const target = await assertSafeChannelTarget(url, config);
+    const answer = await fetch(target, {
       headers: { authorization: `Bearer ${openKey(config, channel.key_cipher)}` },
+      redirect: 'manual',
       signal: AbortSignal.timeout(15_000),
     });
+    if (answer.status >= 300 && answer.status < 400) {
+      await answer.body?.cancel().catch(() => {});
+      return {
+        ok: false,
+        status: null,
+        latencyMs: Date.now() - started,
+        models: null,
+        error: '上游返回了重定向，已拒绝跟随',
+      };
+    }
     const value = await answer.json().catch(() => ({}));
     const models = answer.ok ? readModelList(value) : null;
     return {
@@ -155,7 +187,13 @@ async function upstreamModels(config, channel) {
       ...(answer.ok && !models ? { error: '服务没有返回模型列表' } : {}),
     };
   } catch (error) {
-    return { ok: false, status: null, latencyMs: Date.now() - started, models: null, error: String(error.message ?? error) };
+    return {
+      ok: false,
+      status: null,
+      latencyMs: Date.now() - started,
+      models: null,
+      error: error?.code === 'channel_blocked' ? error.message : '无法连接上游服务',
+    };
   }
 }
 
@@ -550,14 +588,8 @@ async function route(request, response, { config, db }, path, url) {
     const endpoint = required(input.endpoint ?? existing?.endpoint, 500, '地址');
     const chatEndpoint = text(input.chatEndpoint ?? existing?.chat_endpoint ?? '', 500, '地址') || null;
     for (const value of [endpoint, chatEndpoint].filter(Boolean)) {
-      let parsed;
-      try {
-        parsed = new URL(value);
-      } catch {
-        throw fail(400, '渠道地址格式无效。');
-      }
-      if (parsed.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(parsed.hostname))
-        throw fail(400, '渠道地址必须使用 HTTPS。');
+      if (config.production) await assertSafeChannelTarget(value, config);
+      else validateChannelUrl(value, config);
     }
     const key = text(input.key, 4096, '密钥');
     if (!existing && !key) throw fail(400, '请填写密钥。');
@@ -592,6 +624,7 @@ async function route(request, response, { config, db }, path, url) {
   }
   const channelMatch = path.match(/^\/channels\/([^/]+)\/(test|models)$/);
   if (channelMatch && ((method === 'POST' && channelMatch[2] === 'test') || (method === 'GET' && channelMatch[2] === 'models'))) {
+    limitChannelProbes(admin.id);
     const { models, channels } = await catalog(db);
     const channel = channels.get(decodeURIComponent(channelMatch[1]));
     if (!channel) throw fail(404, '渠道不存在。');

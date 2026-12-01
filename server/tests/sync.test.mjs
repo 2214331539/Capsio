@@ -297,6 +297,7 @@ test('re-signing an unfinished upload keeps its blob id', options, async () => {
   const second = await api(users.owner, 'POST', `/v1/projects/${id}/blobs/presign-upload`, request);
   assert.equal(first.body.blob.id, second.body.blob.id);
   assert.match(first.body.uploadUrl, /x-oss-signature-version=OSS4-HMAC-SHA256/);
+  assert.match(first.body.uploadUrl, /x-oss-additional-headers=content-length/);
   const viewerComplete = await api(users.viewer, 'POST', `/v1/blobs/${first.body.blob.id}/complete`);
   assert.equal(viewerComplete.status, 403);
   ossObjects.set(first.body.blob.objectKey, 5);

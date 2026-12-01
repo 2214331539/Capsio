@@ -42,7 +42,11 @@ function recentAddressFailures(ip) {
   const now = Date.now();
   const recent = (addressFailures.get(ip) ?? []).filter((at) => now - at < ADDRESS_WINDOW_MS);
   addressFailures.set(ip, recent);
-  if (addressFailures.size > 10_000) addressFailures.clear();
+  if (addressFailures.size > 10_000) {
+    for (const [key, times] of addressFailures) {
+      if (times.every((at) => now - at >= ADDRESS_WINDOW_MS)) addressFailures.delete(key);
+    }
+  }
   return recent;
 }
 
