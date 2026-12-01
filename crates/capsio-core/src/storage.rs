@@ -10,9 +10,14 @@ use std::{
 };
 use uuid::Uuid;
 
+struct CachedWorkspace {
+    bytes: Vec<u8>,
+    value: Value,
+}
+
 pub struct Storage {
     directory: PathBuf,
-    gate: Mutex<()>,
+    gate: Mutex<Option<CachedWorkspace>>,
     // Lock lives beside workspace so migration can publish a complete directory.
     _process_lock: File,
 }
@@ -50,7 +55,7 @@ fn reject_link_ancestors(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub fn read_workspace(path: &Path) -> Result<Value, String> {
+fn read_workspace_bytes(path: &Path) -> Result<Vec<u8>, String> {
     reject_link_ancestors(path)?;
     let mut file = File::open(path).map_err(io_error)?;
     if file.metadata().map_err(io_error)?.len() > MAX_BYTES {
@@ -61,6 +66,11 @@ pub fn read_workspace(path: &Path) -> Result<Value, String> {
         .take(MAX_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(io_error)?;
+    Ok(bytes)
+}
+
+pub fn read_workspace(path: &Path) -> Result<Value, String> {
+    let bytes = read_workspace_bytes(path)?;
     workspace::parse(&bytes)
 }
 
@@ -113,7 +123,7 @@ impl Storage {
             .map_err(|_| "该数据目录正在被另一个 Capsio 进程使用。".to_string())?;
         Ok(Self {
             directory,
-            gate: Mutex::new(()),
+            gate: Mutex::new(None),
             _process_lock: file,
         })
     }
@@ -122,22 +132,41 @@ impl Storage {
         &self.directory
     }
 
-    fn load_inner(&self) -> Result<Option<Value>, String> {
+    fn load_inner(&self, cache: &mut Option<CachedWorkspace>) -> Result<Option<Value>, String> {
         let target = self.directory.join("workspace.json");
         reject_link_ancestors(&target)?;
         match fs::symlink_metadata(&target) {
-            Ok(_) => read_workspace(&target).map(Some),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Ok(_) => {
+                let bytes = read_workspace_bytes(&target)?;
+                if let Some(hit) = cache.as_ref().filter(|entry| entry.bytes == bytes) {
+                    return Ok(Some(hit.value.clone()));
+                }
+                let value = workspace::parse(&bytes)?;
+                *cache = Some(CachedWorkspace {
+                    bytes,
+                    value: value.clone(),
+                });
+                Ok(Some(value))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                *cache = None;
+                Ok(None)
+            }
             Err(e) => Err(io_error(e)),
         }
     }
 
     pub fn load(&self) -> Result<Option<Value>, String> {
-        let _guard = self.gate.lock().map_err(io_error)?;
-        self.load_inner()
+        let mut cache = self.gate.lock().map_err(io_error)?;
+        self.load_inner(&mut cache)
     }
 
-    fn commit(&self, next: &Value, current: Option<&Value>) -> Result<(), String> {
+    fn commit(
+        &self,
+        next: &Value,
+        current: Option<&Value>,
+        cache: &mut Option<CachedWorkspace>,
+    ) -> Result<(), String> {
         let bytes = encoded(next)?;
         reject_link_ancestors(&self.directory)?;
         fs::create_dir_all(&self.directory).map_err(io_error)?;
@@ -147,14 +176,19 @@ impl Storage {
                 &encoded(old)?,
             )?;
         }
-        atomic_bytes(&self.directory.join("workspace.json"), &bytes)
+        atomic_bytes(&self.directory.join("workspace.json"), &bytes)?;
+        *cache = Some(CachedWorkspace {
+            bytes,
+            value: next.clone(),
+        });
+        Ok(())
     }
 
     pub fn save(&self, value: Value, expected_revision: u64) -> Result<Value, String> {
         let next = workspace::validate(value)?;
-        let _guard = self.gate.lock().map_err(io_error)?;
+        let mut cache = self.gate.lock().map_err(io_error)?;
         // Never overwrite an unreadable main file with an empty client snapshot.
-        let current = self.load_inner()?;
+        let current = self.load_inner(&mut cache)?;
         let revision = current
             .as_ref()
             .and_then(|v| v["revision"].as_u64())
@@ -165,12 +199,12 @@ impl Storage {
         if revision >= MAX_REVISION || next["revision"].as_u64() != Some(revision + 1) {
             return Err("提交的工作区版本必须递增一次。".into());
         }
-        self.commit(&next, current.as_ref())?;
+        self.commit(&next, current.as_ref(), &mut cache)?;
         Ok(next)
     }
 
     pub fn restore(&self) -> Result<Value, String> {
-        let _guard = self.gate.lock().map_err(io_error)?;
+        let mut cache = self.gate.lock().map_err(io_error)?;
         let backup = read_workspace(&self.directory.join("workspace.backup.json"))?;
         let target = self.directory.join("workspace.json");
         reject_link_ancestors(&target)?;
@@ -182,14 +216,19 @@ impl Storage {
             )
             .map_err(io_error)?;
         }
-        atomic_bytes(&target, &encoded(&backup)?)?;
+        let bytes = encoded(&backup)?;
+        atomic_bytes(&target, &bytes)?;
+        *cache = Some(CachedWorkspace {
+            bytes,
+            value: backup.clone(),
+        });
         Ok(backup)
     }
 
     pub fn import(&self, value: Value) -> Result<Value, String> {
         let mut next = workspace::validate(value)?;
-        let _guard = self.gate.lock().map_err(io_error)?;
-        let current = self.load_inner()?;
+        let mut cache = self.gate.lock().map_err(io_error)?;
+        let current = self.load_inner(&mut cache)?;
         let revision = current
             .as_ref()
             .and_then(|v| v["revision"].as_u64())
@@ -211,13 +250,13 @@ impl Storage {
                 &encoded(old)?,
             )?;
         }
-        self.commit(&next, current.as_ref())?;
+        self.commit(&next, current.as_ref(), &mut cache)?;
         Ok(next)
     }
 
     pub fn export(&self, destination: &Path) -> Result<(), String> {
-        let _guard = self.gate.lock().map_err(io_error)?;
-        let data = self.load_inner()?.unwrap_or_else(workspace::empty);
+        let mut cache = self.gate.lock().map_err(io_error)?;
+        let data = self.load_inner(&mut cache)?.unwrap_or_else(workspace::empty);
         reject_link_ancestors(destination)?;
         // An export dialog must never overwrite live managed files.
         let parent = destination
@@ -234,7 +273,8 @@ impl Storage {
     }
 
     pub fn migrate_legacy(&self, source: &Path) -> Result<Value, String> {
-        let _guard = self.gate.lock().map_err(io_error)?;
+        let mut cache = self.gate.lock().map_err(io_error)?;
+        *cache = None;
         reject_link_ancestors(source)?;
         reject_link_ancestors(&self.directory)?;
         read_workspace(&source.join("workspace.json"))?;

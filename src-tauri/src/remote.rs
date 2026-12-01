@@ -891,7 +891,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().to_string_lossy().replace('\\', "/");
         let root = shell_path(&sh, &root);
-        let session = Session::start("local", Command::new(&sh)).unwrap();
+        let mut command = Command::new(&sh);
+        if cfg!(windows) {
+            if let Some(bin) = sh.parent() {
+                let mut paths = vec![bin.to_path_buf()];
+                if let Some(current) = std::env::var_os("PATH") {
+                    paths.extend(std::env::split_paths(&current));
+                }
+                if let Ok(joined) = std::env::join_paths(paths) {
+                    command.env("PATH", joined);
+                }
+            }
+        }
+        let session = Session::start("local", command).unwrap();
         let home = greet(&session).unwrap();
         assert!(home.starts_with('/'));
         let file = format!("{root}/notes it's.txt");

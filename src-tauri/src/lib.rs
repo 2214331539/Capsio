@@ -100,12 +100,12 @@ async fn workspace_save<R: tauri::Runtime>(
             python.protect(current.as_ref(), Some(&workspace))?;
         }
         app.state::<agent::AgentState>().protect(
-            storage.load()?.as_ref(),
+            current.as_ref(),
             Some(&workspace),
             None,
         )?;
         app.state::<experiments::ExperimentState>()
-            .protect(storage.load()?.as_ref(), Some(&workspace))?;
+            .protect(current.as_ref(), Some(&workspace))?;
         let saved = storage.save(workspace, expected_revision)?;
         network::update(Some(&saved));
         if ["model", "translation", "translationModel"]
