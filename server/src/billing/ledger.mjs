@@ -155,10 +155,13 @@ async function liveGrants(client, userId, now) {
  * taken and an error says how much was available. Run inside a transaction.
  */
 export async function debit(client, userId, points, entry, now = new Date()) {
-  const user = await client.query('SELECT credit_debt FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId]);
+  const user = await client.query('SELECT credit_debt FROM users WHERE id = $1 FOR NO KEY UPDATE', [
+    userId,
+  ]);
   if (!user.rows[0]) return;
   const grants = await liveGrants(client, userId, now);
-  const available = grants.reduce((sum, grant) => sum + grant.left, 0) - Number(user.rows[0].credit_debt);
+  const available =
+    grants.reduce((sum, grant) => sum + grant.left, 0) - Number(user.rows[0].credit_debt);
   if (entry.allowDebt === false && points > available)
     throw Object.assign(new Error(`最多只能扣减 ${Math.max(0, available)} 点。`), { status: 400 });
   let remaining = points;
@@ -183,7 +186,9 @@ export async function debit(client, userId, points, entry, now = new Date()) {
 
 /** New points pay off debt first. The balance does not change, so the ledger notes it at zero. */
 async function settleDebt(client, userId, now) {
-  const user = await client.query('SELECT credit_debt FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId]);
+  const user = await client.query('SELECT credit_debt FROM users WHERE id = $1 FOR NO KEY UPDATE', [
+    userId,
+  ]);
   let debt = Number(user.rows[0]?.credit_debt ?? 0);
   if (!debt) return;
   for (const grant of await liveGrants(client, userId, now)) {

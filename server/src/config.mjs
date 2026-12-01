@@ -47,10 +47,17 @@ export function readConfig(env = process.env) {
       // `sms`: Short Message Service texts codes this server makes; `pnvs`: Phone Number
       // Verification Service makes, texts and checks them (sms.mjs).
       service: (optional(env, 'SMS_SERVICE') || 'sms').toLowerCase(),
-      accessKeyId: optional(env, 'SMS_ACCESS_KEY_ID') || optional(env, 'ALIBABA_CLOUD_ACCESS_KEY_ID') || optional(env, 'ALIBABA_CLOUD_SMS_ACCESS_KEY_ID'),
-      accessKeySecret: optional(env, 'SMS_ACCESS_KEY_SECRET') || optional(env, 'ALIBABA_CLOUD_ACCESS_KEY_SECRET') || optional(env, 'ALIBABA_CLOUD_SMS_ACCESS_KEY_SECRET'),
+      accessKeyId:
+        optional(env, 'SMS_ACCESS_KEY_ID') ||
+        optional(env, 'ALIBABA_CLOUD_ACCESS_KEY_ID') ||
+        optional(env, 'ALIBABA_CLOUD_SMS_ACCESS_KEY_ID'),
+      accessKeySecret:
+        optional(env, 'SMS_ACCESS_KEY_SECRET') ||
+        optional(env, 'ALIBABA_CLOUD_ACCESS_KEY_SECRET') ||
+        optional(env, 'ALIBABA_CLOUD_SMS_ACCESS_KEY_SECRET'),
       signName: optional(env, 'SMS_SIGN_NAME') || optional(env, 'ALIBABA_CLOUD_SMS_SIGN_NAME'),
-      templateCode: optional(env, 'SMS_TEMPLATE_CODE') || optional(env, 'ALIBABA_CLOUD_SMS_TEMPLATE_CODE'),
+      templateCode:
+        optional(env, 'SMS_TEMPLATE_CODE') || optional(env, 'ALIBABA_CLOUD_SMS_TEMPLATE_CODE'),
       regionId: optional(env, 'SMS_REGION_ID') || 'cn-hangzhou',
       dryRun: String(env.SMS_DRY_RUN ?? '').toLowerCase() === 'true',
       developmentCode: optional(env, 'DEV_SMS_CODE'),

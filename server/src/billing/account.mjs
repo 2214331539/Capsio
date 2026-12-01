@@ -157,7 +157,14 @@ export async function usageByDay(db, userId, days, now = new Date()) {
     entry.points += Number(row.points);
     entry.models[row.model_id] = Number(row.points);
     byDay.set(row.day, entry);
-    const total = models.get(row.model_id) ?? { id: row.model_id, points: 0, requests: 0, input: 0, cached: 0, output: 0 };
+    const total = models.get(row.model_id) ?? {
+      id: row.model_id,
+      points: 0,
+      requests: 0,
+      input: 0,
+      cached: 0,
+      output: 0,
+    };
     total.points += Number(row.points);
     total.requests += Number(row.requests);
     total.input += Number(row.input);
@@ -233,7 +240,11 @@ export function newCode() {
 export const codeHash = (code) =>
   crypto
     .createHash('sha256')
-    .update(String(code).toUpperCase().replace(/[^A-Z0-9]/g, ''))
+    .update(
+      String(code)
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, ''),
+    )
     .digest('hex');
 
 /** Uses a code once; a batch gives each account at most one of its codes. */
@@ -272,7 +283,8 @@ export async function redeem(db, userId, code, now = new Date()) {
       });
       return { kind: 'points', points: Number(row.points) };
     }
-    const planName = (await client.query('SELECT name FROM plans WHERE id = $1', [row.plan_id])).rows[0]?.name;
+    const planName = (await client.query('SELECT name FROM plans WHERE id = $1', [row.plan_id]))
+      .rows[0]?.name;
     const orderId = await addOrder(client, {
       userId,
       item: `${planName} · ${row.months} 个月`,
@@ -282,7 +294,10 @@ export async function redeem(db, userId, code, now = new Date()) {
       method: '兑换码',
       note: row.name,
     });
-    const endsAt = await extendPlan(client, userId, row.plan_id, Number(row.months), 'redeem', { orderId, now });
+    const endsAt = await extendPlan(client, userId, row.plan_id, Number(row.months), 'redeem', {
+      orderId,
+      now,
+    });
     return { kind: 'plan', plan: planName, months: Number(row.months), endsAt };
   });
 }
@@ -344,7 +359,13 @@ export async function recordUsage(db, usage) {
       ],
     );
     if (usage.points > 0)
-      await debit(client, usage.userId, usage.points, { reason: 'usage', usageId: id, note: usage.modelName }, now);
+      await debit(
+        client,
+        usage.userId,
+        usage.points,
+        { reason: 'usage', usageId: id, note: usage.modelName },
+        now,
+      );
   });
   return id;
 }

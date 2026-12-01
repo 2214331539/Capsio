@@ -31,9 +31,12 @@ export function canWriteDomain(role, domain) {
 
 export function validPath(domain, path) {
   if (typeof path !== 'string' || !path || path.length > 1024) return false;
-  if (DOMAINS[domain] === 'record') return domain === 'project' ? path === 'meta' : RECORD_ID.test(path);
+  if (DOMAINS[domain] === 'record')
+    return domain === 'project' ? path === 'meta' : RECORD_ID.test(path);
   if (/[\0\\:*?"<>|]/.test(path) || path.startsWith('/')) return false;
-  return path.split('/').every((part) => part && part !== '.' && part !== '..' && part.trim() === part);
+  return path
+    .split('/')
+    .every((part) => part && part !== '.' && part !== '..' && part.trim() === part);
 }
 
 function validate(change, role) {
@@ -42,7 +45,8 @@ function validate(change, role) {
   if (!DOMAINS[domain]) return '未知的同步类型。';
   if (!validPath(domain, path)) return '同步路径无效。';
   if (!canWriteDomain(role, domain)) return '当前成员权限不能修改这部分内容。';
-  if (!Number.isSafeInteger(change.baseRevision) || change.baseRevision < 0) return '同步版本无效。';
+  if (!Number.isSafeInteger(change.baseRevision) || change.baseRevision < 0)
+    return '同步版本无效。';
   if (change.deleted === true) return null;
   if (typeof change.hash !== 'string' || !HASH.test(change.hash)) return '同步内容摘要无效。';
   if (DOMAINS[domain] === 'file') {

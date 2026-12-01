@@ -15,7 +15,24 @@ test('a price is the cost plus 10%, in points, rounded up', () => {
 });
 
 test('missing prices follow the cost; set ones stay unless all are asked for', () => {
-  const model = { costInput: 2, costCached: 0.2, costOutput: 3, priceInput: 400, priceCached: 0, priceOutput: 0 };
-  assert.deepEqual(withAutoPrices(model), { ...model, priceInput: 400, priceCached: 22, priceOutput: 330 });
-  assert.deepEqual(withAutoPrices(model, true), { ...model, priceInput: 220, priceCached: 22, priceOutput: 330 });
+  const model = {
+    costInput: 2,
+    costCached: 0.2,
+    costOutput: 3,
+    priceInput: 400,
+    priceCached: 0,
+    priceOutput: 0,
+  };
+  assert.deepEqual(withAutoPrices(model), {
+    ...model,
+    priceInput: 400,
+    priceCached: 22,
+    priceOutput: 330,
+  });
+  assert.deepEqual(withAutoPrices(model, true), {
+    ...model,
+    priceInput: 220,
+    priceCached: 22,
+    priceOutput: 330,
+  });
 });

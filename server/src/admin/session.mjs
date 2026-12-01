@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { withTransaction } from '../db.mjs';
 import { hashSecret } from '../jwt.mjs';
 import { fail } from '../http.mjs';
+import { createRateLimiter } from '../rate-limit.mjs';
 import {
   authenticateCode,
   checkPassword,
@@ -35,20 +36,8 @@ const cookie = (config, value, maxAge) =>
 
 // Wrong admin passwords per address, on top of the per-number limit: guessing
 // across many numbers from one place stops too.
-const addressFailures = new Map();
-const ADDRESS_WINDOW_MS = 15 * 60_000;
+const addressFailures = createRateLimiter({ windowMs: 15 * 60_000, maxKeys: 10_000 });
 const ADDRESS_FAILURES = 30;
-function recentAddressFailures(ip) {
-  const now = Date.now();
-  const recent = (addressFailures.get(ip) ?? []).filter((at) => now - at < ADDRESS_WINDOW_MS);
-  addressFailures.set(ip, recent);
-  if (addressFailures.size > 10_000) {
-    for (const [key, times] of addressFailures) {
-      if (times.every((at) => now - at >= ADDRESS_WINDOW_MS)) addressFailures.delete(key);
-    }
-  }
-  return recent;
-}
 
 async function startSession(db, config, user, ip) {
   const token = crypto.randomBytes(32).toString('base64url');
@@ -64,7 +53,7 @@ async function startSession(db, config, user, ip) {
 }
 
 export async function signIn(db, config, { phone, password }, ip) {
-  if (recentAddressFailures(ip).length >= ADDRESS_FAILURES)
+  if (addressFailures.count(ip) >= ADDRESS_FAILURES)
     throw fail(429, '密码错误次数过多，请 15 分钟后再试。');
   guardPassword(phone);
   const result = await db.query(
@@ -82,7 +71,7 @@ export async function signIn(db, config, { phone, password }, ip) {
   );
   if (!eligible || !matches) {
     notePasswordFailure(phone);
-    recentAddressFailures(ip).push(Date.now());
+    addressFailures.record(ip);
     throw fail(400, '手机号或密码不正确。还没设置过密码的话，请点“忘记密码”。');
   }
   clearPasswordFailures(phone);
@@ -99,11 +88,18 @@ export async function resetPassword(db, config, { phone, code, password }, ip) {
   const plain = checkPassword(password);
   await authenticateCode(db, config, phone, String(code ?? '').trim());
   const secret = await hashPassword(plain);
-  const result = await db.query('SELECT id, phone, admin_role, status FROM users WHERE phone = $1', [phone]);
+  const result = await db.query(
+    'SELECT id, phone, admin_role, status FROM users WHERE phone = $1',
+    [phone],
+  );
   const user = result.rows[0];
-  if (!user || !ROLES[user.admin_role] || user.status !== 'active') throw fail(400, '手机号或验证码不正确。');
+  if (!user || !ROLES[user.admin_role] || user.status !== 'active')
+    throw fail(400, '手机号或验证码不正确。');
   await withTransaction(db, async (client) => {
-    await client.query('UPDATE users SET password_hash = $2, updated_at = NOW() WHERE id = $1', [user.id, secret]);
+    await client.query('UPDATE users SET password_hash = $2, updated_at = NOW() WHERE id = $1', [
+      user.id,
+      secret,
+    ]);
     await client.query('DELETE FROM refresh_tokens WHERE user_id = $1', [user.id]);
     await client.query('DELETE FROM admin_sessions WHERE user_id = $1', [user.id]);
   });
@@ -113,7 +109,8 @@ export async function resetPassword(db, config, { phone, code, password }, ip) {
 
 export async function signOut(db, config, request) {
   const token = cookies(request)[COOKIE];
-  if (token) await db.query('DELETE FROM admin_sessions WHERE token_hash = $1', [hashSecret(token)]);
+  if (token)
+    await db.query('DELETE FROM admin_sessions WHERE token_hash = $1', [hashSecret(token)]);
   return cookie(config, '', 0);
 }
 

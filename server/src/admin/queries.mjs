@@ -32,48 +32,70 @@ export async function overview(db, now = new Date()) {
   const month = monthStart(now);
   const monthDay = chinaDay(month);
   const from = chinaDay(addDays(now, -29));
-  const [users, active, paid, revenue, cost, storage, dau, signups, daily, monthly, revenueByMonth] =
-    await Promise.all([
-      db.query('SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE created_at >= $1) AS month FROM users', [month]),
-      db.query(
-        `SELECT COUNT(DISTINCT user_id) FILTER (WHERE day > $1::date - 7) AS week,
+  const [
+    users,
+    active,
+    paid,
+    revenue,
+    cost,
+    storage,
+    dau,
+    signups,
+    daily,
+    monthly,
+    revenueByMonth,
+  ] = await Promise.all([
+    db.query(
+      'SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE created_at >= $1) AS month FROM users',
+      [month],
+    ),
+    db.query(
+      `SELECT COUNT(DISTINCT user_id) FILTER (WHERE day > $1::date - 7) AS week,
                 COUNT(DISTINCT user_id) FILTER (WHERE day <= $1::date - 7 AND day > $1::date - 14) AS before
            FROM user_activity WHERE day > $1::date - 14`,
-        [today],
-      ),
-      db.query(
-        `SELECT plan_id, COUNT(DISTINCT user_id) AS users FROM subscriptions
+      [today],
+    ),
+    db.query(
+      `SELECT plan_id, COUNT(DISTINCT user_id) AS users FROM subscriptions
           WHERE starts_at <= $1 AND ends_at > $1 AND cancelled_at IS NULL GROUP BY plan_id`,
-        [now],
-      ),
-      db.query('SELECT COALESCE(SUM(amount), 0) AS amount, COUNT(*) FILTER (WHERE amount > 0) AS paid FROM orders WHERE created_at >= $1', [month]),
-      db.query('SELECT COALESCE(SUM(cost_micros), 0) AS cost, COALESCE(SUM(points), 0) AS points FROM usage_daily WHERE day >= $1', [monthDay]),
-      db.query("SELECT COALESCE(SUM(size_bytes), 0) AS bytes FROM blobs WHERE status = 'complete' AND deleted_at IS NULL"),
-      db.query(
-        `SELECT to_char(day, 'YYYY-MM-DD') AS day, COUNT(*) AS users FROM user_activity WHERE day >= $1 GROUP BY day`,
-        [from],
-      ),
-      db.query(
-        `SELECT to_char((created_at AT TIME ZONE 'Asia/Shanghai')::date, 'YYYY-MM-DD') AS day, COUNT(*) AS users
+      [now],
+    ),
+    db.query(
+      'SELECT COALESCE(SUM(amount), 0) AS amount, COUNT(*) FILTER (WHERE amount > 0) AS paid FROM orders WHERE created_at >= $1',
+      [month],
+    ),
+    db.query(
+      'SELECT COALESCE(SUM(cost_micros), 0) AS cost, COALESCE(SUM(points), 0) AS points FROM usage_daily WHERE day >= $1',
+      [monthDay],
+    ),
+    db.query(
+      "SELECT COALESCE(SUM(size_bytes), 0) AS bytes FROM blobs WHERE status = 'complete' AND deleted_at IS NULL",
+    ),
+    db.query(
+      `SELECT to_char(day, 'YYYY-MM-DD') AS day, COUNT(*) AS users FROM user_activity WHERE day >= $1 GROUP BY day`,
+      [from],
+    ),
+    db.query(
+      `SELECT to_char((created_at AT TIME ZONE 'Asia/Shanghai')::date, 'YYYY-MM-DD') AS day, COUNT(*) AS users
            FROM users WHERE created_at >= $1 GROUP BY 1`,
-        [addDays(now, -31)],
-      ),
-      db.query(
-        `SELECT to_char(day, 'YYYY-MM-DD') AS day, model_id, SUM(points) AS points FROM usage_daily
+      [addDays(now, -31)],
+    ),
+    db.query(
+      `SELECT to_char(day, 'YYYY-MM-DD') AS day, model_id, SUM(points) AS points FROM usage_daily
           WHERE day >= $1 GROUP BY day, model_id`,
-        [from],
-      ),
-      db.query(
-        `SELECT to_char(day, 'YYYY-MM') AS month, SUM(cost_micros) AS cost FROM usage_daily
+      [from],
+    ),
+    db.query(
+      `SELECT to_char(day, 'YYYY-MM') AS month, SUM(cost_micros) AS cost FROM usage_daily
           WHERE day >= $1 GROUP BY 1`,
-        [chinaDay(monthStart(addDays(month, -160)))],
-      ),
-      db.query(
-        `SELECT to_char((created_at AT TIME ZONE 'Asia/Shanghai'), 'YYYY-MM') AS month, SUM(amount) AS amount
+      [chinaDay(monthStart(addDays(month, -160)))],
+    ),
+    db.query(
+      `SELECT to_char((created_at AT TIME ZONE 'Asia/Shanghai'), 'YYYY-MM') AS month, SUM(amount) AS amount
            FROM orders WHERE created_at >= $1 GROUP BY 1`,
-        [monthStart(addDays(month, -160))],
-      ),
-    ]);
+      [monthStart(addDays(month, -160))],
+    ),
+  ]);
   const days = [];
   for (let offset = 29; offset >= 0; offset -= 1) days.push(chinaDay(addDays(now, -offset)));
   const byDay = (rows, key) => new Map(rows.map((row) => [row.day, n(row[key])]));
@@ -159,9 +181,19 @@ async function alerts(db, now) {
   for (const model of models.filter((item) => item.active)) {
     const { margin } = typical(model);
     if (margin === null)
-      out.push({ level: 'bad', title: `${model.name} 已上架但没有售价`, detail: '用户使用它不会扣点数', action: { label: '设置价格', view: 'model', id: model.id } });
+      out.push({
+        level: 'bad',
+        title: `${model.name} 已上架但没有售价`,
+        detail: '用户使用它不会扣点数',
+        action: { label: '设置价格', view: 'model', id: model.id },
+      });
     else if (margin < MIN_MARGIN)
-      out.push({ level: 'warn', title: `${model.name} 的毛利率 ${margin}%`, detail: `低于 ${MIN_MARGIN}%`, action: { label: '调整价格', view: 'model', id: model.id } });
+      out.push({
+        level: 'warn',
+        title: `${model.name} 的毛利率 ${margin}%`,
+        detail: `低于 ${MIN_MARGIN}%`,
+        action: { label: '调整价格', view: 'model', id: model.id },
+      });
   }
   const batches = await db.query(
     `SELECT b.id, b.name, b.count, COUNT(c.used_by) AS used FROM redeem_batches b LEFT JOIN redeem_codes c ON c.batch_id = b.id
@@ -170,7 +202,12 @@ async function alerts(db, now) {
     [now, addDays(now, 7)],
   );
   for (const row of batches.rows)
-    out.push({ level: 'info', title: `兑换码“${row.name}”7 天内到期`, detail: `已兑换 ${n(row.used)} / ${n(row.count)}`, action: { label: '查看', view: 'codes' } });
+    out.push({
+      level: 'info',
+      title: `兑换码“${row.name}”7 天内到期`,
+      detail: `已兑换 ${n(row.used)} / ${n(row.count)}`,
+      action: { label: '查看', view: 'codes' },
+    });
   return out;
 }
 
@@ -214,7 +251,9 @@ function userRow(row, names, planList) {
 }
 
 export async function users(db, query, now = new Date()) {
-  const q = String(query.q ?? '').trim().slice(0, 40);
+  const q = String(query.q ?? '')
+    .trim()
+    .slice(0, 40);
   const plan = String(query.plan ?? 'all');
   const status = String(query.status ?? 'all');
   const limit = Math.min(200, Math.max(1, Number(query.limit) || 50));
@@ -223,13 +262,20 @@ export async function users(db, query, now = new Date()) {
       AND ($3 = 'all' OR COALESCE(sub.plan_id, 'free') = $3)
       AND ($4 = 'all' OR u.status = $4)`;
   const params = [now, q, plan, status];
-  const total = await db.query(`SELECT COUNT(*) AS total FROM users u ${currentSubscription} ${where}`, params);
+  const total = await db.query(
+    `SELECT COUNT(*) AS total FROM users u ${currentSubscription} ${where}`,
+    params,
+  );
   const page = await db.query(
     `SELECT u.id FROM users u ${currentSubscription} ${where}
       ORDER BY u.last_active_at DESC NULLS LAST, u.created_at DESC LIMIT ${limit} OFFSET ${offset}`,
     params,
   );
-  await settle(db, page.rows.map((row) => row.id), now);
+  await settle(
+    db,
+    page.rows.map((row) => row.id),
+    now,
+  );
   const rows = await db.query(
     `SELECT ${userColumns} FROM users u ${currentSubscription}
       WHERE u.id = ANY($3) ORDER BY u.last_active_at DESC NULLS LAST, u.created_at DESC`,
@@ -237,28 +283,33 @@ export async function users(db, query, now = new Date()) {
   );
   const names = await planNames(db);
   const planList = await allPlans(db);
-  return { total: n(total.rows[0].total), users: rows.rows.map((row) => userRow(row, names, planList)) };
+  return {
+    total: n(total.rows[0].total),
+    users: rows.rows.map((row) => userRow(row, names, planList)),
+  };
 }
 
 export async function userDetail(db, userId, now = new Date()) {
-  const found = await db.query(`SELECT ${userColumns} FROM users u ${currentSubscription} WHERE u.id = $3`, [
-    now,
-    chinaDay(monthStart(now)),
-    userId,
-  ]);
+  const found = await db.query(
+    `SELECT ${userColumns} FROM users u ${currentSubscription} WHERE u.id = $3`,
+    [now, chinaDay(monthStart(now)), userId],
+  );
   if (!found.rows[0]) return null;
   const account = await summary(db, userId, (plan) => effectiveLimits(db, userId, plan, now), now);
   const names = await planNames(db);
-  const [subscriptions, grants, ledger, usage, projects, devices, sessions, limits, audit] = await Promise.all([
-    db.query(
-      `SELECT plan_id, starts_at, ends_at, source, cancelled_at, created_at FROM subscriptions
+  const [subscriptions, grants, ledger, usage, projects, devices, sessions, limits, audit] =
+    await Promise.all([
+      db.query(
+        `SELECT plan_id, starts_at, ends_at, source, cancelled_at, created_at FROM subscriptions
         WHERE user_id = $1 ORDER BY starts_at DESC LIMIT 20`,
-      [userId],
-    ),
-    db.query('SELECT * FROM credit_grants WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50', [userId]),
-    // Usage is shown per day; everything else row by row.
-    db.query(
-      `SELECT * FROM (
+        [userId],
+      ),
+      db.query('SELECT * FROM credit_grants WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50', [
+        userId,
+      ]),
+      // Usage is shown per day; everything else row by row.
+      db.query(
+        `SELECT * FROM (
          SELECT MAX(created_at) AS at, to_char((created_at AT TIME ZONE 'Asia/Shanghai')::date, 'YYYY-MM-DD') AS day,
                 SUM(delta) AS delta, 'usage' AS reason, COUNT(DISTINCT usage_id) AS requests, NULL AS note, NULL AS admin
            FROM credit_ledger WHERE user_id = $1 AND reason IN ('usage', 'debt') AND created_at > $2
@@ -268,32 +319,35 @@ export async function userDetail(db, userId, now = new Date()) {
            FROM credit_ledger l LEFT JOIN users a ON a.id = l.admin_id
           WHERE l.user_id = $1 AND l.reason NOT IN ('usage', 'debt') AND l.created_at > $2
        ) entries ORDER BY at DESC LIMIT 120`,
-      [userId, addDays(now, -90)],
-    ),
-    usageByDay(db, userId, 30, now),
-    db.query(
-      `SELECT p.id, p.name, m.role, p.owner_id = $1 AS owned,
+        [userId, addDays(now, -90)],
+      ),
+      usageByDay(db, userId, 30, now),
+      db.query(
+        `SELECT p.id, p.name, m.role, p.owner_id = $1 AS owned,
               (SELECT COUNT(*) FROM project_members x WHERE x.project_id = p.id) AS members,
               (SELECT COALESCE(SUM(size_bytes), 0) FROM blobs b WHERE b.project_id = p.id AND b.status = 'complete' AND b.deleted_at IS NULL) AS bytes,
               (SELECT MAX(updated_at) FROM sync_entities e WHERE e.project_id = p.id) AS synced_at
          FROM project_members m JOIN projects p ON p.id = m.project_id
         WHERE m.user_id = $1 ORDER BY synced_at DESC NULLS LAST`,
-      [userId],
-    ),
-    db.query(
-      `SELECT DISTINCT ON (device_id) id, device_name, created_at,
+        [userId],
+      ),
+      db.query(
+        `SELECT DISTINCT ON (device_id) id, device_name, created_at,
               MAX(last_used_at) OVER (PARTITION BY device_id) AS last_used_at
          FROM model_tokens WHERE user_id = $1 AND revoked_at IS NULL
         ORDER BY device_id, created_at DESC`,
-      [userId],
-    ),
-    db.query('SELECT COUNT(*) AS count, MAX(created_at) AS last FROM refresh_tokens WHERE user_id = $1 AND expires_at > NOW()', [userId]),
-    db.query('SELECT * FROM user_limits WHERE user_id = $1', [userId]),
-    db.query(
-      `SELECT * FROM admin_audit WHERE target_type = 'user' AND target_id = $1 ORDER BY created_at DESC LIMIT 50`,
-      [userId],
-    ),
-  ]);
+        [userId],
+      ),
+      db.query(
+        'SELECT COUNT(*) AS count, MAX(created_at) AS last FROM refresh_tokens WHERE user_id = $1 AND expires_at > NOW()',
+        [userId],
+      ),
+      db.query('SELECT * FROM user_limits WHERE user_id = $1', [userId]),
+      db.query(
+        `SELECT * FROM admin_audit WHERE target_type = 'user' AND target_id = $1 ORDER BY created_at DESC LIMIT 50`,
+        [userId],
+      ),
+    ]);
   const { models } = await catalog(db);
   const modelNames = new Map(models.map((model) => [model.id, model.name]));
   const limit = limits.rows[0];
@@ -317,7 +371,10 @@ export async function userDetail(db, userId, now = new Date()) {
       note: row.note ?? '',
       admin: row.admin ? maskPhone(row.admin) : '',
     })),
-    usage: { ...usage, models: usage.models.map((item) => ({ ...item, name: modelNames.get(item.id) ?? item.id })) },
+    usage: {
+      ...usage,
+      models: usage.models.map((item) => ({ ...item, name: modelNames.get(item.id) ?? item.id })),
+    },
     projects: projects.rows.map((row) => ({
       id: row.id,
       name: row.name,
@@ -374,7 +431,12 @@ async function inferTeams(db) {
   );
   const projects = new Map();
   for (const row of rows.rows) {
-    const project = projects.get(row.id) ?? { id: row.id, name: row.name, ownerId: row.owner_id, roles: {} };
+    const project = projects.get(row.id) ?? {
+      id: row.id,
+      name: row.name,
+      ownerId: row.owner_id,
+      roles: {},
+    };
     project.roles[row.user_id] = row.role;
     projects.set(row.id, project);
   }
@@ -401,7 +463,8 @@ async function inferTeams(db) {
   }
   return [...teams.values()].map((team) => {
     const owned = new Map();
-    for (const project of team.projects) owned.set(project.ownerId, (owned.get(project.ownerId) ?? 0) + 1);
+    for (const project of team.projects)
+      owned.set(project.ownerId, (owned.get(project.ownerId) ?? 0) + 1);
     const ownerId = [...owned.entries()].sort((a, b) => b[1] - a[1])[0][0];
     return { id: ownerId, ownerId, projects: team.projects, members: [...team.members] };
   });
@@ -467,7 +530,12 @@ async function describeTeams(db, teams, now) {
       }),
       bytes: team.projects.reduce((sum, project) => sum + (size.get(project.id) ?? 0), 0),
       points: memberList.reduce((sum, member) => sum + member.points, 0),
-      lastActiveAt: memberList.map((member) => member.lastActiveAt).filter(Boolean).sort().at(-1) ?? null,
+      lastActiveAt:
+        memberList
+          .map((member) => member.lastActiveAt)
+          .filter(Boolean)
+          .sort()
+          .at(-1) ?? null,
     };
   });
 }
@@ -480,7 +548,9 @@ export async function teams(db, now = new Date()) {
 const DOMAIN_NAMES = { library: '文献', code: '代码', doc: '文档', asset: '笔记图片' };
 
 export async function teamDetail(db, teamId, now = new Date()) {
-  const team = (await inferTeams(db)).find((item) => item.id === teamId || item.members.includes(teamId));
+  const team = (await inferTeams(db)).find(
+    (item) => item.id === teamId || item.members.includes(teamId),
+  );
   if (!team) return null;
   const [described] = await describeTeams(db, [team], now);
   const projectIds = team.projects.map((project) => project.id);
@@ -499,7 +569,9 @@ export async function teamDetail(db, teamId, now = new Date()) {
         WHERE project_id = ANY($1) AND NOT deleted AND size_bytes IS NOT NULL GROUP BY project_id, domain`,
       [projectIds],
     ),
-    db.query('SELECT project_id, phone, role FROM project_invitations WHERE project_id = ANY($1)', [projectIds]),
+    db.query('SELECT project_id, phone, role FROM project_invitations WHERE project_id = ANY($1)', [
+      projectIds,
+    ]),
     currentPlan(db, team.ownerId, now),
   ]);
   const days = [];
@@ -515,10 +587,19 @@ export async function teamDetail(db, teamId, now = new Date()) {
   }
   return {
     ...described,
-    ownerLimits: { maxMembers: ownerPlan.plan.maxMembers, storageBytes: ownerPlan.plan.storageBytes },
+    ownerLimits: {
+      maxMembers: ownerPlan.plan.maxMembers,
+      storageBytes: ownerPlan.plan.storageBytes,
+    },
     days,
-    heat: described.members.map((member) => days.map((day) => heat.get(`${member.id}|${day}`) ?? 0)),
-    composition: described.projects.map((project) => ({ id: project.id, name: project.name, parts: composition.get(project.id) ?? {} })),
+    heat: described.members.map((member) =>
+      days.map((day) => heat.get(`${member.id}|${day}`) ?? 0),
+    ),
+    composition: described.projects.map((project) => ({
+      id: project.id,
+      name: project.name,
+      parts: composition.get(project.id) ?? {},
+    })),
     invites: invites.rows.map((row) => ({
       project: team.projects.find((project) => project.id === row.project_id)?.name ?? '',
       phone: maskPhone(row.phone),
@@ -554,8 +635,16 @@ export async function usageReport(db, query, now = new Date()) {
   let rows;
   if (group === 'model') {
     const { models } = await catalog(db);
-    const result = await db.query(`SELECT model_id, ${sums} FROM usage_daily WHERE day >= $1 GROUP BY model_id ORDER BY points DESC`, [from]);
-    rows = result.rows.map((row) => view(row, { id: row.model_id, name: models.find((m) => m.id === row.model_id)?.name ?? row.model_id }));
+    const result = await db.query(
+      `SELECT model_id, ${sums} FROM usage_daily WHERE day >= $1 GROUP BY model_id ORDER BY points DESC`,
+      [from],
+    );
+    rows = result.rows.map((row) =>
+      view(row, {
+        id: row.model_id,
+        name: models.find((m) => m.id === row.model_id)?.name ?? row.model_id,
+      }),
+    );
   } else if (group === 'plan') {
     const names = await planNames(db);
     const result = await db.query(
@@ -564,7 +653,13 @@ export async function usageReport(db, query, now = new Date()) {
         WHERE d.day >= $1 GROUP BY 1 ORDER BY points DESC`,
       [from, now],
     );
-    rows = result.rows.map((row) => view(row, { id: row.plan_id, name: names.get(row.plan_id) ?? row.plan_id, users: n(row.users) }));
+    rows = result.rows.map((row) =>
+      view(row, {
+        id: row.plan_id,
+        name: names.get(row.plan_id) ?? row.plan_id,
+        users: n(row.users),
+      }),
+    );
   } else {
     const result = await db.query(
       `SELECT d.user_id, u.phone, u.nickname, ${sums.replace(/SUM\((\w+)\)/g, 'SUM(d.$1)')}
@@ -572,13 +667,24 @@ export async function usageReport(db, query, now = new Date()) {
         GROUP BY d.user_id, u.phone, u.nickname ORDER BY points DESC LIMIT 500`,
       [from],
     );
-    const perUser = result.rows.map((row) => view(row, { id: row.user_id, name: displayName(row), phone: maskPhone(row.phone) }));
+    const perUser = result.rows.map((row) =>
+      view(row, { id: row.user_id, name: displayName(row), phone: maskPhone(row.phone) }),
+    );
     if (group === 'user') rows = perUser.slice(0, 50);
     else {
       const byUser = new Map(perUser.map((row) => [row.id, row]));
       rows = (await teams(db, now))
         .map((team) => {
-          const sum = { requests: 0, input: 0, cached: 0, output: 0, points: 0, cost: 0, estimated: 0, errors: 0 };
+          const sum = {
+            requests: 0,
+            input: 0,
+            cached: 0,
+            output: 0,
+            points: 0,
+            cost: 0,
+            estimated: 0,
+            errors: 0,
+          };
           for (const member of team.members) {
             const row = byUser.get(member.id);
             if (row) for (const key of Object.keys(sum)) sum[key] += row[key];
@@ -589,7 +695,8 @@ export async function usageReport(db, query, now = new Date()) {
     }
   }
   const dayList = [];
-  for (let offset = days - 1; offset >= 0; offset -= 1) dayList.push(chinaDay(addDays(now, -offset)));
+  for (let offset = days - 1; offset >= 0; offset -= 1)
+    dayList.push(chinaDay(addDays(now, -offset)));
   const byDay = new Map();
   for (const row of daily.rows) {
     const entry = byDay.get(row.day) ?? {};
@@ -608,9 +715,10 @@ export async function usageReport(db, query, now = new Date()) {
 /** Per-model points over 30 days and per-channel health over 24 hours. */
 export async function modelStats(db, now = new Date()) {
   const [points, health] = await Promise.all([
-    db.query('SELECT model_id, SUM(points) AS points FROM usage_daily WHERE day >= $1 GROUP BY model_id', [
-      chinaDay(addDays(now, -29)),
-    ]),
+    db.query(
+      'SELECT model_id, SUM(points) AS points FROM usage_daily WHERE day >= $1 GROUP BY model_id',
+      [chinaDay(addDays(now, -29))],
+    ),
     db.query(
       `SELECT channel_id, COUNT(*) AS requests, COUNT(*) FILTER (WHERE status = 'error') AS errors,
               percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms) AS p50
@@ -623,7 +731,11 @@ export async function modelStats(db, now = new Date()) {
     channels: Object.fromEntries(
       health.rows.map((row) => [
         row.channel_id,
-        { requests: n(row.requests), errorRate: n(row.errors) / Math.max(1, n(row.requests)), p50: Math.round(n(row.p50)) },
+        {
+          requests: n(row.requests),
+          errorRate: n(row.errors) / Math.max(1, n(row.requests)),
+          p50: Math.round(n(row.p50)),
+        },
       ]),
     ),
   };

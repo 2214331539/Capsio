@@ -84,7 +84,8 @@ export async function catalog(db) {
 
 /** How much a typical request costs next to the default model, e.g. "2.7×". */
 export function multiplier(model, models) {
-  const base = models.find((item) => item.isDefault && item.active) ?? models.find((item) => item.active);
+  const base =
+    models.find((item) => item.isDefault && item.active) ?? models.find((item) => item.active);
   const own = typical(model).sale;
   const reference = base ? typical(base).sale : 0;
   if (!reference || !own) return '1×';
@@ -112,7 +113,13 @@ export async function importFromEnvironment(db, config) {
   await db.query(
     `INSERT INTO channels(id, name, endpoint, chat_endpoint, key_cipher, key_hint)
      VALUES ($1, '默认渠道', $2, $3, $4, $5)`,
-    [channelId, official.endpoint, official.chatEndpoint || null, sealKey(config, official.apiKey), keyHint(official.apiKey)],
+    [
+      channelId,
+      official.endpoint,
+      official.chatEndpoint || null,
+      sealKey(config, official.apiKey),
+      keyHint(official.apiKey),
+    ],
   );
   const listed = (official.models ?? [])
     .map((item) => (typeof item === 'string' ? { id: item } : item))
@@ -123,7 +130,13 @@ export async function importFromEnvironment(db, config) {
     await db.query(
       `INSERT INTO models(id, name, upstream, channel_id, plans, active, is_default, sort)
        VALUES ($1, $2, $1, $3, '{}', FALSE, $4, $5) ON CONFLICT (id) DO NOTHING`,
-      [item.id.trim(), String(item.name || item.id).trim(), channelId, item.id === official.defaultModel, index],
+      [
+        item.id.trim(),
+        String(item.name || item.id).trim(),
+        channelId,
+        item.id === official.defaultModel,
+        index,
+      ],
     );
   }
   forgetModels();

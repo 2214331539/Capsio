@@ -9,7 +9,8 @@ import { chinaDay } from './billing/plans.mjs';
 
 export const MODEL_TOKEN_PREFIX = 'sfm_';
 
-export const newModelToken = () => MODEL_TOKEN_PREFIX + crypto.randomBytes(32).toString('base64url');
+export const newModelToken = () =>
+  MODEL_TOKEN_PREFIX + crypto.randomBytes(32).toString('base64url');
 
 // Account status is read on every request; a short cache keeps that cheap and
 // admin changes clear it at once.
@@ -21,7 +22,9 @@ export function forgetStatus(userId) {
 async function accountStatus(db, userId) {
   const cached = statusCache.get(userId);
   if (cached && cached.at > Date.now() - 20_000) return cached;
-  const result = await db.query('SELECT status, disabled_reason FROM users WHERE id = $1', [userId]);
+  const result = await db.query('SELECT status, disabled_reason FROM users WHERE id = $1', [
+    userId,
+  ]);
   const entry = {
     at: Date.now(),
     status: result.rows[0]?.status ?? 'missing',
@@ -48,10 +51,10 @@ export function noteActivity(db, userId) {
   if (last && last.day === day && now - last.at < 5 * 60_000) return;
   seen.set(userId, { day, at: now });
   if (seen.size > 50_000) seen.clear();
-  db.query(
-    `INSERT INTO user_activity(user_id, day) VALUES ($1, $2) ON CONFLICT DO NOTHING;`,
-    [userId, day],
-  )
+  db.query(`INSERT INTO user_activity(user_id, day) VALUES ($1, $2) ON CONFLICT DO NOTHING;`, [
+    userId,
+    day,
+  ])
     .then(() => db.query('UPDATE users SET last_active_at = NOW() WHERE id = $1', [userId]))
     .catch((error) => console.error('activity', error.message));
 }

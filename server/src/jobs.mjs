@@ -11,9 +11,9 @@ const REAP_BATCH_LIMIT = 200;
 function hasOssConfig(config) {
   return Boolean(
     config?.oss?.endpoint &&
-      config?.oss?.bucket &&
-      config?.oss?.accessKeyId &&
-      config?.oss?.accessKeySecret,
+    config?.oss?.bucket &&
+    config?.oss?.accessKeyId &&
+    config?.oss?.accessKeySecret,
   );
 }
 

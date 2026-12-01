@@ -84,7 +84,9 @@ test('upload signatures include the content type', () => {
 });
 
 test('upload signatures bind exact Content-Length via x-oss-additional-headers', () => {
-  const urlA = new URL(signedUploadUrl(config, 'projects/p1/blobs/hash', 'application/pdf', 1000, 128));
+  const urlA = new URL(
+    signedUploadUrl(config, 'projects/p1/blobs/hash', 'application/pdf', 1000, 128),
+  );
   const urlB = new URL(
     signedUploadUrl(config, 'projects/p1/blobs/hash', 'application/pdf', 1000, 5_000_000_000),
   );
@@ -94,7 +96,9 @@ test('upload signatures bind exact Content-Length via x-oss-additional-headers',
     urlB.searchParams.get('x-oss-signature'),
   );
   // Empty files (0 bytes) bind Content-Length: 0 cleanly; invalid lengths throw.
-  const emptyUrl = new URL(signedUploadUrl(config, 'projects/p1/blobs/empty', 'text/plain', 1000, 0));
+  const emptyUrl = new URL(
+    signedUploadUrl(config, 'projects/p1/blobs/empty', 'text/plain', 1000, 0),
+  );
   assert.equal(emptyUrl.searchParams.get('x-oss-additional-headers'), 'content-length');
   assert.throws(() => signedUploadUrl(config, 'projects/p1/blobs/bad', 'text/plain', 1000, -1));
 

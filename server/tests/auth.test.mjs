@@ -90,7 +90,11 @@ after(async () => {
 
 test('registering sets a password that signs in on its own', options, async () => {
   const phone = '13900000001';
-  const weak = await post('/v1/auth/register', { phone, code: await code(phone), password: 'short' });
+  const weak = await post('/v1/auth/register', {
+    phone,
+    code: await code(phone),
+    password: 'short',
+  });
   assert.equal(weak.status, 400);
   const created = await post('/v1/auth/register', {
     phone,
@@ -114,18 +118,26 @@ test('registering sets a password that signs in on its own', options, async () =
   assert.match(wrong.body.error, /手机号或密码不正确/);
 });
 
-test('an SMS-only account is told to use a code, and can register a password', options, async () => {
-  const phone = '13900000002';
-  const viaCode = await post('/v1/auth/login', { phone, code: await code(phone) });
-  assert.equal(viaCode.status, 200);
-  assert.equal((await me(viaCode.body.accessToken)).hasPassword, false);
-  const noPassword = await post('/v1/auth/password-login', { phone, password: 'whatever2026' });
-  assert.equal(noPassword.status, 400);
-  assert.match(noPassword.body.error, /还没有设置密码/);
-  const set = await post('/v1/auth/register', { phone, code: await code(phone), password: 'paper12345' });
-  assert.equal(set.status, 200);
-  assert.equal(set.body.user.id, viaCode.body.user.id, 'the same account keeps its projects');
-});
+test(
+  'an SMS-only account is told to use a code, and can register a password',
+  options,
+  async () => {
+    const phone = '13900000002';
+    const viaCode = await post('/v1/auth/login', { phone, code: await code(phone) });
+    assert.equal(viaCode.status, 200);
+    assert.equal((await me(viaCode.body.accessToken)).hasPassword, false);
+    const noPassword = await post('/v1/auth/password-login', { phone, password: 'whatever2026' });
+    assert.equal(noPassword.status, 400);
+    assert.match(noPassword.body.error, /还没有设置密码/);
+    const set = await post('/v1/auth/register', {
+      phone,
+      code: await code(phone),
+      password: 'paper12345',
+    });
+    assert.equal(set.status, 200);
+    assert.equal(set.body.user.id, viaCode.body.user.id, 'the same account keeps its projects');
+  },
+);
 
 test('resetting the password signs out other devices', options, async () => {
   const phone = '13900000003';
@@ -148,15 +160,24 @@ test('resetting the password signs out other devices', options, async () => {
   assert.equal(reset.status, 200);
   const stale = await post('/v1/auth/refresh', { refreshToken: created.body.refreshToken });
   assert.equal(stale.status, 401);
-  assert.equal((await post('/v1/auth/password-login', { phone, password: 'first12345' })).status, 400);
-  assert.equal((await post('/v1/auth/password-login', { phone, password: 'second12345' })).status, 200);
+  assert.equal(
+    (await post('/v1/auth/password-login', { phone, password: 'first12345' })).status,
+    400,
+  );
+  assert.equal(
+    (await post('/v1/auth/password-login', { phone, password: 'second12345' })).status,
+    200,
+  );
 });
 
 test('too many wrong passwords pause password sign-in for that number', options, async () => {
   const phone = '13900000004';
   await post('/v1/auth/register', { phone, code: await code(phone), password: 'right12345' });
   for (let i = 0; i < 10; i++)
-    assert.equal((await post('/v1/auth/password-login', { phone, password: 'wrong12345' })).status, 400);
+    assert.equal(
+      (await post('/v1/auth/password-login', { phone, password: 'wrong12345' })).status,
+      400,
+    );
   const paused = await post('/v1/auth/password-login', { phone, password: 'right12345' });
   assert.equal(paused.status, 429);
 });

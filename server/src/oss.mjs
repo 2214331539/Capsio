@@ -70,7 +70,9 @@ function sign(config, method, key, now, { contentType = '', contentLength = null
     signedAdditional.push('content-length');
     headerEntries.push(['content-length', String(contentLength)]);
   }
-  const cleanType = String(contentType ?? '').replace(/[\r\n]+/g, ' ').trim();
+  const cleanType = String(contentType ?? '')
+    .replace(/[\r\n]+/g, ' ')
+    .trim();
   if (cleanType) {
     headerEntries.push(['content-type', cleanType]);
   }

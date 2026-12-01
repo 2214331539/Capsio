@@ -4,6 +4,7 @@
 import crypto from 'node:crypto';
 import { body, fail, send } from '../http.mjs';
 import { hashSecret } from '../jwt.mjs';
+import { createRateLimiter } from '../rate-limit.mjs';
 import { caller, newModelToken } from '../auth.mjs';
 import { currentPlan } from './plans.mjs';
 import { availableTo, catalog, multiplier } from './models.mjs';
@@ -11,15 +12,13 @@ import { effectiveLimits } from './limits.mjs';
 import { isModelPath, proxyModel } from './proxy.mjs';
 import { redeem, summary, usageByDay } from './account.mjs';
 
-const redeemTries = new Map();
+const redeemTries = createRateLimiter({ windowMs: 10 * 60_000, maxKeys: 10_000 });
 // Model tokens a device keeps valid at once (see /v1/model-tokens).
 export const KEPT_TOKENS = 3;
 function limitRedeem(userId) {
-  const now = Date.now();
-  const recent = (redeemTries.get(userId) ?? []).filter((at) => now - at < 10 * 60_000);
-  if (recent.length >= 10) throw fail(429, '兑换尝试过多，请 10 分钟后再试。');
-  recent.push(now);
-  redeemTries.set(userId, recent);
+  if (!redeemTries.take(userId, 10).allowed) {
+    throw fail(429, '兑换尝试过多，请 10 分钟后再试。');
+  }
 }
 
 /** Answers billing and model routes; returns false for any other path. */
@@ -55,11 +54,7 @@ export async function handleBilling(request, response, context, path, url) {
   }
   if (method === 'GET' && path === '/v1/billing/summary') {
     const who = await caller(request, context, { models: true });
-    send(
-      response,
-      200,
-      await summary(db, who.sub, (plan) => effectiveLimits(db, who.sub, plan)),
-    );
+    send(response, 200, await summary(db, who.sub, (plan) => effectiveLimits(db, who.sub, plan)));
     return true;
   }
   if (method === 'GET' && path === '/v1/billing/usage') {
@@ -81,8 +76,13 @@ export async function handleBilling(request, response, context, path, url) {
   if (path === '/v1/model-tokens' && method === 'POST') {
     const who = await caller(request, context);
     const input = await body(request, 4096);
-    const deviceId = String(input.deviceId ?? '').trim().slice(0, 80);
-    const deviceName = String(input.deviceName ?? '').trim().slice(0, 120) || '未命名设备';
+    const deviceId = String(input.deviceId ?? '')
+      .trim()
+      .slice(0, 80);
+    const deviceName =
+      String(input.deviceName ?? '')
+        .trim()
+        .slice(0, 120) || '未命名设备';
     if (!deviceId) throw fail(400, '缺少设备标识。');
     const token = newModelToken();
     const id = crypto.randomUUID();

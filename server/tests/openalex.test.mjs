@@ -8,7 +8,11 @@ test('works requests go to OpenAlex with the key, and nothing else does', () => 
   assert.equal(target.origin, 'https://api.openalex.org');
   assert.equal(target.pathname, '/works');
   assert.equal(target.searchParams.get('filter'), 'cites:W1|W2');
-  assert.equal(target.searchParams.get('api_key'), 'ours', 'the caller cannot pass a key of its own');
+  assert.equal(
+    target.searchParams.get('api_key'),
+    'ours',
+    'the caller cannot pass a key of its own',
+  );
   assert.equal(
     upstreamUrl('/v1/openalex/works/https://doi.org/10.1/abc', new URLSearchParams(), 'k').href,
     'https://api.openalex.org/works/https://doi.org/10.1/abc?api_key=k',

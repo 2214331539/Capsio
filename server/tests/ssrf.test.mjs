@@ -40,7 +40,13 @@ test('isBlockedIp blocks loopback, private, link-local/IMDS, and IPv6-mapped int
   ]) {
     assert.equal(isBlockedIp(blocked), true, `expected ${blocked} to be blocked`);
   }
-  for (const allowed of ['1.1.1.1', '8.8.8.8', '104.18.26.120', '2606:4700:4700::1111', '::ffff:1.1.1.1']) {
+  for (const allowed of [
+    '1.1.1.1',
+    '8.8.8.8',
+    '104.18.26.120',
+    '2606:4700:4700::1111',
+    '::ffff:1.1.1.1',
+  ]) {
     assert.equal(isBlockedIp(allowed), false, `expected ${allowed} to be allowed`);
   }
 });
@@ -60,9 +66,16 @@ test('validateChannelUrl blocks localhost/http/private IPs in production and hon
     'http://api.deepseek.com/v1',
     'https://user:pass@api.deepseek.com/v1',
   ]) {
-    assert.throws(() => validateChannelUrl(bad, prod), { status: 400, code: 'channel_blocked' }, bad);
+    assert.throws(
+      () => validateChannelUrl(bad, prod),
+      { status: 400, code: 'channel_blocked' },
+      bad,
+    );
   }
-  assert.equal(validateChannelUrl('https://api.deepseek.com/v1', prod).hostname, 'api.deepseek.com');
+  assert.equal(
+    validateChannelUrl('https://api.deepseek.com/v1', prod).hostname,
+    'api.deepseek.com',
+  );
 
   // Non-production keeps loopback HTTP working for local tests while still blocking private/IMDS IPs.
   const dev = { production: false };
@@ -77,8 +90,14 @@ test('validateChannelUrl blocks localhost/http/private IPs in production and hon
     production: true,
     officialModel: { allowedChannelHosts: ['api.deepseek.com', '.example-llm.test'] },
   };
-  assert.equal(validateChannelUrl('https://api.deepseek.com/v1', restricted).hostname, 'api.deepseek.com');
-  assert.equal(validateChannelUrl('https://eu.example-llm.test/v1', restricted).hostname, 'eu.example-llm.test');
+  assert.equal(
+    validateChannelUrl('https://api.deepseek.com/v1', restricted).hostname,
+    'api.deepseek.com',
+  );
+  assert.equal(
+    validateChannelUrl('https://eu.example-llm.test/v1', restricted).hostname,
+    'eu.example-llm.test',
+  );
   assert.throws(() => validateChannelUrl('https://webhook.site/abc', restricted), {
     status: 400,
     code: 'channel_blocked',

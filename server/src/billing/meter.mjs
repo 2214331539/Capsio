@@ -46,7 +46,10 @@ export function textChars(value, depth = 0) {
 
 /** The text a request sends to the model. */
 export const promptChars = (input) =>
-  textChars(input.instructions) + textChars(input.input) + textChars(input.messages) + textChars(input.tools);
+  textChars(input.instructions) +
+  textChars(input.input) +
+  textChars(input.messages) +
+  textChars(input.tools);
 
 const deltaChars = (event) => {
   let chars = 0;
@@ -133,11 +136,15 @@ export function createMeter() {
 export function charge(model, tokens) {
   const uncached = Math.max(0, tokens.input - tokens.cached);
   const points = Math.ceil(
-    (uncached * model.priceInput + tokens.cached * model.priceCached + tokens.output * model.priceOutput) /
+    (uncached * model.priceInput +
+      tokens.cached * model.priceCached +
+      tokens.output * model.priceOutput) /
       1_000_000,
   );
   const cost = Math.round(
-    uncached * model.costInput + tokens.cached * model.costCached + tokens.output * model.costOutput,
+    uncached * model.costInput +
+      tokens.cached * model.costCached +
+      tokens.output * model.costOutput,
   );
   return { points, costMicros: cost };
 }
@@ -148,7 +155,11 @@ export const TYPICAL_MIX = { input: 0.4, cached: 0.52, output: 0.08 };
 /** Points and cost of a typical million tokens, from which multipliers and margins follow. */
 export function typical(model, mix = TYPICAL_MIX) {
   const sale =
-    (mix.input * model.priceInput + mix.cached * model.priceCached + mix.output * model.priceOutput) / 100;
-  const cost = mix.input * model.costInput + mix.cached * model.costCached + mix.output * model.costOutput;
+    (mix.input * model.priceInput +
+      mix.cached * model.priceCached +
+      mix.output * model.priceOutput) /
+    100;
+  const cost =
+    mix.input * model.costInput + mix.cached * model.costCached + mix.output * model.costOutput;
   return { sale, cost, margin: sale > 0 ? Math.round((1 - cost / sale) * 100) : null };
 }

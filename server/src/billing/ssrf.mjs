@@ -15,7 +15,9 @@ const BLOCKED_HOSTNAMES = new Set([
 const BLOCKED_SUFFIXES = ['.localhost', '.local', '.internal', '.localdomain', '.home.arpa'];
 
 function normalizeHost(hostname) {
-  let host = String(hostname ?? '').trim().toLowerCase();
+  let host = String(hostname ?? '')
+    .trim()
+    .toLowerCase();
   if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
   const zone = host.indexOf('%');
   if (zone !== -1) host = host.slice(0, zone);

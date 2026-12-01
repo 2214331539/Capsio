@@ -9,7 +9,13 @@ export function hashSecret(value) {
   return crypto.createHash('sha256').update(value).digest('hex');
 }
 
-export function signToken(payload, secret, ttlSeconds, issuer, now = Math.floor(Date.now() / 1000)) {
+export function signToken(
+  payload,
+  secret,
+  ttlSeconds,
+  issuer,
+  now = Math.floor(Date.now() / 1000),
+) {
   const header = encode({ alg: 'HS256', typ: 'JWT' });
   const body = encode({ ...payload, iss: issuer, iat: now, exp: now + ttlSeconds });
   const input = `${header}.${body}`;
@@ -28,7 +34,11 @@ export function verifyToken(token, secret, issuer, now = Math.floor(Date.now() /
     throw new Error('Invalid token');
   }
   const payload = decode(parts[1]);
-  if ((payload.iss !== issuer && payload.iss !== RENAMED[issuer]) || !payload.sub || Number(payload.exp) <= now) {
+  if (
+    (payload.iss !== issuer && payload.iss !== RENAMED[issuer]) ||
+    !payload.sub ||
+    Number(payload.exp) <= now
+  ) {
     throw new Error('Expired token');
   }
   return payload;

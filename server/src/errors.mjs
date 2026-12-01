@@ -5,11 +5,11 @@
 import crypto from 'node:crypto';
 import { bearer, fail } from './http.mjs';
 import { verifyToken } from './jwt.mjs';
+import { createRateLimiter } from './rate-limit.mjs';
 
 const LIMITS = { message: 1000, stack: 8000, source: 120, page: 80, version: 40, platform: 40 };
-const WINDOW = 10 * 60_000;
 const PER_WINDOW = 30;
-const recent = new Map();
+const reports = createRateLimiter({ windowMs: 10 * 60_000, maxKeys: 10_000 });
 
 /** "C:\Users\li\…", "/Users/li/…" and "/home/li/…" with the account name blanked. */
 export function scrub(text) {
@@ -44,14 +44,7 @@ export function fingerprint({ message, stack, version }) {
 
 /** At most 30 reports per address in ten minutes; a crash loop can't flood the table. */
 export function allowReport(address, now = Date.now()) {
-  const entry = recent.get(address);
-  if (!entry || now - entry.start > WINDOW) {
-    if (recent.size > 10_000) recent.clear();
-    recent.set(address, { start: now, count: 1 });
-    return true;
-  }
-  entry.count += 1;
-  return entry.count <= PER_WINDOW;
+  return reports.take(address, PER_WINDOW, now).allowed;
 }
 
 /** Signed-in reports name the user; others still count, by device. */

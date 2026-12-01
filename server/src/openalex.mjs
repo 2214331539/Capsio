@@ -4,6 +4,7 @@
 // read-only works endpoints; the key never leaves the server.
 
 import { fail } from './http.mjs';
+import { createRateLimiter } from './rate-limit.mjs';
 
 const UPSTREAM = 'https://api.openalex.org';
 /** `/v1/openalex/works`, `/v1/openalex/works/W123`, `/v1/openalex/works/https://doi.org/…` */
@@ -11,15 +12,11 @@ const PATH = /^\/v1\/openalex\/(works(?:\/[A-Za-z0-9:._%/-]+)?)$/;
 const PER_MINUTE = 60;
 const TIMEOUT_MS = 30_000;
 
-const recent = new Map();
+const limiter = createRateLimiter({ windowMs: 60_000, maxKeys: 20_000 });
 
 function limit(userId, now = Date.now()) {
-  const times = (recent.get(userId) ?? []).filter((at) => now - at < 60_000);
-  if (times.length >= PER_MINUTE) throw fail(429, 'OpenAlex 请求太频繁，请稍后再试。', 'rate_limited');
-  times.push(now);
-  recent.set(userId, times);
-  if (recent.size > 20_000) {
-    for (const [key, list] of recent) if (list.every((at) => now - at >= 60_000)) recent.delete(key);
+  if (!limiter.take(userId, PER_MINUTE, now).allowed) {
+    throw fail(429, 'OpenAlex 请求太频繁，请稍后再试。', 'rate_limited');
   }
 }
 

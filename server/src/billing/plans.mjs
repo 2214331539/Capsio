@@ -4,7 +4,8 @@
 const CHINA = 8 * 3600_000;
 
 /** The China-time calendar date of an instant, as YYYY-MM-DD. */
-export const chinaDay = (date = new Date()) => new Date(date.getTime() + CHINA).toISOString().slice(0, 10);
+export const chinaDay = (date = new Date()) =>
+  new Date(date.getTime() + CHINA).toISOString().slice(0, 10);
 
 /** Midnight in China time on the first day of the instant's month. */
 export function monthStart(date) {

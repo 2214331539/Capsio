@@ -7,9 +7,11 @@
 
 import crypto from 'node:crypto';
 
-const encode = (value) => encodeURIComponent(String(value)).replace(/[!'()*]/g, (char) =>
-  `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-);
+const encode = (value) =>
+  encodeURIComponent(String(value)).replace(
+    /[!'()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
 
 function signature(parameters, secret) {
   const canonical = Object.keys(parameters)
@@ -21,7 +23,9 @@ function signature(parameters, secret) {
 }
 
 export function normalizePhone(value) {
-  const phone = String(value ?? '').trim().replace(/^\+86/, '');
+  const phone = String(value ?? '')
+    .trim()
+    .replace(/^\+86/, '');
   if (!/^1[3-9]\d{9}$/.test(phone))
     throw Object.assign(new Error('手机号格式无效。'), { status: 400 });
   return phone;
