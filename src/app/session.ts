@@ -22,11 +22,17 @@ export type UISession = {
   locations: Record<string, Location>;
   dock: 'assistant' | 'notes';
   dockOpen: boolean;
+  sidebarWidth: number;
   leftWidth: number;
   rightWidth: number;
   /** Each module keeps its own right panel width; others use `rightWidth`. */
   rightWidths?: Record<string, number>;
 };
+export const SIDEBAR_WIDTH = 232;
+export const SIDEBAR_MIN_WIDTH = 180;
+export const SIDEBAR_MAX_WIDTH = 360;
+export const SIDEBAR_RAIL_WIDTH = 52;
+export const SIDEBAR_COLLAPSE_THRESHOLD = 165;
 const defaults: UISession = {
   version: 2,
   projectId: null,
@@ -35,6 +41,7 @@ const defaults: UISession = {
   locations: {},
   dock: 'assistant',
   dockOpen: false,
+  sidebarWidth: SIDEBAR_WIDTH,
   leftWidth: 240,
   rightWidth: 340,
 };
@@ -44,7 +51,6 @@ export const locationDefault: Location = {
   paperId: null,
   paths: {},
 };
-export const SIDEBAR_WIDTH = 232;
 export const MIN_DOCK_WIDTH = 280;
 export const MIN_CENTRAL_WIDTH = 320;
 export function readSession(storageKey: string = storageKeys.ui): UISession {
@@ -78,6 +84,10 @@ export function readSession(storageKey: string = storageKeys.ui): UISession {
         page: CENTER_PAGES.includes(value.page) ? value.page : 'mine',
         dock: value.dock === 'notes' ? 'notes' : 'assistant',
         dockOpen: value.dock === 'notes' && value.dockOpen === true,
+        sidebarWidth: Math.max(
+          SIDEBAR_MIN_WIDTH,
+          Math.min(SIDEBAR_MAX_WIDTH, Number(value.sidebarWidth) || SIDEBAR_WIDTH),
+        ),
         leftWidth: Math.max(180, Math.min(300, Number(value.leftWidth) || 240)),
         rightWidth: Math.max(
           MIN_DOCK_WIDTH,

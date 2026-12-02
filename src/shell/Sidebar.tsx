@@ -65,7 +65,13 @@ function anchorBelow(trigger: HTMLElement, placement: 'top' | 'bottom' = 'bottom
 }
 
 /** The account, settings and help in one menu; the same at both levels. */
-export function SidebarFooter({ onSettings }: { onSettings(section: SettingsSection): void }) {
+export function SidebarFooter({
+  onSettings,
+  collapsed = false,
+}: {
+  onSettings(section: SettingsSection): void;
+  collapsed?: boolean;
+}) {
   const cloud = useCloud();
   const profile = useProfile();
   const [menu, setMenu] = useState<MenuAnchor | null>(null);
@@ -100,6 +106,7 @@ export function SidebarFooter({ onSettings }: { onSettings(section: SettingsSect
         aria-haspopup="menu"
         aria-expanded={!!menu}
         aria-label={t('账号与设置')}
+        title={collapsed ? label : undefined}
         onClick={(event) => setMenu(anchorBelow(event.currentTarget, 'top'))}
       >
         <span className="sf-avatar" aria-hidden="true">
@@ -187,6 +194,7 @@ function NavItem({
   count,
   alert,
   disabled,
+  collapsed = false,
   onClick,
 }: {
   icon: ReactNode;
@@ -195,6 +203,7 @@ function NavItem({
   count?: number;
   alert?: boolean;
   disabled?: boolean;
+  collapsed?: boolean;
   onClick(): void;
 }) {
   return (
@@ -202,6 +211,7 @@ function NavItem({
       variant="ghost"
       className="sf-nav-item"
       aria-current={current ? 'page' : undefined}
+      tooltip={collapsed ? label : undefined}
       disabled={disabled}
       onClick={onClick}
     >
@@ -218,23 +228,30 @@ export function CenterNavigation({
   page,
   ready,
   teamAlert,
+  collapsed = false,
   onPage,
   footer,
 }: {
   page: CenterPage;
   ready: boolean;
   teamAlert: boolean;
+  collapsed?: boolean;
   onPage(page: CenterPage): void;
   footer: ReactNode;
 }) {
   return (
-    <aside className="sf-sidebar" aria-label={t('项目中心导航')}>
+    <aside
+      className="sf-sidebar"
+      data-collapsed={collapsed ? 'true' : undefined}
+      aria-label={t('项目中心导航')}
+    >
       <nav ref={segmentThumb} className="sf-nav" aria-label={t('项目中心页面')}>
         <NavItem
           icon={<FolderClosed />}
           label={t('我的项目')}
           current={page === 'mine'}
           disabled={!ready}
+          collapsed={collapsed}
           onClick={() => onPage('mine')}
         />
         <NavItem
@@ -243,6 +260,7 @@ export function CenterNavigation({
           current={page === 'team'}
           alert={teamAlert}
           disabled={!ready}
+          collapsed={collapsed}
           onClick={() => onPage('team')}
         />
       </nav>
@@ -265,6 +283,8 @@ export function ProjectNavigation({
   projects,
   module,
   ready,
+  collapsed = false,
+  onExpand,
   onModule,
   onBack,
   onSwitch,
@@ -277,6 +297,8 @@ export function ProjectNavigation({
   projects: Project[];
   module: WorkspaceId;
   ready: boolean;
+  collapsed?: boolean;
+  onExpand?(): void;
   onModule(id: WorkspaceId): void;
   onBack(page: CenterPage): void;
   onSwitch(id: string): void;
@@ -308,11 +330,16 @@ export function ProjectNavigation({
       </>
     ) : null;
   return (
-    <aside className="sf-sidebar" aria-label={t('工作区导航')}>
+    <aside
+      className="sf-sidebar"
+      data-collapsed={collapsed ? 'true' : undefined}
+      aria-label={t('工作区导航')}
+    >
       <button
         type="button"
         className="sf-switcher sf-button"
         aria-label={t('切换项目')}
+        title={collapsed ? project.name : undefined}
         aria-haspopup="menu"
         aria-expanded={!!menu}
         disabled={!ready}
@@ -333,7 +360,11 @@ export function ProjectNavigation({
             label={t(label)}
             current={module === id}
             disabled={!ready}
-            onClick={() => onModule(id)}
+            collapsed={collapsed}
+            onClick={() => {
+              if (collapsed && module === id && onExpand) onExpand();
+              else onModule(id);
+            }}
           />
         ))}
       </nav>

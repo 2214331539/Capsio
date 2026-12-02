@@ -52,7 +52,10 @@ import {
   MIN_CENTRAL_WIDTH,
   MIN_DOCK_WIDTH,
   readSession,
-  SIDEBAR_WIDTH,
+  SIDEBAR_COLLAPSE_THRESHOLD,
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+  SIDEBAR_RAIL_WIDTH,
   type Location,
 } from './session';
 import { useAppLifecycle } from './useAppLifecycle';
@@ -428,18 +431,30 @@ function AppWindow({
   if (notesWorkspace && !notesPlacement) setNotesPlacement(true);
   const inlineDockOpen =
     ui.dockOpen && windowWidth > 900 && (!notesWorkspace || ui.dock !== 'notes');
+  const maxSidebarWidth = Math.max(
+    SIDEBAR_MIN_WIDTH,
+    Math.min(SIDEBAR_MAX_WIDTH, windowWidth - MIN_CENTRAL_WIDTH),
+  );
+  const sidebarWidth = Math.max(SIDEBAR_MIN_WIDTH, Math.min(ui.sidebarWidth, maxSidebarWidth));
+  const effectiveSidebarWidth = sidebarOpen ? sidebarWidth : SIDEBAR_RAIL_WIDTH;
+  function handleSidebarResize(next: number) {
+    if (next < SIDEBAR_COLLAPSE_THRESHOLD) {
+      setSidebarOpen(false);
+      return;
+    }
+    const clamped = Math.max(SIDEBAR_MIN_WIDTH, Math.min(maxSidebarWidth, next));
+    setSidebarOpen(true);
+    setUI((s) => (s.sidebarWidth === clamped ? s : { ...s, sidebarWidth: clamped }));
+  }
   const rightWidth = Math.min(
     ui.rightWidths?.[workspace] ?? ui.rightWidth,
-    Math.max(MIN_DOCK_WIDTH, windowWidth - (sidebarOpen ? SIDEBAR_WIDTH : 0) - MIN_CENTRAL_WIDTH),
+    Math.max(MIN_DOCK_WIDTH, windowWidth - effectiveSidebarWidth - MIN_CENTRAL_WIDTH),
   );
   const maxResourceWidth = Math.max(
     180,
     Math.min(
       300,
-      windowWidth -
-        (sidebarOpen ? SIDEBAR_WIDTH : 0) -
-        (inlineDockOpen ? rightWidth : 0) -
-        MIN_CENTRAL_WIDTH,
+      windowWidth - effectiveSidebarWidth - (inlineDockOpen ? rightWidth : 0) - MIN_CENTRAL_WIDTH,
     ),
   );
   const resourceWidth = Math.min(ui.leftWidth, maxResourceWidth);
@@ -518,6 +533,7 @@ function AppWindow({
   );
   const footer = (
     <SidebarFooter
+      collapsed={!sidebarOpen}
       onSettings={(section: SettingsSection) =>
         openDialog({ kind: section === 'general' ? 'profile' : section })
       }
@@ -563,6 +579,18 @@ function AppWindow({
     <AppFrame
       rightWidth={rightWidth}
       sidebarOpen={sidebarOpen}
+      sidebarWidth={sidebarWidth}
+      sidebarRailWidth={SIDEBAR_RAIL_WIDTH}
+      sidebarResize={
+        <ResizeHandle
+          value={effectiveSidebarWidth}
+          min={SIDEBAR_RAIL_WIDTH}
+          max={maxSidebarWidth}
+          side="left"
+          label={t('调整侧边栏宽度')}
+          onChange={handleSidebarResize}
+        />
+      }
       titlebar={
         <TitleBar
           crumbs={crumbs}
@@ -619,6 +647,8 @@ function AppWindow({
             projects={data?.projects ?? []}
             module={workspace}
             ready={!!ready}
+            collapsed={!sidebarOpen}
+            onExpand={() => setSidebarOpen(true)}
             onModule={navigate}
             onBack={(page) => returnToProjects(page)}
             onSwitch={openProject}
@@ -632,6 +662,7 @@ function AppWindow({
             page={ui.page}
             ready={!!ready}
             teamAlert={teamAlert}
+            collapsed={!sidebarOpen}
             onPage={showPage}
             footer={footer}
           />
@@ -682,7 +713,7 @@ function AppWindow({
                 min={MIN_DOCK_WIDTH}
                 max={Math.max(
                   MIN_DOCK_WIDTH,
-                  windowWidth - (sidebarOpen ? SIDEBAR_WIDTH : 0) - MIN_CENTRAL_WIDTH,
+                  windowWidth - effectiveSidebarWidth - MIN_CENTRAL_WIDTH,
                 )}
                 side="right"
                 label={t('调整辅助栏宽度')}

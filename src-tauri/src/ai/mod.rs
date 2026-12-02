@@ -733,6 +733,62 @@ pub(crate) fn background_model<R: tauri::Runtime>(
     })
 }
 
+/// Picks an active, plan-eligible official model from a `/v1/models` response when the saved
+/// official model id was retired or removed. Prefers [`TRANSLATION_MODEL`] for translation work,
+/// then the server's `defaultModel`, then the first available model.
+pub(crate) fn select_official_fallback(
+    catalog: &Value,
+    exclude: Option<&str>,
+    prefer_translation: bool,
+) -> Option<String> {
+    let entries = catalog["data"].as_array()?;
+    let eligible: Vec<&str> = entries
+        .iter()
+        .filter(|entry| entry["available"].as_bool().unwrap_or(true))
+        .filter_map(|entry| entry["id"].as_str())
+        .filter(|id| valid_model(id) && Some(*id) != exclude)
+        .collect();
+    if eligible.is_empty() {
+        return None;
+    }
+    if prefer_translation && eligible.contains(&TRANSLATION_MODEL) {
+        return Some(TRANSLATION_MODEL.to_string());
+    }
+    if let Some(default_id) = catalog["defaultModel"].as_str() {
+        if eligible.contains(&default_id) {
+            return Some(default_id.to_string());
+        }
+    }
+    eligible.first().map(|id| (*id).to_string())
+}
+
+/// Queries the official server's `/v1/models` catalog to find an active replacement model when a
+/// saved official model id returns `model_not_found` or `model_not_in_plan`.
+pub(crate) async fn resolve_official_fallback(
+    endpoint: &str,
+    token: &str,
+    exclude: Option<&str>,
+    prefer_translation: bool,
+) -> Result<Option<String>, String> {
+    let connection = Connection {
+        endpoint: endpoint.to_string(),
+        api_key: Some(token.to_string()).filter(|key| !key.is_empty()),
+        provider: Provider::Openai,
+    };
+    let root = base(&connection)?;
+    let http = client(&root)?;
+    let url = child(&root, "models");
+    let call = authorize(http.get(url).timeout(Duration::from_secs(15)), &connection);
+    let value = response(call, 2 * 1024 * 1024)
+        .await
+        .map_err(|err| err.to_string())?;
+    Ok(select_official_fallback(
+        &value,
+        exclude,
+        prefer_translation,
+    ))
+}
+
 /// A background model's answer, and the tokens the request used when the service says
 /// (thinking included, which the answer's length does not show).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1263,5 +1319,43 @@ pub(crate) mod tests {
             Some(42)
         );
         assert_eq!(used_tokens(&json!({"choices":[]})), None);
+    }
+
+    #[test]
+    fn official_fallback_prefers_translation_model_then_default_then_available() {
+        let catalog = json!({
+            "defaultModel": "gpt-6-luna",
+            "data": [
+                {"id": "gpt-6.2-sol", "available": false},
+                {"id": "gpt-6-luna", "available": true},
+                {"id": "deepseek-flash", "available": true}
+            ]
+        });
+        assert_eq!(
+            select_official_fallback(&catalog, Some("gpt-6.2-sol"), true).as_deref(),
+            Some("deepseek-flash")
+        );
+        assert_eq!(
+            select_official_fallback(&catalog, Some("deepseek-flash"), true).as_deref(),
+            Some("gpt-6-luna")
+        );
+        assert_eq!(
+            select_official_fallback(&catalog, Some("gpt-6.2-sol"), false).as_deref(),
+            Some("gpt-6-luna")
+        );
+        // Empty or all-unavailable catalog yields None so caller pauses cleanly.
+        let empty = json!({"defaultModel": null, "data": []});
+        assert_eq!(
+            select_official_fallback(&empty, Some("gpt-6.2-sol"), true),
+            None
+        );
+        let plan_locked = json!({
+            "defaultModel": "gpt-6-sol",
+            "data": [{"id": "gpt-6-sol", "available": false}]
+        });
+        assert_eq!(
+            select_official_fallback(&plan_locked, Some("gpt-6.2-sol"), true),
+            None
+        );
     }
 }

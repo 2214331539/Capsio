@@ -13,8 +13,9 @@ export type TranslationStatus = {
   /** Paused: seconds until it tries again by itself. */
   resumeIn?: number;
   /** Paused: what stopped it. `daily` waits for the official models' daily limit to start
-   *  again at midnight; `quota` and `plan` are the account's; `account` is the model's own. */
-  pause?: 'daily' | 'quota' | 'plan' | 'busy' | 'account' | 'network' | 'other';
+   *  again at midnight; `quota` and `plan` are the account's; `model` and `account` point
+   *  to the configured translation model. */
+  pause?: 'daily' | 'quota' | 'plan' | 'model' | 'busy' | 'account' | 'network' | 'other';
 };
 export type TranslationEvent = {
   projectId: string;

@@ -73,3 +73,40 @@ it('keeps a verification only with the model it was made for', () => {
     verification: undefined,
   });
 });
+
+it('renders model configuration and thinking depth above the model list', () => {
+  const settings = {
+    endpoint: 'https://api.example.com/v1',
+    model: 'a',
+    provider: 'openai',
+  } as ModelSource['settings'];
+  const source: ModelSource = { id: 'p1', label: 'Official', settings, models: ['a', 'b'] };
+  const other: ModelSource = { id: 'p2', label: 'ChatGPT', settings, models: ['c'] };
+  render(
+    <ModelMenu
+      verification={undefined}
+      sources={[source, other]}
+      listed={source}
+      currentSource="p1"
+      model="a"
+      disabled={false}
+      showEffort
+      effort="medium"
+      onBrowse={() => {}}
+      onChoose={() => {}}
+      onEffort={() => {}}
+      onSettings={() => {}}
+    />,
+  );
+  const config = screen.getByRole('menuitem', { name: '配置其他模型' });
+  const effort = screen.getByRole('radiogroup', { name: '思考深度' });
+  const sourcesGroup = screen.getByRole('radiogroup', { name: '模型来源' });
+  const firstModel = screen.getByRole('menuitemradio', { name: 'a' });
+  expect(config.compareDocumentPosition(effort) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(
+    effort.compareDocumentPosition(sourcesGroup) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    sourcesGroup.compareDocumentPosition(firstModel) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});

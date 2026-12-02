@@ -189,11 +189,17 @@ export function useAppLifecycle({
     return () => document.removeEventListener('visibilitychange', sync);
   }, [watchedProjectId, ui.dockOpen, ui.dock]);
 
-  // The assistant opens "账号与订阅" when the official models refuse a request.
+  // The assistant or translation pane opens Settings when a model/account needs attention.
   useEffect(
     () =>
       on('capsio-open-settings', (section) => {
-        if (section === 'account' || section === 'about' || section === 'data')
+        if (
+          section === 'account' ||
+          section === 'about' ||
+          section === 'data' ||
+          section === 'models' ||
+          section === 'translation'
+        )
           setDialog({ kind: section });
       }),
     [setDialog],

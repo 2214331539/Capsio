@@ -262,3 +262,58 @@ it.each([
     expect(JSON.stringify(save.mock.calls.slice(savesBefore))).not.toContain('恢复前的旧正文');
   },
 );
+
+it('collapses the left sidebar into an icon rail when compressed without closing workspace content', async () => {
+  const initial = emptyWorkspace();
+  initial.projects.push({
+    id: 'rail-project',
+    name: 'Rail Project',
+    question: '',
+    space: 'personal',
+    createdAt: '2026-10-07',
+  });
+  localStorage.setItem(
+    'capsio.ui.v2',
+    JSON.stringify({
+      version: 2,
+      projectId: 'rail-project',
+      space: 'personal',
+      locations: {},
+      dock: 'assistant',
+      dockOpen: false,
+      sidebarWidth: 232,
+      leftWidth: 240,
+      rightWidth: 340,
+    }),
+  );
+  const adapter: WorkspaceBackend = {
+    load: async () => ({ workspace: initial, directory: 'test/data', legacyAvailable: false }),
+    save: async (value) => value,
+    restore: async () => initial,
+    migrateLegacy: async () => initial,
+    importWorkspace: async () => null,
+    exportWorkspace: async () => true,
+    chooseDirectory: async () => null,
+  };
+  const user = userEvent.setup();
+  render(<App store={createWorkspaceStore(adapter)} />);
+  const sidebar = await screen.findByRole('complementary', { name: '工作区导航' });
+  const sash = screen.getByRole('separator', { name: '调整侧边栏宽度' });
+  expect(sidebar.getAttribute('data-collapsed')).toBeNull();
+  expect(sash.getAttribute('aria-valuenow')).toBe('232');
+
+  // Compressing past the collapse threshold turns the sidebar into an icon rail instead of unmounting it.
+  sash.focus();
+  for (let i = 0; i < 8; i++) await user.keyboard('{ArrowLeft}');
+  expect(
+    screen.getByRole('complementary', { name: '工作区导航' }).getAttribute('data-collapsed'),
+  ).toBe('true');
+  expect(sash.getAttribute('aria-valuenow')).toBe('52');
+  // Icon buttons remain reachable in rail mode, and dragging/stepping right expands it again.
+  expect(screen.getByRole('button', { name: '文献' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '账号与设置' })).toBeTruthy();
+  await user.keyboard('{Home}');
+  expect(
+    screen.getByRole('complementary', { name: '工作区导航' }).getAttribute('data-collapsed'),
+  ).toBeNull();
+});

@@ -7,7 +7,7 @@ use super::*;
 pub(super) struct Pause {
     pub(super) reason: String,
     pub(super) rest: Duration,
-    /// `daily`, `quota`, `plan`, `busy`, `account`, `network` or `other`.
+    /// `daily`, `quota`, `plan`, `model`, `busy`, `account`, `network` or `other`.
     pub(super) kind: &'static str,
 }
 
@@ -68,6 +68,17 @@ pub(super) fn pause_for(message: &str, now: chrono::DateTime<chrono::Utc>) -> Pa
         )
     } else if has(&["model_not_in_plan"]) {
         pause("当前套餐不能用这个模型，请在设置里换一个模型", 30, "plan")
+    } else if has(&[
+        "model_not_found",
+        "不存在或已下架",
+        "还没有可用的官方模型",
+        "暂未开放或已下架",
+    ]) {
+        pause(
+            "当前翻译模型不存在或已下架，请在设置里更换翻译模型",
+            30,
+            "model",
+        )
     } else if has(&["rate_limited", "429", "rate limit", "ratelimit", "太频繁"]) {
         pause("请求太频繁，稍后自动继续", 2, "busy")
     } else if has(&[

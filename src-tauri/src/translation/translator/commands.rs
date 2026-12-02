@@ -141,6 +141,7 @@ pub async fn translation_resume<R: tauri::Runtime>(
     if let Ok(mut inner) = app.state::<TranslatorState>().inner.lock() {
         inner.paused_until = None;
         inner.pause_reason = None;
+        inner.official_fallback = None;
         inner.wanted.insert(fingerprint.clone());
     }
     wake(&app);

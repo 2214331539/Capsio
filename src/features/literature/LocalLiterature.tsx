@@ -717,19 +717,14 @@ export function LocalLiterature({
       onPruneMissing={(id) => void mutate({ op: 'pruneMissing', id })}
     />
   );
-  // The paper and its note share the area: either may take up to 80% of it. Dragging
-  // past 85% closes the page that got small (the paper's tab, or the note pane).
+  // The paper and its note share the area: either may take up to 80% of it. Compressing
+  // the left side never auto-closes the open document tab; dragging the right pane past 15%
+  // still hides the note pane without closing its tabs.
   const area = splitWidth || hostWidth;
   const noteMax = Math.max(MIN_NOTE_WIDTH, Math.round(area * 0.8));
   const noteMin = Math.min(noteMax, Math.max(MIN_NOTE_WIDTH, Math.round(area * 0.2)));
   function resizeNotes(next: number) {
     if (splitClosed.current || !area) return;
-    if (next > area * 0.85 && active) {
-      splitClosed.current = true;
-      void closeTab(active.id).catch((e) => setError(errorMessage(e)));
-      setSession((s) => ({ ...s, noteWidth: Math.round(area / 2) }));
-      return;
-    }
     if (next < area * 0.15) {
       splitClosed.current = true;
       setSession((s) => ({ ...s, showNotes: false }));

@@ -50,9 +50,9 @@ pub(super) fn run_engine(
         "--no-dual".into(),
         "--no-auto-extract-glossary".into(),
         "--qps".into(),
-        "8".into(),
+        "10".into(),
         "--pool-max-workers".into(),
-        "6".into(),
+        "8".into(),
         "--custom-system-prompt".into(),
         PROMPT.into(),
     ]

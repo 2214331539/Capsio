@@ -33,10 +33,8 @@ mod commands;
 pub use commands::*;
 
 const RUNNER: &str = include_str!("translator_run.py");
-const PROMPT: &str = "你是专业严谨的学术文献翻译引擎，把英文准确、通顺地译为简体中文。严格遵守以下规则：\
-1) 作者姓名、机构名、期刊名、图/表编号、文献引用（如 Smith et al., 2015）一律保留英文原文，不要翻译；\
-2) 基因/蛋白/通路符号、缩写、物种拉丁学名、计量单位保留原文；\
-3) 术语前后保持一致；4) 保留所有公式、占位符、标签不变；5) 只输出译文，不要加任何解释或说明。";
+const PROMPT: &str = "学术文献英译中专家：译文准确流畅。\
+保留作者/机构/期刊/图表号/文献引用(如Smith et al.,2015)、基因蛋白缩写、拉丁学名、单位及全部公式占位符标签不变；术语统一；仅输出译文。";
 const CLAIMS: &str = ".claims.json";
 /// A claim holds this long (seconds) unless its device renews it.
 const LEASE: u64 = 90 * 60;
@@ -156,6 +154,8 @@ struct Inner {
     pause_reason: Option<Pause>,
     /// An official-model token the server turned down; the next one is fetched fresh.
     stale_token: Option<String>,
+    /// Active official model substituted after a saved official model id was retired on the server.
+    official_fallback: Option<String>,
     worker: bool,
     /// What this device last wrote to each claim file, and when.
     written: HashMap<PathBuf, (BTreeMap<String, String>, u64)>,
@@ -325,14 +325,31 @@ fn log(base: &Path, line: &str) {
 
 /// The model translation calls: the assistant's, or another saved one for a ChatGPT sign-in.
 fn model<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Model, String> {
-    let stale = app
-        .state::<TranslatorState>()
-        .inner
-        .lock()
-        .map_err(|e| e.to_string())?
-        .stale_token
-        .take();
-    crate::ai::background_model(app, stale.as_deref(), true)
+    let (stale, fallback) = {
+        let state = app.state::<TranslatorState>();
+        let mut inner = state.inner.lock().map_err(|e| e.to_string())?;
+        (inner.stale_token.take(), inner.official_fallback.clone())
+    };
+    let mut resolved = crate::ai::background_model(app, stale.as_deref(), true)?;
+    if resolved.official {
+        if let Some(replacement) = fallback {
+            resolved.model = replacement;
+        }
+    }
+    Ok(resolved)
+}
+
+/// Whether the model service rejected the requested model id as retired/missing or disallowed by plan.
+fn model_unavailable(message: &str) -> bool {
+    let lower = message.to_lowercase();
+    [
+        "model_not_found",
+        "model_not_in_plan",
+        "不存在或已下架",
+        "还没有可用的官方模型",
+    ]
+    .iter()
+    .any(|word| lower.contains(word))
 }
 
 /// Whether an error is about the model service (quota, key, network) rather than the paper.
@@ -390,6 +407,7 @@ pub(crate) fn refresh_model<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         inner.paused_until = None;
         inner.pause_reason = None;
         inner.stale_token = None;
+        inner.official_fallback = None;
     }
     wake(app);
 }
@@ -723,28 +741,79 @@ fn translate<R: tauri::Runtime>(
             Failure::Model(message)
         })?;
     notify(app, job, Status::new("translating", 0.0));
-    let result = run_engine(
+    let mut active_model = model.clone();
+    let mut result = run_engine(
         &dir.join(&engine.executable),
         &dir.join("assets"),
         &base,
         job,
-        model,
+        &active_model,
         stop,
         |value| notify(app, job, Status::new("translating", value)),
     );
     if stop.load(Ordering::SeqCst) {
         return Err(Failure::Stopped);
     }
+    // If a saved official model id was retired or removed from the user's plan, query
+    // `/v1/models` once and retry seamlessly with an active official model if one exists.
+    if let Err(ref message) = result {
+        if active_model.official && model_unavailable(message) {
+            match tauri::async_runtime::block_on(crate::ai::resolve_official_fallback(
+                &active_model.endpoint,
+                &active_model.api_key,
+                Some(&active_model.model),
+                true,
+            )) {
+                Ok(Some(replacement)) => {
+                    log(
+                        &base,
+                        &format!(
+                            "official model '{}' unavailable; falling back to '{replacement}'",
+                            active_model.model
+                        ),
+                    );
+                    if let Ok(mut inner) = app.state::<TranslatorState>().inner.lock() {
+                        inner.official_fallback = Some(replacement.clone());
+                    }
+                    active_model.model = replacement;
+                    result = run_engine(
+                        &dir.join(&engine.executable),
+                        &dir.join("assets"),
+                        &base,
+                        job,
+                        &active_model,
+                        stop,
+                        |value| notify(app, job, Status::new("translating", value)),
+                    );
+                    if stop.load(Ordering::SeqCst) {
+                        return Err(Failure::Stopped);
+                    }
+                }
+                Ok(None) => {
+                    if let Ok(mut inner) = app.state::<TranslatorState>().inner.lock() {
+                        inner.official_fallback = None;
+                    }
+                    result = Err(
+                        "model_not_found: 官方模型暂未开放或已下架，请在“设置 → 翻译”更换翻译模型。"
+                            .into(),
+                    );
+                }
+                Err(reason) => {
+                    log(&base, &format!("official fallback lookup failed: {reason}"));
+                }
+            }
+        }
+    }
     result.map_err(|message| {
-        let shown = if model.api_key.is_empty() {
+        let shown = if active_model.api_key.is_empty() {
             message.clone()
         } else {
-            message.replace(&model.api_key, "[key]")
+            message.replace(&active_model.api_key, "[key]")
         };
         log(&base, &format!("{}: {shown}", job.fingerprint));
-        if message.contains("401") && model.official {
+        if message.contains("401") && active_model.official {
             if let Ok(mut inner) = app.state::<TranslatorState>().inner.lock() {
-                inner.stale_token = Some(model.api_key.clone());
+                inner.stale_token = Some(active_model.api_key.clone());
             }
         }
         if model_trouble(&message) {
@@ -1002,6 +1071,17 @@ mod tests {
             "quota"
         );
         assert_eq!(kind("Error code: 403 - {'error': 'GPT-6 只对专业版开放。', 'code': 'model_not_in_plan'}"), "plan");
+        let missing = pause_for(
+            "404 model_not_found 官方模型“gpt-6.2-sol”不存在或已下架。",
+            now,
+        );
+        assert_eq!(missing.kind, "model");
+        assert!(missing.reason.contains("更换翻译模型"));
+        assert!(model_unavailable(
+            "404 model_not_found 官方模型“gpt-6.2-sol”不存在或已下架。"
+        ));
+        assert!(model_unavailable("model_not_in_plan"));
+        assert!(!model_unavailable("429 rate_limited"));
         let busy = pause_for(
             "Error code: 429 - {'error': '请求太频繁，请稍后再试。', 'code': 'rate_limited'}",
             now,

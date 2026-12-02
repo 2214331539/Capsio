@@ -292,3 +292,73 @@
 .sf-side-label .sf-button[aria-expanded='true'] {
   opacity: 1;
 }
+
+/* Collapsed VS Code-style icon rail: keeps the slot mounted so open documents stay intact. */
+.sf-sidebar[data-collapsed='true'] {
+  padding: 6px 6px 8px;
+  align-items: center;
+}
+.sf-sidebar[data-collapsed='true'] .sf-switcher.sf-button {
+  justify-content: center;
+  gap: 0;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
+  margin: 2px 0 8px;
+  padding: 0;
+}
+.sf-sidebar[data-collapsed='true'] .sf-switcher-text,
+.sf-sidebar[data-collapsed='true'] .sf-switcher-caret,
+.sf-sidebar[data-collapsed='true'] .sf-side-resources,
+.sf-sidebar[data-collapsed='true'] .sf-account-name,
+.sf-sidebar[data-collapsed='true'] .sf-account-caret {
+  display: none;
+}
+.sf-sidebar[data-collapsed='true'] .sf-nav {
+  width: 100%;
+  align-items: center;
+  gap: 4px;
+}
+.sf-sidebar[data-collapsed='true'] .sf-nav-item.sf-button {
+  position: relative;
+  justify-content: center;
+  gap: 0;
+  width: 36px;
+  min-width: 36px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+}
+.sf-sidebar[data-collapsed='true'] .sf-nav-item svg {
+  width: 18px;
+  height: 18px;
+}
+.sf-sidebar[data-collapsed='true'] .sf-nav-label,
+.sf-sidebar[data-collapsed='true'] .sf-nav-count {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.sf-sidebar[data-collapsed='true'] .sf-nav-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+.sf-sidebar[data-collapsed='true'] .sf-side-foot {
+  width: 100%;
+  justify-content: center;
+  margin-top: auto;
+}
+.sf-sidebar[data-collapsed='true'] .sf-account.sf-button {
+  flex: none;
+  justify-content: center;
+  gap: 0;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0;
+}

@@ -195,8 +195,10 @@ function TranslationWait({
   if (status?.state === 'paused') {
     const seconds = status.resumeIn ?? 0;
     const minutes = Math.max(1, Math.ceil(seconds / 60));
-    // Limits and quotas are the account's: the way out is to look at what is used.
+    // Limits and quotas are the account's; a missing or misconfigured model points to translation settings.
     const account = status.pause === 'daily' || status.pause === 'quota' || status.pause === 'plan';
+    const changeModel =
+      status.pause === 'model' || status.pause === 'account' || status.pause === 'plan';
     return (
       <>
         <PauseCircle size={22} aria-hidden="true" />
@@ -213,10 +215,19 @@ function TranslationWait({
             : t('{minutes} 分钟后自动重试', { minutes })}
         </p>
         <div className="paper-translation-actions">
-          {account ? (
+          {changeModel ? (
             <Button
               size="sm"
               variant="primary"
+              onClick={() => emit('capsio-open-settings', 'translation')}
+            >
+              {t('更换翻译模型')}
+            </Button>
+          ) : null}
+          {account ? (
+            <Button
+              size="sm"
+              variant={changeModel ? 'secondary' : 'primary'}
               onClick={() => emit('capsio-open-settings', 'account')}
             >
               {t('查看用量')}

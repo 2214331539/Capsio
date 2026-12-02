@@ -23,6 +23,7 @@ export type AppDialog =
         | 'collaboration'
         | 'shortcuts'
         | 'models'
+        | 'translation'
         | 'account';
     }
   | null;
@@ -34,6 +35,7 @@ export const settingsSection = {
   collaboration: 'collaboration',
   shortcuts: 'shortcuts',
   models: 'models',
+  translation: 'translation',
   account: 'account',
 } as const;
 

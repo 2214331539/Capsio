@@ -249,7 +249,19 @@
   overflow-wrap: anywhere;
   text-align: start;
 }
-/* The model menu: one source's models at a time, then how hard the model thinks. */
+/* The model menu: configuration & thinking effort on top, then one source's models at a time. */
+.sf-ai-model-top {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 4px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--sf-border-subtle);
+}
+.sf-ai-model-config.sf-button {
+  justify-content: flex-start;
+  width: 100%;
+}
 .sf-ai-model-sources,
 .sf-ai-model-effort {
   display: flex;
@@ -263,9 +275,7 @@
   border-bottom: 1px solid var(--sf-border-subtle);
 }
 .sf-ai-model-effort {
-  margin-top: 4px;
-  border-top: 1px solid var(--sf-border-subtle);
-  padding-top: 8px;
+  padding: 2px 4px;
 }
 .sf-ai-model-effort > span {
   margin-right: 4px;

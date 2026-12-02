@@ -4167,5 +4167,7 @@
     "Clear this device's recommendation data? Recommendations start over."
   ],
   "已清除": ["已清除", "Cleared"],
-  "清除推荐数据": ["清除推荐数据", "Clear recommendation data"]
+  "清除推荐数据": ["清除推荐数据", "Clear recommendation data"],
+  "调整侧边栏宽度": ["调整侧边栏宽度", "Resize sidebar"],
+  "更换翻译模型": ["更换翻译模型", "Change translation model"]
 }

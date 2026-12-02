@@ -10,6 +10,9 @@ export function AppFrame({
   titlebar,
   sidebar,
   sidebarOpen,
+  sidebarWidth = 232,
+  sidebarRailWidth = 52,
+  sidebarResize,
   children,
   dialogs,
   rightWidth,
@@ -17,6 +20,9 @@ export function AppFrame({
   titlebar: ReactNode;
   sidebar: ReactNode;
   sidebarOpen: boolean;
+  sidebarWidth?: number;
+  sidebarRailWidth?: number;
+  sidebarResize?: ReactNode;
   children: ReactNode;
   dialogs: ReactNode;
   rightWidth: number;
@@ -24,22 +30,31 @@ export function AppFrame({
   const body = useRef<HTMLDivElement>(null);
   const online = useOnline();
   const wasOpen = useRef(sidebarOpen);
-  // Only a toggle slides the sidebar in; switching pages swaps it in place.
+  // Only an expand animates the sidebar labels in; switching pages swaps it in place.
   useLayoutEffect(() => {
     if (sidebarOpen && !wasOpen.current)
-      slideIn([body.current?.querySelector(':scope > .sf-sidebar')], '-8px 0');
+      slideIn([body.current?.querySelector(':scope > .sf-sidebar')], '-6px 0');
     wasOpen.current = sidebarOpen;
   }, [sidebarOpen]);
+  const activeSidebarWidth = sidebarOpen ? sidebarWidth : sidebarRailWidth;
   return (
     <div
       className={`app-shell research-shell sf-frame ${platformClass()}`}
-      style={{ '--dock-width': `${rightWidth}px` } as CSSProperties}
+      style={
+        {
+          '--dock-width': `${rightWidth}px`,
+          '--sf-sidebar-width': `${sidebarWidth}px`,
+          '--sf-sidebar-rail-width': `${sidebarRailWidth}px`,
+          '--sf-sidebar-current-width': `${activeSidebarWidth}px`,
+        } as CSSProperties
+      }
       data-offline={online ? undefined : 'true'}
     >
       {titlebar}
       <OfflineBanner online={online} />
-      <div ref={body} className="sf-frame-body" data-sidebar={sidebarOpen ? 'open' : 'closed'}>
-        {sidebarOpen ? sidebar : null}
+      <div ref={body} className="sf-frame-body" data-sidebar={sidebarOpen ? 'open' : 'rail'}>
+        {sidebar}
+        {sidebarResize ? <div className="sf-sidebar-resize">{sidebarResize}</div> : null}
         <div className="sf-frame-main">{children}</div>
       </div>
       {dialogs}

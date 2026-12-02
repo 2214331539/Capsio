@@ -76,6 +76,29 @@ export function ModelMenu({
           {verification.agent ? t('Agent 工具验证通过') : t('Agent 连接验证未通过')}
         </div>
       ) : null}
+      <div className="sf-ai-model-top">
+        <Button role="menuitem" variant="ghost" className="sf-ai-model-config" onClick={onSettings}>
+          <Settings2 size={14} />
+          {t('配置其他模型')}
+        </Button>
+        {showEffort ? (
+          <div className="sf-ai-model-effort" role="radiogroup" aria-label={t('思考深度')}>
+            <span>{t('思考深度')}</span>
+            {([undefined, 'low', 'medium', 'high'] as const).map((value) => (
+              <button
+                key={value ?? 'auto'}
+                type="button"
+                role="radio"
+                aria-checked={effort === value}
+                disabled={disabled}
+                onClick={() => onEffort(value)}
+              >
+                {value ? { low: t('低'), medium: t('中'), high: t('高') }[value] : t('自动')}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
       {/* Choosing a source only changes the list below; the menu stays open. */}
       {sources.length > 1 ? (
         <div className="sf-ai-model-sources" role="radiogroup" aria-label={t('模型来源')}>
@@ -114,27 +137,6 @@ export function ModelMenu({
           <span className="sf-ai-model-option">{name}</span>
         </Button>
       ))}
-      {showEffort ? (
-        <div className="sf-ai-model-effort" role="radiogroup" aria-label={t('思考深度')}>
-          <span>{t('思考深度')}</span>
-          {([undefined, 'low', 'medium', 'high'] as const).map((value) => (
-            <button
-              key={value ?? 'auto'}
-              type="button"
-              role="radio"
-              aria-checked={effort === value}
-              disabled={disabled}
-              onClick={() => onEffort(value)}
-            >
-              {value ? { low: t('低'), medium: t('中'), high: t('高') }[value] : t('自动')}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      <Button role="menuitem" variant="ghost" onClick={onSettings}>
-        <Settings2 size={14} />
-        {t('配置其他模型')}
-      </Button>
     </>
   );
 }
