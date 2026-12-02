@@ -73,6 +73,7 @@ pnpm check
 pnpm lint
 pnpm format:check
 pnpm test --maxWorkers=2
+pnpm test:server
 pnpm test:ui
 cargo fmt --all --check
 cargo test --workspace --locked -- --test-threads=1

@@ -1,122 +1,145 @@
 # Architecture
 
-Capsio is a desktop app built with [Tauri 2](https://tauri.app): a React and TypeScript interface
-(`src/`) on top of a Rust core (`src-tauri/`). Rules that need no Tauri live in a plain Rust crate
-(`crates/capsio-core/`), and accounts, project sync and the official model gateway run on a small
-Node server (`server/`).
+Capsio is a local-first desktop research workspace built with [Tauri 2](https://tauri.app): a React and TypeScript interface (`src/`) on top of a Rust host core (`src-tauri/`). Pure domain and storage rules that need no Tauri runtime live in a standalone Rust crate (`crates/capsio-core/`), and accounts, project sync, billing, and the official model gateway run on a modular Node.js server (`server/`).
 
-This page says where things are and the few rules that keep them there. Product behaviour is
-described in [docs/产品设计](docs/产品设计/README.md); how to build, test and send a change is in
-[CONTRIBUTING.md](CONTRIBUTING.md).
+This document describes the code layout, layer boundaries, third-party integration seams, and verification gates. Product behaviour lives in [docs/产品设计](docs/产品设计/README.md); contribution workflow and environment setup live in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Repository
+## Repository Layout
 
-| Path | What it holds |
+| Path | Responsibility |
 | --- | --- |
-| `src/` | The interface, in layers (below) |
-| `src-tauri/src/` | Tauri commands and everything that touches the machine |
-| `crates/capsio-core/` | Storage, workspace validation, path and file-name rules, the literature library, reference formats |
-| `server/` | Accounts, project sync, the official model gateway and its admin pages |
-| `scripts/` | Asset preparation, release, secret scan and the browser test suites ([scripts/README.md](scripts/README.md)) |
-| `docs/` | Product design, UI/UX rules, technical plans, user guides, change log (mostly in Chinese) |
+| `src/` | React 19 + TypeScript UI, strictly layered and lint-enforced |
+| `src-tauri/src/` | Tauri 2 desktop host, IPC commands, OS/process primitives, and native adapters |
+| `crates/capsio-core/` | Pure Rust core: atomic workspace storage, schema validation, path safety, local literature library, reference parsers |
+| `server/` | Node.js cloud control plane: auth, cloud projects/sync, OSS blobs, OpenAlex proxy, billing, model gateway, admin portal |
+| `vendor/yita/` | Vendored Avalonia/.NET selection-translation companion app (see Third-Party Boundaries below) |
+| `scripts/` | Sidecar & asset preparation, release packaging, secret scanning, and Playwright UI suites ([scripts/README.md](scripts/README.md)) |
+| `docs/` | Product design, UI/UX standards, technical architecture plans, and refactor logs (mostly in Chinese) |
 
-## Interface (`src/`)
+## Frontend (`src/`)
 
-### Layers
+### Enforced Layer Hierarchy
 
-Each folder is a layer and imports only from the layers below it. Lint (`pnpm lint`, rule
-`import-x/no-restricted-paths` in [eslint.config.js](eslint.config.js)) refuses an import that goes
-up; tests are free to put layers together.
+Each top-level folder in `src/` is a layer that may only import from layers strictly below it. `pnpm lint` (`import-x/no-restricted-paths` in [eslint.config.js](eslint.config.js)) fails on upward imports, deep cross-feature TypeScript imports, and any cross-feature `.css` import. Tests (`*.test.ts(x)` and `src/test/`) are free to compose layers.
 
-| Layer | Folders | Holds |
+| Layer | Folders | Responsibility |
 | --- | --- | --- |
-| Composition | `app/` | The window: layout session, navigation, which page shows, the store provider |
-| Shell | `shell/` | Title bar, sidebar, dock, notices, previews |
-| Features | `features/<area>/` | Literature, writing, experiments, documents, notes, assistant, projects, settings… each with its own components, hooks and state |
-| Reader | `reader/` | The PDF reader, its outline, annotations and text extraction |
-| Components | `components/`, `editor/` | Interface pieces that know no feature, and the editors |
-| State | `stores/` | The workspace store |
-| Platform | `platform/` | The only layer that talks to Tauri |
-| Base | `domain/`, `i18n/` | Types, pure rules, storage key names, translations and preferences |
+| Composition | `app/` | Root window wiring (`App.tsx`, `AppContent.tsx`, `AppDialogs.tsx`), lifecycle hooks, keyboard shortcuts, session layout |
+| Shell | `shell/` | Window chrome: title bar, sidebar, right auxiliary dock, toast/notification surfaces, web preview |
+| Features | `features/<area>/` | 17 self-contained feature slices (`account`, `assistant`, `docs`, `experiments`, `files`, `literature`, `models`, `notes`, `onboarding`, `projects`, `recommendations`, `remote`, `search`, `settings`, `translation`, `update`, `writing`). Cross-feature imports must go through a feature's public `index.ts` barrel and remain acyclic. |
+| Reader | `reader/` | PDF.js renderer, text layer, outline, highlights/annotations, SyncTeX/reading-position sync |
+| Shared UI & Editors | `components/`, `editor/` | Feature-agnostic UI primitives, workspace chrome (`DocumentTabs`, `TreeView`, `CodeSearch`, `TerminalPanel`), Markdown/KaTeX rendering, CodeMirror 6 & live Markdown editors |
+| State | `stores/` | Shared Zustand stores (`workspace`, `cloud`, `code-context`, `data-location`, `development`, `executions`, `manuscripts`, `notes`, `profile`, `recommendations`, `upgrade`) |
+| Platform | `platform/` | Sole boundary to `@tauri-apps/*` and `localStorage` (`platform/storage.ts`, `platform/native.ts`, typed IPC wrappers, page event bus) |
+| Base | `domain/`, `i18n/` | Pure domain types, validation/account/experiment helpers, storage key registry, Chinese/English message catalog |
 
-### Talking to the Rust side
+### Platform & State Contracts
 
-Only `platform/` imports `@tauri-apps/*` (lint enforces it). Each area has a module there that
-calls its commands by name and gives the rest of the app typed functions, for example
-`platform/experiments.ts` or `platform/updates.ts`. What features need from Tauri itself (whether
-this is the desktop app, events sent from Rust, the window) comes through `platform/native.ts`.
+- **Tauri boundary**: Only `src/platform/` may import `@tauri-apps/*` (enforced by `no-restricted-imports`). Every desktop capability exposes typed functions in `platform/<area>.ts`.
+- **Browser storage boundary**: Direct `localStorage` access is blocked outside `src/platform/storage.ts` and `src/i18n/preferences.ts` (enforced by ESLint `no-restricted-globals` / `no-restricted-properties`). All key names are registered in `src/domain/storage-keys.ts`.
+- **Workspace store**: `stores/workspace.ts` owns the loaded workspace state; `App` provides it through `WorkspaceStoreProvider` and components read via `useWorkspaceStore()`.
+- **Page event bus**: Cross-pane actions (`platform/events.ts`) use typed `AppEvents` via `emit` / `on` so sibling panels communicate without direct component references.
+- **Design tokens & styles**: All palettes (`graphite`, `paper`, `dark`), typography, radii, and bar heights live in `src/styles/tokens.css`; motion timings are installed from `src/platform/motion.ts`. Stylesheets sit beside their components and never import across features.
 
-### State, events and saved settings
+## Rust Core (`src-tauri/src/` & `crates/capsio-core/`)
 
-- **The workspace store** (`stores/workspace.ts`, a Zustand store) holds the projects, papers,
-  notes and settings of the open workspace. `App` provides it with `WorkspaceStoreProvider` and
-  components read it with `useWorkspaceStore()`; nothing passes it down as a prop. Tests wrap what
-  they render in their own provider.
-- **Page events** (`platform/events.ts`) are how one part of the window asks another to do
-  something without holding a reference to it: open a source, preview a file, start a question.
-  Every event is listed in `AppEvents` with its payload; send with `emit`, listen with `on`. A
-  listener that is not mounted misses the event.
-- **Saved interface state** goes to `localStorage` under a key from `domain/storage-keys.ts`.
-  A shipped key name never changes: people's layouts and reading positions are stored under it.
+### Command Registration & Security
 
-### Text and styles
+Every `#[tauri::command]` handler is registered in three places, verified automatically by `testing::command_registry`:
 
-Interface text goes through `t()` from `i18n/`; the Chinese sentence is the key and
-`i18n/messages.json` holds the English. Colours, radii and type sizes are variables in
-`styles/tokens.css`, with one set per palette; each component keeps its CSS next to it.
+1. `tauri::generate_handler![...]` in `src-tauri/src/lib.rs`;
+2. the command allow-list in `src-tauri/build.rs` (which generates `permissions/autogenerated/`);
+3. `allow-<command-name>` entries in `src-tauri/capabilities/main.json` (and `workspace-window.json` where required).
 
-## Rust core (`src-tauri/src/`)
+Trusted desktop commands validate the caller webview via `ipc::trusted(&view)?` and offload disk, process, or network work through `ipc::blocking(...)`. Production Rust code maintains zero `.unwrap()` calls and passes `cargo clippy --workspace --all-targets --locked -- -D warnings`.
 
-### Commands
+### Structured Errors (`src-tauri/src/error.rs`)
 
-A command is a `#[tauri::command]` function in the module of its area. Every command is named in
-three places, and the `command_registry` test fails when they drift apart:
+Commands return `Result<T, String>` with user-facing Chinese messages. Internally, operations whose callers branch on failure semantics return `AppError` (`ErrorKind::{Transient, Refused, NotFound, Failed}`), e.g., AI requests (`ai/`), collaboration auth/token refresh (`collaboration/client.rs`), and OpenAlex scholarly fetches (`literature/scholar.rs`). `From<AppError> for String` converts seamlessly at IPC boundaries.
 
-1. `tauri::generate_handler![...]` in `lib.rs`, by its full path;
-2. the command list in `build.rs`, which generates `permissions/autogenerated/`;
-3. `allow-<command-name>` in `capabilities/main.json` (and `workspace-window.json` when the
-   workspace window needs it).
+### `src-tauri/src/` Module Tree
 
-Commands start with `ipc::trusted(&view)?` when only the main window may call them, and run file,
-process or network work through `ipc::blocking(...)`, off the async runtime.
-
-### Errors
-
-Commands answer the page with `Result<T, String>`: the message is what people see. Inside, an
-error that code must tell apart is an `AppError` (`error.rs`): the same message and a kind
-(transient, refused, failed), so callers decide by kind instead of reading the words. `AppError`
-turns into its message at a command boundary, so `?` works either way.
-
-### Areas
-
-| Module | Area |
+| Module | Responsibility |
 | --- | --- |
-| `literature/` | The literature folder, imports from reference managers, reading positions, scholarly search, saved web pages |
-| `documents/` | Manuscripts and their compilation, project documents, notes, attachments, archives |
-| `translation/` | Full-text paper translation, its window, the quick translation popup |
-| `experiments/` | Runs, terminals, Python environments, folder trust |
-| `agent/` | The built-in coding and research agent (Codex app-server), its tools and accounts |
-| `ai/` | Model connections, verification and streamed chat |
-| `collaboration/` | Accounts and project sync; `sync/` holds the sync engine's parts |
-| `radar/` | Recommendations: feeds, profile, screening, briefs |
-| `browser/` | The built-in browser and its agent tools |
-| root modules | Git, cloud hosts (`remote`), project files (`research`), network and proxy, data location, credentials, updates, tray, processes |
+| `platform/` | Host OS primitives: `credentials.rs`, `data_location.rs`, `local_process.rs`, `network.rs` (proxy), `tray.rs`, `unix_process.rs` (`#[cfg(unix)]`), `updates.rs`, `webview_profile.rs` |
+| `agent/` | Embedded Codex agent engine: `mod.rs` (session/state), `commands.rs` (IPC), `process.rs`, `protocol.rs`, `config.rs`, `tools.rs`, `execution.rs`, `materials.rs`, `papers.rs`, `docs.rs`, `notes.rs`, `skills.rs`, `web.rs`, `account.rs`, `attachments.rs`, `scratch.rs`, `registry.rs`, `place.rs`, `quiet_process.rs` |
+| `ai/` | Model providers, connection verification, and SSE streaming (`mod.rs`, `connections.rs`, `format.rs`, `stream.rs`, `verification.rs`) |
+| `browser/` | Isolated native WebView browser tabs (`mod.rs`, `agent.rs`, `macos.rs`, `windows.rs`) |
+| `collaboration/` | Cloud auth/HTTP client (`client.rs`), account/billing commands (`mod.rs`), project/sync commands (`projects.rs`), role guards (`permissions.rs`), and multi-device sync engine (`sync/{mod,state,remote,plan,scan,records,files,resolution,tests}.rs`) |
+| `documents/` | Manuscripts & LaTeX compilation (`writing.rs`, `writing/`), block documents (`docs.rs`), notes (`notes.rs`), attachments (`attachments.rs`), archives (`archive.rs`) |
+| `experiments/` | Managed local runs (`mod.rs`, `runner.rs`, `catalog.rs`, `trust.rs`), Python environments (`python.rs`), PTY terminals (`terminal.rs`) |
+| `literature/` | Local literature state/watchers (`library.rs`), Zotero/BibTeX/RIS import (`library_import.rs`), PDF outline (`reader.rs`), OpenAlex/arXiv search (`scholar.rs`), web clipping (`weblink.rs`) |
+| `radar/` | Paper recommendation feeds, profile scoring, screening, storage, and background worker (`mod.rs`, `commands.rs`, `worker.rs`, `store.rs`, `brief.rs`, `feeds.rs`, `profile.rs`, `screen.rs`) |
+| `translation/` | Full-text BabelDOC paper translator (`translator/{mod,commands,run,claims,pause}.rs` + `translator_run.py`), translation window (`translation_window.rs`), Yita quick-translation bridge (`yita.rs`) |
+| `testing/` | Test-only and debug-only harnesses: `command_registry.rs`, `ipc_smoke.rs`, `path_cases.rs`, `literature_smoke.rs` |
+| Root files | `lib.rs`, `main.rs`, `error.rs`, `ipc.rs`, `code.rs` (directory leases), `git.rs`, `remote.rs` (SSH/SFTP), `research.rs` (project files & Git commands) |
 
-`crates/capsio-core` keeps the rules that need no Tauri, so they are tested without a window:
-storage and workspace validation (`storage.rs`, `workspace.rs`), relative path and file-name rules
-(`paths.rs`), the literature library (`library.rs`), project file access (`research.rs`) and
-BibTeX, RIS and Zotero references (`references/`).
+### `crates/capsio-core/src/`
 
-## Tests
+Window-independent Rust rules tested directly without Tauri:
 
-| What | Command | Notes |
+- `storage.rs` — Atomic workspace JSON persistence with byte-verified parse caching, revision checks, and backup/restore
+- `storage_location.rs` — Portable data-directory relocation and legacy `ScientifyData` adoption
+- `workspace.rs` — Schema validation and backwards-compatible normalization
+- `paths.rs` — Cross-platform portable relative-path and filename rules
+- `research.rs` — Project file root isolation, symlink rejection, and bounded reads/writes
+- `library/` — Local literature directory engine split into `mod.rs` (index/scan/binding), `ops.rs` (mutations/notes/imports/bibliography), and `records.rs` (paper metadata/highlights/translation candidates)
+- `references/` — BibTeX, RIS, and Zotero importers/parsers
+
+## Cloud Server (`server/src/`)
+
+A zero-framework Node.js ESM HTTP service backed by PostgreSQL and Alibaba Cloud OSS:
+
+| Module | Responsibility |
+| --- | --- |
+| `server.mjs` | HTTP bootstrap, CORS, `/v1/health`, `/v1/client-policy`, `/v1/errors`, top-level error formatting, and route dispatch |
+| `rate-limit.mjs` | Shared bounded sliding-window rate limiter (`createRateLimiter`) used across all 8 throttled server endpoints |
+| `routes/` | `auth.mjs` (SMS/password auth, refresh rotation, profile), `projects.mjs` (projects, members, entity pull/push), `blobs.mjs` (OSS presign, size-verified commit, download, delete) |
+| `billing/` | Official model gateway & proxy (`proxy.mjs`, `ssrf.mjs`), metering (`meter.mjs`, `pricing.mjs`), ledger & plans (`ledger.mjs`, `plans.mjs`, `account.mjs`), per-user RPM/concurrency (`limits.mjs`), catalog (`models.mjs`), and desktop billing routes (`routes.mjs`) |
+| `admin/` | Same-origin `/admin` SPA + audited API split into `routes.mjs` (static/session/audit/errors), `user-routes.mjs` (users/teams/plans/codes/orders), `model-routes.mjs` (channels/models/discovery/import), `helpers.mjs`, `queries.mjs`, and `session.mjs` |
+| Core modules | `auth.mjs`, `client-policy.mjs`, `config.mjs`, `db.mjs`, `errors.mjs`, `http.mjs`, `jobs.mjs`, `jwt.mjs`, `migrations.mjs`, `openalex.mjs`, `oss.mjs`, `signin.mjs`, `sms.mjs`, `sync.mjs` |
+
+## Embedded & Third-Party Open-Source Boundaries
+
+Capsio integrates several open-source components behind isolated adapters so upstream upgrades never leak across application code:
+
+| Component | Location / Packaging | Integration Seam |
 | --- | --- | --- |
-| Types and lint | `pnpm check`, `pnpm lint` | Lint blocks layer and Tauri boundaries |
-| Interface | `pnpm test` | Vitest with jsdom; whole-window tests render `App` |
-| Rust | `cargo test --workspace -- --test-threads=1` | One thread, as CI runs it |
-| Browser suites | `pnpm test:ui [suite]` | Playwright against Vite: collaboration, experiments, git, reader, assistant, notes |
-| Server | `node --test` in `server/` | Needs a PostgreSQL in `TEST_DATABASE_URL` |
-| Scripts | `node --test scripts/*.test.mjs` | Release platforms, development data, Tectonic, secret scan |
+| **Yita** (selection translation) | `vendor/yita/` (built via `scripts/prepare-translation.mjs`) | `src-tauri/src/translation/yita.rs` (JSON-RPC bridge) + `src-tauri/src/platform/tray.rs` |
+| **Codex app-server** (AI agent) | Bundled sidecar (`scripts/prepare-agent.mjs`) | `src-tauri/src/agent/{process,protocol,config,tools}.rs` + `src/platform/agent.ts` |
+| **BabelDOC / pdf2zh-next** (full-text PDF translation) | Bundled Python runtime (`scripts/prepare-babeldoc.mjs`) | `src-tauri/src/translation/translator/{mod,run}.rs` + `translator_run.py` |
+| **Tectonic** (LaTeX compilation) | Bundled binary (`scripts/prepare-tectonic.mjs`) | `src-tauri/src/documents/writing/` |
+| **PDF.js** (`pdfjs-dist`) | Bundled offline worker (`scripts/prepare-pdf.mjs`) | `src/reader/` |
+| **Tiptap / ProseMirror** (block documents) | npm packages | `src/features/docs/editor/` |
+| **CodeMirror 6** (code, LaTeX, Markdown) | npm packages | `src/editor/` |
+| **xterm.js** (interactive terminal) | npm packages (lazy-loaded) | `src/components/workspace/TerminalPanel.tsx` |
 
-CI (`.github/workflows/`) runs all of them on Windows, the Rust tests, clippy and native browser,
-library and IPC checks on Apple Silicon, and the server tests on Linux with PostgreSQL.
+## Legacy Compatibility Anchors (`scientify`)
+
+Capsio was originally named **Scientify**. The following persisted identifiers are **intentionally immutable** so existing installations, user libraries, and sessions upgrade losslessly:
+
+| Anchor | Where | Why it must stay |
+| --- | --- | --- |
+| `.scientify/` folder in user libraries | `crates/capsio-core/src/library/`, `src-tauri/src/translation/translator/`, `src-tauri/src/collaboration/sync/` | Holds `library.json`, `papers/<sha256>.json`, `translations/<sha256>.pdf`, and sync records on user disks |
+| `ScientifyData/`, `scientify-storage.json`, `.scientify-storage.lock`, `com.scientify.desktop`, Windows `Uninstall\Scientify` | `crates/capsio-core/src/storage_location.rs`, `src-tauri/src/platform/data_location.rs`, `src/features/update/renamed-app.ts` | Adopts and cleans up data/installations from pre-rename releases |
+| `scientify.*` `localStorage` migration | `src/platform/renamed-storage.ts`, `src/domain/storage-keys.ts` | One-time migration of UI preferences and reading positions to `capsio.*` |
+| `scientify://docs/...` links & `scientify_*` tool names | `src/platform/doc-links.ts`, `src/features/docs/editor/extensions.ts`, `src/features/assistant/agent-session.ts` | Keeps saved document cross-links and old conversation histories clickable/readable |
+| Legacy workspace IDs `"scientify"` / `"scientify-collaboration"` | `crates/capsio-core/src/workspace.rs` | Normalizes older workspace files onto official Capsio IDs on load |
+| Server header/JWT/HKDF & updater manifest aliases | `server/src/client-policy.mjs` (`x-scientify-version`), `server/src/jwt.mjs` (`scientify-collaboration`), `server/src/billing/models.mjs` (HKDF salt `'scientify'`), `scripts/publish-installer.mjs` | Preserves encrypted channel keys, existing JWTs, and auto-update paths for pre-rename clients |
+
+## Verification Gates
+
+| Check | Command | Scope |
+| --- | --- | --- |
+| Formatting | `pnpm format:check` | Prettier over `src/`, `scripts/*.mjs`, `server/src/`, `server/tests/` |
+| TypeScript | `pnpm check` | `tsc --noEmit` (strict mode) |
+| Lint & Boundaries | `pnpm lint` | ESLint (`--max-warnings=0`): 8-layer boundaries, feature barrels, no cross-feature CSS, Tauri & `localStorage` boundaries, React hooks, server ESM rules |
+| Frontend Unit Tests | `pnpm test --maxWorkers=2` | Vitest + Testing Library (jsdom) |
+| Playwright UI Suites | `pnpm test:ui [suite]` | Live Vite browser verification across `collaboration`, `experiments`, `git`, `reader`, `assistant`, `notes` |
+| Rust Format & Lint | `cargo fmt --all -- --check` & `cargo clippy --workspace --all-targets --locked -- -D warnings` | Zero-warning lint across `capsio-core` and `src-tauri` |
+| Rust Tests | `cargo test --workspace --locked -- --test-threads=1` | Core storage/library/workspace + Tauri IPC ACL smoke & command registry tests |
+| Server Unit Tests | `pnpm test:server` | Node test runner over `server/tests/*.test.mjs` (set `TEST_DATABASE_URL` for PostgreSQL integration tests) |
+| Script Tests | `node --test scripts/*.test.mjs` | Release platforms, dev-data layout, Tectonic bundling, agent version, secret scanner |
+| Secret Scan | `pnpm check:secrets` | Full git history scan for keys, tokens, passwords, and non-example SSH hosts |
+
+CI (`.github/workflows/`) runs these checks on Windows, Apple Silicon macOS (including native WebKit/library/IPC verification), and Linux with PostgreSQL for server integration tests.
