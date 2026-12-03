@@ -73,9 +73,9 @@ export function openLocalPdf(s: LocalSession, id: string, title: string): LocalS
     ...s,
     tabs: existing ? s.tabs : [...s.tabs, { id: `pdf:${id}`, paperId: id, title, kind: 'pdf' }],
     active: existing?.id ?? `pdf:${id}`,
-    notes: existing ? s.notes : s.notes.includes(id) ? s.notes : [...s.notes, id],
-    activeNote: s.notes.includes(id) || !existing ? id : s.activeNote,
-    showNotes: s.notes.includes(id) || !existing ? true : s.showNotes,
+    // Do not auto-open the note split when clicking a paper; notes open only on explicit demand
+    // (context menu "打开论文笔记", table note action, quote, or AI-to-note).
+    activeNote: s.showNotes && s.notes.includes(id) ? id : s.activeNote,
   };
 }
 export function openLocalText(s: LocalSession, path: string, title: string): LocalSession {

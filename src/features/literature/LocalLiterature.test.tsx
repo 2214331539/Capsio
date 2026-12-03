@@ -294,7 +294,11 @@ it('ignores a Markdown response after switching to another document', async () =
 it('closes PDF and note tabs only after a paired deletion succeeds', async () => {
   const { Host, library, scan, project, user } = await fixture();
   render(<Host />);
-  await user.click(await screen.findByRole('treeitem', { name: 'a.pdf' }));
+  const entry = await screen.findByRole('treeitem', { name: 'a.pdf' });
+  await user.click(entry);
+  expect(screen.queryByRole('textbox', { name: '论文笔记正文' })).toBeNull();
+  fireEvent.contextMenu(entry);
+  await user.click(await screen.findByRole('menuitem', { name: '打开论文笔记' }));
   await screen.findByRole('textbox', { name: '论文笔记正文' });
   vi.mocked(library.command).mockResolvedValueOnce({
     ...scan,
@@ -320,6 +324,8 @@ it('offers deletion from PDF tabs and preserves notes on failure', async () => {
   render(<Host />);
   const entry = await screen.findByRole('treeitem', { name: 'a.pdf' });
   await user.click(entry);
+  fireEvent.contextMenu(entry);
+  await user.click(await screen.findByRole('menuitem', { name: '打开论文笔记' }));
   await screen.findByRole('textbox', { name: '论文笔记正文' });
   vi.mocked(library.command).mockRejectedValueOnce(new Error('trash unavailable'));
   const tab = within(screen.getByRole('tablist', { name: '文献标签页' })).getByRole('tab', {
@@ -340,10 +346,12 @@ it('offers deletion from PDF tabs and preserves notes on failure', async () => {
 it('opens a requested source only after its local binding is available', async () => {
   const { Host } = await fixture('b');
   render(<Host />);
-  await screen.findByRole('textbox', { name: '论文笔记正文' });
   expect(
-    within(screen.getByRole('tablist', { name: '文献标签页' })).getByRole('tab', { name: 'b.pdf' }),
+    await within(screen.getByRole('tablist', { name: '文献标签页' })).findByRole('tab', {
+      name: 'b.pdf',
+    }),
   ).toBeTruthy();
+  expect(screen.queryByRole('textbox', { name: '论文笔记正文' })).toBeNull();
 });
 
 it('opens Markdown literature files in the center instead of launching an external app', async () => {
@@ -506,15 +514,22 @@ it('rejects directory drops without starting a partial import', async () => {
   await screen.findByRole('alert');
   expect(library.importFile).not.toHaveBeenCalled();
 });
-it('opens matching note tabs and does not reopen a note the user closed until the PDF is reopened', async () => {
+it('does not auto-open notes when clicking a paper and opens notes on demand via context menu', async () => {
   const { Host, user } = await fixture();
   render(<Host />);
-  await user.click(await screen.findByRole('treeitem', { name: 'a.pdf' }));
+  const entry = await screen.findByRole('treeitem', { name: 'a.pdf' });
+  await user.click(entry);
+  expect(
+    await within(screen.getByRole('tablist', { name: '文献标签页' })).findByRole('tab', {
+      name: 'a.pdf',
+    }),
+  ).toBeTruthy();
+  expect(screen.queryByRole('textbox', { name: '论文笔记正文' })).toBeNull();
+  fireEvent.contextMenu(entry);
+  await user.click(await screen.findByRole('menuitem', { name: '打开论文笔记' }));
   await screen.findByRole('textbox', { name: '论文笔记正文' });
   const notes = within(screen.getByRole('tablist', { name: '论文笔记标签' }));
   await user.click(notes.getByRole('button', { name: '关闭 a.pdf' }));
-  expect(screen.queryByRole('textbox', { name: '论文笔记正文' })).toBeNull();
-  await user.click(screen.getByRole('treeitem', { name: 'a.pdf' }));
   expect(screen.queryByRole('textbox', { name: '论文笔记正文' })).toBeNull();
   await user.click(
     within(screen.getByRole('tablist', { name: '文献标签页' })).getByRole('button', {
@@ -522,12 +537,20 @@ it('opens matching note tabs and does not reopen a note the user closed until th
     }),
   );
   await user.click(screen.getByRole('treeitem', { name: 'a.pdf' }));
-  await screen.findByRole('textbox', { name: '论文笔记正文' });
+  expect(
+    await within(screen.getByRole('tablist', { name: '文献标签页' })).findByRole('tab', {
+      name: 'a.pdf',
+    }),
+  ).toBeTruthy();
+  expect(screen.queryByRole('textbox', { name: '论文笔记正文' })).toBeNull();
 });
 it('keeps failed note saves visible and blocks closing the note', async () => {
   const { Host, user, library } = await fixture();
   render(<Host />);
-  await user.click(await screen.findByRole('treeitem', { name: 'a.pdf' }));
+  const entry = await screen.findByRole('treeitem', { name: 'a.pdf' });
+  await user.click(entry);
+  fireEvent.contextMenu(entry);
+  await user.click(await screen.findByRole('menuitem', { name: '打开论文笔记' }));
   const input = await screen.findByRole('textbox', { name: '论文笔记正文' });
   await user.type(input, ' draft');
   vi.mocked(library.saveNote).mockRejectedValue(new Error('external edit conflict'));
@@ -577,11 +600,13 @@ it('opens a new browser tab when the title bar asks for one', async () => {
   vi.mocked(browserCommand).mockImplementation(async () => [] as never);
   vi.unstubAllGlobals();
 });
-it('keeps pairing behavior independent from titles and retains note buffers after leaving a view', async () => {
+it('does not auto-open notes on PDF open, focuses an already-open note, and retains note buffers', async () => {
   let s = openLocalPdf(emptyLocalSession(), 'id', 'old.pdf');
-  s = { ...s, notes: [], activeNote: null };
-  expect(openLocalPdf(s, 'id', 'renamed.pdf').notes).toEqual([]);
-  expect(openLocalPdf(closeLocalTab(s, 'pdf:id'), 'id', 'renamed.pdf').notes).toEqual(['id']);
+  expect(s.notes).toEqual([]);
+  expect(s.showNotes).toBe(false);
+  expect(openLocalPdf(closeLocalTab(s, 'pdf:id'), 'id', 'renamed.pdf').notes).toEqual([]);
+  s = { ...s, notes: ['other', 'id'], activeNote: 'other', showNotes: true };
+  expect(openLocalPdf(s, 'id', 'renamed.pdf').activeNote).toBe('id');
   const { library, project } = await fixture();
   const session = paperNote(library, project.id, 'id');
   await session.load();
