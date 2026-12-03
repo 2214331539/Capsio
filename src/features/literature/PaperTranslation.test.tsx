@@ -75,6 +75,15 @@ it('says where a waiting paper stands: its place in the queue, a pause and why, 
   const { engine, send } = fakeEngine({ state: 'waiting', progress: 0, ahead: 2 });
   render(<PaperTranslation projectId="p" paper={paper} title="Paper" engine={engine} />);
   expect(await screen.findByText('排队中，前面还有 2 篇')).toBeTruthy();
+  const prioritize = screen.getByRole('button', { name: '优先翻译这篇' });
+  await act(async () => fireEvent.click(prioritize));
+  expect(engine.open).toHaveBeenCalledTimes(2);
+  send({ state: 'translating', progress: 18, stage: 'Parse Page Layout' });
+  expect(screen.getByText('正在解析论文版面 18%')).toBeTruthy();
+  send({ state: 'translating', progress: 65, stage: 'Translate Paragraphs' });
+  expect(screen.getByText('正在翻译正文 65%')).toBeTruthy();
+  send({ state: 'translating', progress: 92, stage: 'Save PDF' });
+  expect(screen.getByText('正在合成译文 PDF 92%')).toBeTruthy();
   send({
     state: 'paused',
     progress: 0,

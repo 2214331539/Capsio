@@ -92,6 +92,8 @@ interface Props {
   /** Ask the last question again, or put it back in the composer to change it. */
   onRegenerate?(message: ChatMessage): void;
   onEdit?(message: ChatMessage): void;
+  /** Save an assistant reply into the active paper's note. */
+  onSaveToNote?(message: ChatMessage): void;
   /** Put the files the last turn changed back as they were. */
   onUndo?(): Promise<void>;
   /** What an empty conversation offers under the mascot. */
@@ -112,6 +114,7 @@ export function AssistantTranscript({
   onDecide,
   onRegenerate,
   onEdit,
+  onSaveToNote,
   onUndo,
   empty,
 }: Props) {
@@ -219,6 +222,9 @@ export function AssistantTranscript({
         onEdit && idle && message.role === 'user' && index === lastQuestion
           ? handleEditLast
           : undefined
+      }
+      onSaveToNote={
+        onSaveToNote && message.role === 'assistant' ? () => onSaveToNote(message) : undefined
       }
       role={message.role}
       text={message.text}

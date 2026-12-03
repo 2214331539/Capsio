@@ -26,11 +26,20 @@ export interface AppEvents {
   'capsio-pdf-page': { paperId: string; page: number };
   /** The source and translation of a paper should line up again. */
   'capsio-pdf-spot': { assetId: string };
+  /** Synchronized scrolling between a paper and its translation. */
+  'capsio-pdf-scroll': { paperId: string; fromAssetId: string; page: number; ratio: number };
+  'capsio-pdf-scroll-sync-changed': boolean;
 
   // The assistant
   'capsio-new-conversation': undefined;
-  /** Start a question in the project's chat with this text. */
-  'capsio-assistant-ask': { scope: string; draft: string };
+  /** Start a question in the project's chat with this text and optional captured images. */
+  'capsio-assistant-ask': {
+    scope: string;
+    draft: string;
+    attachments?: { name: string; mimeType: string; data: string }[];
+  };
+  /** Append a snippet (e.g. an assistant reply) to the active paper note. */
+  'capsio-append-paper-note': { projectId: string; paperId?: string; markdown: string };
   /** Show a conversation, adding the draft to it; the panel calls `accept` once it has. */
   'capsio-assistant-open-session': { scope: string; id: string; draft?: string; accept(): void };
   /** An Agent task in this project finished. */

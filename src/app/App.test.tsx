@@ -309,9 +309,20 @@ it('collapses the left sidebar into an icon rail when compressed without closing
     screen.getByRole('complementary', { name: '工作区导航' }).getAttribute('data-collapsed'),
   ).toBe('true');
   expect(sash.getAttribute('aria-valuenow')).toBe('52');
-  // Icon buttons remain reachable in rail mode, and dragging/stepping right expands it again.
-  expect(screen.getByRole('button', { name: '文献' })).toBeTruthy();
+  // Icon buttons remain reachable in rail mode; clicking the active module opens the quick drawer,
+  // Escape closes it, and Home expands the sidebar again.
+  const litBtn = screen.getByRole('button', { name: '文献' });
+  expect(litBtn).toBeTruthy();
   expect(screen.getByRole('button', { name: '账号与设置' })).toBeTruthy();
+  await user.click(litBtn);
+  expect(screen.getByRole('complementary', { name: '工作区导航' }).getAttribute('data-peek')).toBe(
+    'true',
+  );
+  await user.keyboard('{Escape}');
+  expect(
+    screen.getByRole('complementary', { name: '工作区导航' }).getAttribute('data-peek'),
+  ).toBeNull();
+  sash.focus();
   await user.keyboard('{Home}');
   expect(
     screen.getByRole('complementary', { name: '工作区导航' }).getAttribute('data-collapsed'),

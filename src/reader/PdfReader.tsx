@@ -4,10 +4,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   ChevronLeft,
   ChevronRight,
+  Crop,
   Highlighter,
   Maximize,
   MessageSquare,
   NotebookPen,
+  Search,
+  SunMoon,
   ZoomIn,
   ZoomOut,
   Rows3,
@@ -31,7 +34,21 @@ import { errorMessage } from '../domain/errors';
 import { dismissToast, toast, toastUndo } from '../components/feedback';
 import { takeResumeHint } from './resume';
 import { listenZoom } from '../platform/zoom-gestures';
-import { listenPdfSpot, takePdfSpot, type PdfSpot } from './pdf-sync';
+import {
+  listenPdfScroll,
+  listenPdfSpot,
+  publishPdfScroll,
+  takePdfSpot,
+  type PdfSpot,
+} from './pdf-sync';
+import {
+  clearTextLayerHighlights,
+  findInPdf,
+  highlightTextLayer,
+  type PdfFindMatch,
+} from './pdf-find';
+import { PdfFindBar } from './PdfFindBar';
+import { PdfRegionCapture } from './PdfRegionCapture';
 import './reader.css';
 import { PdfOutlinePanel } from './PdfOutlinePanel';
 import { storageKeys } from '../domain/storage-keys';
@@ -40,6 +57,13 @@ import { readStorage, writeStorage } from '../platform/storage';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 type ReadingMode = 'paged' | 'continuous';
+type ReadingTint = 'default' | 'sepia' | 'dark';
+const TINT_ORDER: readonly ReadingTint[] = ['default', 'sepia', 'dark'];
+const TINT_LABELS: Record<ReadingTint, string> = {
+  default: '页面色调：默认原色（点击切换护眼暖纸）',
+  sepia: '页面色调：护眼暖纸（点击切换暗色护眼）',
+  dark: '页面色调：暗色护眼（点击恢复默认原色）',
+};
 // top is the offset inside the current page, not the whole continuous document.
 type ReadingPosition = { page: number; zoom: number; top: number; left: number; mode: ReadingMode };
 const readingPositions = new WeakMap<PdfBackend, Map<string, ReadingPosition>>();
@@ -129,6 +153,20 @@ export default function PdfReader({
   >(null);
   const [opened, setOpened] = useState<{ id: string; at: DOMRect; edit: boolean } | null>(null);
   const [listOpen, setListOpen] = useState(false);
+  const [tint, setTint] = useState<ReadingTint>(() => {
+    const savedTint = readStorage(storageKeys.readerTint);
+    return savedTint === 'sepia' || savedTint === 'dark' ? savedTint : 'default';
+  });
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [findMatches, setFindMatches] = useState<PdfFindMatch[]>([]);
+  const [findIndex, setFindIndex] = useState(0);
+  const [findSearching, setFindSearching] = useState(false);
+  const [capturing, setCapturing] = useState(false);
+  const [barQuiet, setBarQuiet] = useState(false);
+  const suppressSyncUntil = useRef(0);
+  const syncFrame = useRef<number | null>(null);
+  const readerRoot = useRef<HTMLDivElement>(null);
   const canAnnotate = !!record && !readOnly;
   useEffect(() => {
     let live = true;
@@ -349,6 +387,109 @@ export default function PdfReader({
     const timer = window.setTimeout(() => setSpot(null), 1800);
     return () => window.clearTimeout(timer);
   }, [spot]);
+  // Synchronized scrolling with the paper's other version (original <-> translation).
+  useEffect(() => {
+    if (!document || !counterpart) return;
+    return listenPdfScroll(paperId, assetId, ({ page: targetPage, ratio }) => {
+      const host = scroll.current;
+      if (!host || resizing.current) return;
+      const clampedPage = Math.max(1, Math.min(document.numPages, targetPage));
+      suppressSyncUntil.current = performance.now() + 260;
+      const pageNode = host.querySelector<HTMLElement>(`[data-pdf-page="${clampedPage}"]`);
+      const pageHeight = pageNode?.offsetHeight ?? 0;
+      const top = Math.max(0, Math.round(ratio * pageHeight));
+      if (current.current.mode === 'continuous') {
+        const nextTop = (pageNode ? pageNode.offsetTop : pageOffset(clampedPage)) + top;
+        if (Math.abs(host.scrollTop - nextTop) > 2) host.scrollTop = nextTop;
+        if (current.current.page !== clampedPage) setPage(clampedPage);
+        position.current = { ...position.current, page: clampedPage, top };
+      } else {
+        pendingScroll.current = { ...position.current, page: clampedPage, top };
+        position.current = { ...pendingScroll.current };
+        if (current.current.page !== clampedPage) setPage(clampedPage);
+        else requestAnimationFrame(() => restore(true));
+      }
+    });
+  }, [assetId, counterpart, document, pageOffset, paperId, restore]);
+  useEffect(
+    () => () => {
+      if (syncFrame.current !== null) cancelAnimationFrame(syncFrame.current);
+    },
+    [],
+  );
+  // In-document full-text search across all PDF pages (Ctrl/Cmd+F when reader is focused).
+  useEffect(() => {
+    if (!findOpen || !document) {
+      setFindMatches([]);
+      setFindIndex(0);
+      setFindSearching(false);
+      clearTextLayerHighlights(pages.current);
+      return;
+    }
+    const needle = findQuery.trim();
+    if (!needle) {
+      setFindMatches([]);
+      setFindIndex(0);
+      setFindSearching(false);
+      clearTextLayerHighlights(pages.current);
+      return;
+    }
+    const controller = new AbortController();
+    setFindSearching(true);
+    const timer = window.setTimeout(() => {
+      void findInPdf(document, needle, texts.current, controller.signal).then((matches) => {
+        if (controller.signal.aborted) return;
+        setFindMatches(matches);
+        setFindSearching(false);
+        const onCurrent = matches.findIndex((m) => m.page >= current.current.page);
+        const nextIdx = onCurrent >= 0 ? onCurrent : 0;
+        setFindIndex(nextIdx);
+        if (matches[nextIdx] && matches[nextIdx].page !== current.current.page)
+          navigateRef.current(matches[nextIdx].page);
+      });
+    }, 120);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [document, findOpen, findQuery]);
+  const applyFindHighlights = useCallback(() => {
+    const host = pages.current;
+    if (!host) return;
+    if (!findOpen || !findQuery.trim()) {
+      clearTextLayerHighlights(host);
+      return;
+    }
+    const active = findMatches[findIndex];
+    let focusedMark: HTMLElement | null = null;
+    for (const pageNode of host.querySelectorAll<HTMLElement>('[data-pdf-page]')) {
+      const num = Number(pageNode.dataset.pdfPage);
+      const layer = pageNode.querySelector<HTMLElement>('.textLayer');
+      if (!layer) continue;
+      const mark = highlightTextLayer(
+        layer,
+        findQuery,
+        active && active.page === num ? active.occurrenceOnPage : null,
+      );
+      if (mark) focusedMark = mark;
+    }
+    focusedMark?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [findIndex, findMatches, findOpen, findQuery]);
+  useEffect(() => {
+    applyFindHighlights();
+  }, [applyFindHighlights, page, visible]);
+  function stepFind(delta: number) {
+    if (!findMatches.length) return;
+    const nextIdx = (findIndex + delta + findMatches.length) % findMatches.length;
+    setFindIndex(nextIdx);
+    const target = findMatches[nextIdx];
+    if (target && target.page !== current.current.page) navigate(target.page);
+  }
+  function cycleTint() {
+    const next = TINT_ORDER[(TINT_ORDER.indexOf(tint) + 1) % TINT_ORDER.length];
+    setTint(next);
+    writeStorage(storageKeys.readerTint, next);
+  }
   const widthRef = useRef(width);
   widthRef.current = width;
   // While the panel is being resized the drawn pages are only scaled as one layer on the GPU,
@@ -494,6 +635,7 @@ export default function PdfReader({
   }, [document, mode, restore]);
   function ready(number: number, text: string) {
     texts.current.set(number, text);
+    if (findOpen && findQuery.trim()) requestAnimationFrame(applyFindHighlights);
     if (number !== current.current.page) return;
     setPageText(text);
     restore(true);
@@ -610,13 +752,114 @@ export default function PdfReader({
     </div>
   );
   return (
-    <div className={`panel-stack pdf-reader${compact ? ' pdf-reader-compact' : ''}`}>
+    <div
+      ref={readerRoot}
+      className={`panel-stack pdf-reader${compact ? ' pdf-reader-compact' : ''}`}
+      data-tint={tint === 'default' ? undefined : tint}
+      data-toolbar-quiet={compact && barQuiet && !findOpen && !capturing ? 'true' : undefined}
+      onKeyDown={(event) => {
+        if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
+          if (!document) return;
+          event.preventDefault();
+          event.stopPropagation();
+          setBarQuiet(false);
+          setFindOpen(true);
+        }
+      }}
+      onPointerMove={
+        compact
+          ? (event) => {
+              if (!barQuiet) return;
+              const rect = event.currentTarget.getBoundingClientRect();
+              if (rect.bottom - event.clientY <= 84) setBarQuiet(false);
+            }
+          : undefined
+      }
+    >
       {error && (
         <div role="alert" className="inline-error">
           {translateError(error)}
         </div>
       )}
       <div className="pdf-reader-body">
+        {!findOpen && !capturing && document ? (
+          <div className="pdf-quick-tools" role="toolbar" aria-label={t('快捷阅读工具')}>
+            <Button
+              variant="ghost"
+              size="sm"
+              iconOnly
+              aria-label={t('在 PDF 中查找')}
+              tooltip={t('在当前论文中查找 (Ctrl/⌘ + F)')}
+              onClick={() => {
+                setBarQuiet(false);
+                setFindOpen(true);
+              }}
+            >
+              <Search size={14} />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              iconOnly
+              aria-label={t('框选截图问 AI')}
+              tooltip={t('框选图表或公式截图发送给 AI')}
+              onClick={() => {
+                setBarQuiet(false);
+                setPicked(null);
+                setCapturing(true);
+              }}
+            >
+              <Crop size={14} />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              iconOnly
+              aria-label={t(TINT_LABELS[tint])}
+              aria-pressed={tint !== 'default'}
+              tooltip={t(TINT_LABELS[tint])}
+              onClick={cycleTint}
+            >
+              <SunMoon size={14} />
+            </Button>
+          </div>
+        ) : null}
+        {findOpen ? (
+          <PdfFindBar
+            query={findQuery}
+            total={findMatches.length}
+            index={findIndex}
+            searching={findSearching}
+            onQueryChange={setFindQuery}
+            onPrev={() => stepFind(-1)}
+            onNext={() => stepFind(1)}
+            onClose={() => {
+              setFindOpen(false);
+              setFindQuery('');
+            }}
+          />
+        ) : null}
+        {capturing ? (
+          <PdfRegionCapture
+            scrollRef={scroll}
+            onCancel={() => setCapturing(false)}
+            onCapture={({ page: capturedPage, base64 }) => {
+              setCapturing(false);
+              emit('capsio-assistant-ask', {
+                scope: projectId,
+                draft: `${t('请结合论文上下文解读这张截图（{title}，第 {page} 页）：', { title, page: capturedPage })}\n`,
+                attachments: [
+                  {
+                    name: `${title.replace(/\.pdf$/i, '')}-p${capturedPage}.png`,
+                    mimeType: 'image/png',
+                    data: base64,
+                  },
+                ],
+              });
+              toast(t('已截取第 {page} 页区域并添加到 AI 助手', { page: capturedPage }));
+            }}
+          />
+        ) : null}
         {document ? (
           <PdfOutlinePanel
             pdf={document}
@@ -649,12 +892,23 @@ export default function PdfReader({
               }
               setPage(number);
             }
+            const top = Math.max(0, host.scrollTop - pageOffset(number));
             position.current = {
               ...position.current,
               page: number,
-              top: Math.max(0, host.scrollTop - pageOffset(number)),
+              top,
               left: host.scrollLeft,
             };
+            if (compact && host.scrollTop > 12) setBarQuiet(true);
+            if (counterpart && performance.now() >= suppressSyncUntil.current) {
+              const pageNode = host.querySelector<HTMLElement>(`[data-pdf-page="${number}"]`);
+              const ratio = pageNode?.offsetHeight ? top / pageNode.offsetHeight : 0;
+              if (syncFrame.current !== null) cancelAnimationFrame(syncFrame.current);
+              syncFrame.current = requestAnimationFrame(() => {
+                syncFrame.current = null;
+                publishPdfScroll(paperId, assetId, number, ratio);
+              });
+            }
           }}
         >
           {loading && (
@@ -764,6 +1018,17 @@ export default function PdfReader({
             emit('capsio-assistant-ask', {
               scope: projectId,
               draft: `${quote}\n> —— ${title}，${t('第 {page} 页', { page: picked.page })}\n\n`,
+            });
+            setPicked(null);
+          }}
+          onExplain={() => {
+            const quote = picked.text
+              .split('\n')
+              .map((line) => `> ${line}`)
+              .join('\n');
+            emit('capsio-assistant-ask', {
+              scope: projectId,
+              draft: `${quote}\n> —— ${title}，${t('第 {page} 页', { page: picked.page })}\n\n${t('请通俗清晰地解释这段内容的核心思路与公式含义。')}`,
             });
             setPicked(null);
           }}

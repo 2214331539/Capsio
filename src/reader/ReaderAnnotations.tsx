@@ -4,6 +4,7 @@ import {
   LocateFixed,
   MessageSquarePlus,
   NotebookPen,
+  Sparkles,
   StickyNote,
   Trash2,
   Underline,
@@ -94,6 +95,7 @@ export function SelectionToolbar({
   onComment,
   onCopy,
   onAsk,
+  onExplain,
   onQuote,
   locate,
   onClose,
@@ -105,6 +107,7 @@ export function SelectionToolbar({
   onComment(): void;
   onCopy(): void;
   onAsk(): void;
+  onExplain?: () => void;
   onQuote?: () => void;
   /** The same place in the other version of the paper. */
   locate?: { label: string; run(): void };
@@ -146,6 +149,18 @@ export function SelectionToolbar({
       <Button variant="ghost" iconOnly size="sm" aria-label={t('问 AI')} onClick={onAsk}>
         <Mascot size={16} />
       </Button>
+      {onExplain ? (
+        <Button
+          variant="ghost"
+          iconOnly
+          size="sm"
+          aria-label={t('解释选段')}
+          tooltip={t('让 AI 解释这段内容或公式')}
+          onClick={onExplain}
+        >
+          <Sparkles size={15} />
+        </Button>
+      ) : null}
       {locate ? (
         <>
           <span className="pdf-toolbar-sep" />

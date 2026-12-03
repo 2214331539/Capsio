@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Clock, Download, FolderOpen, PauseCircle } from 'lucide-react';
+import { AlertCircle, Clock, Download, FolderOpen, Link2, PauseCircle } from 'lucide-react';
 import { confirmAction } from '../../components/prompts';
 import { Button } from '../../components/primitives';
 import { toast } from '../../components/feedback';
@@ -10,7 +10,13 @@ import type { LibraryPaper } from '../../platform/library';
 import { translator, type TranslationStatus, type Translator } from '../../platform/translator';
 import { isMacOS } from '../../platform/os';
 import type { RecordStore } from '../../reader/PdfReader';
-import { translationAsset, type PdfSpot } from '../../reader/pdf-sync';
+import {
+  isPdfScrollSyncEnabled,
+  listenPdfScrollSyncToggle,
+  setPdfScrollSyncEnabled,
+  translationAsset,
+  type PdfSpot,
+} from '../../reader/pdf-sync';
 import { emit } from '../../platform/events';
 
 const PdfReader = lazy(() => import('../../reader/PdfReader'));
@@ -49,7 +55,9 @@ export function PaperTranslation({
   const fingerprint = paper?.fingerprint ?? '';
   const [status, setStatus] = useState<TranslationStatus | null>(null);
   const [problem, setProblem] = useState('');
+  const [scrollSync, setScrollSync] = useState<boolean>(() => isPdfScrollSyncEnabled());
   const done = status?.state === 'done';
+  useEffect(() => listenPdfScrollSyncToggle(setScrollSync), []);
   useEffect(() => {
     if (!paperId) return;
     let live = true;
@@ -114,6 +122,18 @@ export function PaperTranslation({
                 {isMacOS() ? t('⌘ + 点击定位原文') : t('Ctrl + 点击定位原文')}
               </span>
             ) : null}
+            {onLocate ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-pressed={scrollSync}
+                tooltip={scrollSync ? t('关闭原文与译文同步滚动') : t('开启原文与译文同步滚动')}
+                onClick={() => setPdfScrollSyncEnabled(!scrollSync)}
+              >
+                <Link2 size={14} aria-hidden="true" />
+                {t('同步滚动')}
+              </Button>
+            ) : null}
             <Button
               variant="ghost"
               size="sm"
@@ -165,6 +185,9 @@ export function PaperTranslation({
               void run(async () => setStatus(await engine.resume(projectId, paperId)))
             }
             onRetry={() => void retranslate()}
+            onPrioritize={() =>
+              void run(async () => setStatus(await engine.open(projectId, paperId)))
+            }
           />
           {problem ? <p role="alert">{problem}</p> : null}
         </div>
@@ -183,14 +206,41 @@ function clock(at: Date) {
     : t('明天 {time}', { time });
 }
 
+function stageLabel(stage: string | undefined): string | null {
+  const key = (stage ?? '').trim().toLowerCase();
+  if (!key) return null;
+  if (key.includes('retry')) return t('正在补译遗漏段落');
+  if (
+    key.includes('parse') ||
+    key.includes('layout') ||
+    key.includes('table') ||
+    key.includes('scanned') ||
+    key.includes('formula') ||
+    (key.includes('paragraph') && !key.includes('translate'))
+  )
+    return t('正在解析论文版面');
+  if (key.includes('translate') || key.includes('term')) return t('正在翻译正文');
+  if (
+    key.includes('typeset') ||
+    key.includes('font') ||
+    key.includes('drawing') ||
+    key.includes('save') ||
+    key.includes('merge')
+  )
+    return t('正在合成译文 PDF');
+  return null;
+}
+
 function TranslationWait({
   status,
   onResume,
   onRetry,
+  onPrioritize,
 }: {
   status: TranslationStatus | null;
   onResume(): void;
   onRetry(): void;
+  onPrioritize(): void;
 }) {
   if (status?.state === 'paused') {
     const seconds = status.resumeIn ?? 0;
@@ -257,6 +307,7 @@ function TranslationWait({
   const progress = translating ? Math.max(0, Math.min(100, status.progress)) : 0;
   const ahead = status?.state === 'waiting' ? (status.ahead ?? 0) : 0;
   const known = translating && progress > 0;
+  const stage = translating ? stageLabel(status?.stage) : null;
   return (
     <>
       {ahead > 0 ? <Clock size={22} aria-hidden="true" /> : null}
@@ -274,12 +325,21 @@ function TranslationWait({
       <p role="status">
         {translating
           ? known
-            ? t('正在翻译 {progress}%', { progress: Math.round(progress) })
-            : t('正在翻译…')
+            ? stage
+              ? `${stage} ${Math.round(progress)}%`
+              : t('正在翻译 {progress}%', { progress: Math.round(progress) })
+            : (stage ?? t('正在翻译…'))
           : ahead > 0
             ? t('排队中，前面还有 {count} 篇', { count: ahead })
             : t('准备翻译…')}
       </p>
+      {ahead > 1 ? (
+        <div className="paper-translation-actions">
+          <Button size="sm" variant="secondary" onClick={onPrioritize}>
+            {t('优先翻译这篇')}
+          </Button>
+        </div>
+      ) : null}
       <p className="paper-translation-hint">{t('翻译在后台进行，可以先去做别的。')}</p>
     </>
   );

@@ -485,6 +485,17 @@
   border-radius: var(--sf-radius-sm);
   background: var(--sf-surface-raised);
   box-shadow: var(--sf-shadow-popover);
+  transition:
+    opacity var(--sf-motion-feedback, 160ms) var(--sf-ease-standard, ease),
+    transform var(--sf-motion-feedback, 160ms) var(--sf-ease-standard, ease);
+}
+.pdf-reader-compact[data-toolbar-quiet='true'] > .toolbar {
+  opacity: 0.08;
+  transform: translate(-50%, 4px);
+}
+.pdf-reader-compact[data-toolbar-quiet='true'] > .toolbar:is(:hover, :focus-within) {
+  opacity: 1;
+  transform: translateX(-50%);
 }
 .pdf-reader-compact > .toolbar > * {
   flex-shrink: 0;
@@ -868,4 +879,117 @@
   .pdf-spot {
     animation: none;
   }
+}
+
+/* Eye-comfort page tints: applied solely to the rendered canvas so highlights and UI stay crisp. */
+.pdf-reader[data-tint='sepia'] .pdf-page canvas {
+  filter: sepia(0.24) brightness(0.97) contrast(0.96);
+}
+.pdf-reader[data-tint='dark'] .pdf-page canvas {
+  filter: invert(0.88) hue-rotate(180deg) contrast(0.95);
+}
+
+/* Top-right floating quick tools (find, region capture, eye-comfort tint). */
+.pdf-quick-tools {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 3px;
+  border: 1px solid var(--sf-border-subtle);
+  border-radius: var(--sf-radius);
+  background: color-mix(in srgb, var(--sf-surface-raised) 86%, transparent);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--sf-shadow-popover);
+  transition: opacity var(--sf-motion-feedback, 160ms) var(--sf-ease-standard, ease);
+}
+.pdf-reader[data-toolbar-quiet='true'] .pdf-quick-tools {
+  opacity: 0.2;
+}
+.pdf-reader[data-toolbar-quiet='true'] .pdf-quick-tools:is(:hover, :focus-within) {
+  opacity: 1;
+}
+
+/* In-document PDF find bar (Ctrl/Cmd+F). */
+.pdf-find-bar {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 28px);
+  padding: 4px 6px 4px 8px;
+  border: 1px solid var(--sf-border-control);
+  border-radius: var(--sf-radius-lg);
+  background: var(--sf-surface-raised);
+  box-shadow: var(--sf-shadow-popover);
+}
+.pdf-find-icon {
+  flex-shrink: 0;
+  color: var(--sf-text-muted);
+}
+.pdf-find-input {
+  width: 172px;
+  min-width: 100px;
+  height: 26px;
+  min-height: 26px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0 4px;
+}
+.pdf-find-input:focus {
+  outline: none;
+  box-shadow: none;
+}
+.pdf-find-count {
+  padding: 0 4px;
+  color: var(--sf-text-muted);
+  font-size: var(--sf-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pdf-page .textLayer mark.pdf-find-match {
+  color: transparent;
+  background: rgb(250 204 21 / 45%);
+  border-radius: 2px;
+}
+.pdf-page .textLayer mark.pdf-find-match.is-current {
+  background: rgb(249 115 22 / 65%);
+  outline: 1px solid rgb(234 88 12 / 85%);
+}
+
+/* Crosshair drag-to-capture overlay for sending a PDF figure/formula screenshot to AI. */
+.pdf-capture-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  cursor: crosshair;
+  user-select: none;
+  background: rgb(0 0 0 / 8%);
+}
+.pdf-capture-banner {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--sf-text-primary);
+  color: var(--sf-surface-canvas);
+  font-size: var(--sf-font-size-sm);
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: var(--sf-shadow-popover);
+}
+.pdf-capture-rect {
+  position: absolute;
+  border: 1.5px solid var(--sf-accent);
+  background: color-mix(in srgb, var(--sf-accent) 12%, transparent);
+  pointer-events: none;
 }

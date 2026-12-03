@@ -77,3 +77,17 @@ it('offers regenerate on the last answer and edit on the last question', async (
   expect(onEdit).toHaveBeenCalledOnce();
   expect(screen.queryByRole('button', { name: '重新生成' })).toBeNull();
 });
+
+it('offers saving completed assistant answers to the active paper note', async () => {
+  const user = userEvent.setup();
+  const onSaveToNote = vi.fn();
+  const view = render(
+    <ChatMessageView role="assistant" text="关键公式推导" streaming onSaveToNote={onSaveToNote} />,
+  );
+  expect(screen.queryByRole('button', { name: '存入论文笔记' })).toBeNull();
+  view.rerender(
+    <ChatMessageView role="assistant" text="关键公式推导" onSaveToNote={onSaveToNote} />,
+  );
+  await user.click(screen.getByRole('button', { name: '存入论文笔记' }));
+  expect(onSaveToNote).toHaveBeenCalledOnce();
+});

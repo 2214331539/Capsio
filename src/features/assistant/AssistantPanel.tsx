@@ -16,7 +16,7 @@ import {
 } from '../../platform/agent';
 import { canEditProject, officialModelProblem } from '../../platform/collaboration';
 import { nativeCredentials, type CredentialBackend } from '../../platform/credentials';
-import { on, type AppEvents } from '../../platform/events';
+import { emit, on, type AppEvents } from '../../platform/events';
 import { isTauri } from '../../platform/native';
 import type { ResearchBackend } from '../../platform/research';
 import { codeContext } from '../../stores/code-context';
@@ -553,12 +553,15 @@ export function AssistantPanel({
     };
     return on('capsio-assistant-open-session', open);
   });
-  // "Ask AI" on a passage: the question starts with it, ready to finish and send.
+  // "Ask AI" on a passage or captured PDF region: pre-fills draft & optional image attachments.
   useEffect(() =>
     on('capsio-assistant-ask', (detail) => {
       if (detail?.scope !== scope) return;
       const current = drafts.current.get(activeConversationId.current)?.trim();
       setPrompt([current, detail.draft].filter(Boolean).join('\n\n'));
+      if (detail.attachments?.length) {
+        setAttachments((prev) => [...prev, ...detail.attachments!].slice(0, 4));
+      }
       requestAnimationFrame(() => composerRef.current?.focus());
     }),
   );
@@ -738,6 +741,20 @@ export function AssistantPanel({
           restoreInputs(message);
           composerRef.current?.focus();
         }}
+        onSaveToNote={
+          context.workspace === 'literature' && context.resourceId
+            ? (message) => {
+                const heading = context.page
+                  ? `### ${t('AI 笔记')}（${context.title}，${t('第 {page} 页', { page: context.page })}）`
+                  : `### ${t('AI 笔记')}（${context.title}）`;
+                emit('capsio-append-paper-note', {
+                  projectId: scope,
+                  paperId: context.resourceId,
+                  markdown: `${heading}\n\n${message.text.trim()}`,
+                });
+              }
+            : undefined
+        }
         onUndo={undoLastTurn}
         activeTask={activeTask}
         chatTask={chatTask}
@@ -867,6 +884,15 @@ export function AssistantPanel({
         onRemoveAttachment={(index) =>
           setAttachments((current) => (current ?? []).filter((_, item) => item !== index))
         }
+        contextLabel={
+          context.title && context.resourceId
+            ? context.page
+              ? `${context.title} · ${t('第 {page} 页', { page: context.page })}`
+              : context.title
+            : undefined
+        }
+        includeContext={includeContext}
+        onToggleContext={() => setIncludeContext((value) => !value)}
         onSend={() => void send()}
         onInterrupt={() => void interruptAgent()}
         modelMenuOpen={menu?.kind === 'models'}

@@ -11,15 +11,17 @@ import {
   LogOut,
   FileText,
   MessageSquare,
+  PanelLeftOpen,
   PenLine,
   Server,
   Plus,
   Settings,
   UserRound,
   UsersRound,
+  X,
 } from 'lucide-react';
 import { isTauri } from '../platform/native';
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Button, segmentThumb } from '../components/primitives';
 import { Menu, type MenuAnchor } from '../components/primitives/Menu';
 import { confirmAction } from '../components/prompts';
@@ -308,6 +310,30 @@ export function ProjectNavigation({
   footer: ReactNode;
 }) {
   const [menu, setMenu] = useState<MenuAnchor | null>(null);
+  const [peekOpen, setPeekOpen] = useState(false);
+  const asideRef = useRef<HTMLElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!collapsed) setPeekOpen(false);
+  }, [collapsed, project.id]);
+  useEffect(() => {
+    if (!peekOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (asideRef.current?.contains(target) || drawerRef.current?.contains(target)) return;
+      setPeekOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPeekOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [peekOpen]);
+  const activeModuleLabel = projectModules.find((item) => item.id === module)?.label ?? '资源';
   const team = isTeamProject(project);
   const role = project.collaborationRole ? roleNames[project.collaborationRole] : '';
   const active = projects.filter((item) => !item.archived);
@@ -331,8 +357,10 @@ export function ProjectNavigation({
     ) : null;
   return (
     <aside
+      ref={asideRef}
       className="sf-sidebar"
       data-collapsed={collapsed ? 'true' : undefined}
+      data-peek={collapsed && peekOpen ? 'true' : undefined}
       aria-label={t('工作区导航')}
     >
       <button
@@ -362,13 +390,53 @@ export function ProjectNavigation({
             disabled={!ready}
             collapsed={collapsed}
             onClick={() => {
-              if (collapsed && module === id && onExpand) onExpand();
-              else onModule(id);
+              if (collapsed && module === id) setPeekOpen((open) => !open);
+              else {
+                setPeekOpen(false);
+                onModule(id);
+              }
             }}
           />
         ))}
       </nav>
-      <div className="sf-side-resources" ref={onSlot} />
+      <div
+        ref={drawerRef}
+        className="sf-side-drawer"
+        aria-label={
+          collapsed && peekOpen
+            ? t('{module}快速列表', { module: t(activeModuleLabel) })
+            : undefined
+        }
+      >
+        <div className="sf-side-drawer-head">
+          <strong>{t(activeModuleLabel)}</strong>
+          {onExpand ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              iconOnly
+              aria-label={t('固定展开侧边栏')}
+              tooltip={t('固定展开侧边栏')}
+              onClick={() => {
+                setPeekOpen(false);
+                onExpand();
+              }}
+            >
+              <PanelLeftOpen size={14} />
+            </Button>
+          ) : null}
+          <Button
+            variant="ghost"
+            size="sm"
+            iconOnly
+            aria-label={t('收起快速列表')}
+            onClick={() => setPeekOpen(false)}
+          >
+            <X size={14} />
+          </Button>
+        </div>
+        <div className="sf-side-resources" ref={onSlot} />
+      </div>
       {footer}
       <Menu anchor={menu} label={t('项目切换')} onClose={() => setMenu(null)}>
         {group(

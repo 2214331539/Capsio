@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useStore } from 'zustand';
 import { X } from 'lucide-react';
 import { useSidebarSlot } from '../../components/layout/SidebarSlot';
+import { toast } from '../../components/feedback';
 import { Button } from '../../components/primitives';
 import { useActiveView } from '../../components/workspace/ViewTransition';
 import { t, translateError } from '../../i18n';
@@ -17,7 +18,7 @@ import {
   type BrowserTab,
 } from '../../platform/browser-pane';
 import { canEditProject, requestProjectSync } from '../../platform/collaboration';
-import { emit } from '../../platform/events';
+import { emit, on } from '../../platform/events';
 import {
   nativeLibrary,
   noteFiles,
@@ -306,6 +307,31 @@ export function LocalLiterature({
       setError(errorMessage(reason));
     }
   }
+  useEffect(() => {
+    if (readOnly) return;
+    return on('capsio-append-paper-note', (detail) => {
+      if (!detail || detail.projectId !== project.id) return;
+      const targetId = detail.paperId || paper?.id;
+      if (!targetId) return;
+      void (async () => {
+        try {
+          const note = paperNote(library, project.id, targetId);
+          if (note.getSnapshot().phase !== 'ready') await note.load();
+          const current = note.getSnapshot().content.trimEnd();
+          note.edit(`${current}${current ? '\n\n' : ''}${detail.markdown.trim()}\n`);
+          setSession((s) => ({
+            ...s,
+            notes: s.notes.includes(targetId) ? s.notes : [...s.notes, targetId],
+            activeNote: targetId,
+            showNotes: true,
+          }));
+          toast(t('已存入论文笔记'));
+        } catch (reason) {
+          setError(errorMessage(reason));
+        }
+      })();
+    });
+  }, [library, paper?.id, project.id, readOnly]);
   const requestedPath = scan.papers.find((p) => p.id === requestedPaper)?.path;
   const openPathRef = useRef<(path: string) => Promise<void>>(async () => {});
   useEffect(() => {

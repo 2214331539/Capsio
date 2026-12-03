@@ -1,5 +1,5 @@
 import { memo, useDeferredValue, useEffect, useRef, useState } from 'react';
-import { Check, Copy, Pencil, RotateCcw } from 'lucide-react';
+import { Check, Copy, NotebookPen, Pencil, RotateCcw } from 'lucide-react';
 import { t } from '../../i18n';
 import { usePreferences } from '../../i18n/preferences';
 import { Markdown } from '../../components/markdown/Markdown';
@@ -20,6 +20,7 @@ export const ChatMessageView = memo(function ChatMessageView({
   loadImage,
   onRegenerate,
   onEdit,
+  onSaveToNote,
   anchor,
 }: {
   role: 'user' | 'assistant';
@@ -36,6 +37,8 @@ export const ChatMessageView = memo(function ChatMessageView({
   onRegenerate?: () => void;
   /** Put this question back in the composer to change it. */
   onEdit?: () => void;
+  /** Append this assistant answer into the active paper note. */
+  onSaveToNote?: () => void;
   /** The element id the conversation rail scrolls to. */
   anchor?: string;
 }) {
@@ -133,6 +136,19 @@ export const ChatMessageView = memo(function ChatMessageView({
             labels={{ idle: <Copy size={13} />, copied: <Check size={13} /> }}
           />
         </Button>
+        {onSaveToNote && role === 'assistant' && !streaming ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            iconOnly
+            type="button"
+            aria-label={t('存入论文笔记')}
+            tooltip={t('存入当前论文笔记')}
+            onClick={onSaveToNote}
+          >
+            <NotebookPen size={13} />
+          </Button>
+        ) : null}
         {onRegenerate ? (
           <Button
             variant="ghost"

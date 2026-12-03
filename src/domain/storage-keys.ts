@@ -36,6 +36,8 @@ export const storageKeys = {
   /** The page a paper was left on, shared by the reader and the library list. */
   readerPage: (paper: string) => `capsio.reader.${paper}`,
   readerMode: 'capsio.reader.mode',
+  readerScrollSync: 'capsio.reader.scrollSync',
+  readerTint: 'capsio.reader.tint',
   pdfOutline: (fingerprint: string) => `capsio.pdf-outline.v1.${fingerprint}`,
   recommendationsHinted: 'capsio.recommendations.hinted',
 

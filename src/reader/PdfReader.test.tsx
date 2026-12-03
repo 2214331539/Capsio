@@ -476,6 +476,7 @@ it('deletes a highlight at once and puts it back from the undo offer, saving bot
     comment: '',
     color: '#ffd400',
   };
+  const originalCss = globalThis.CSS;
   vi.stubGlobal('CSS', { escape: (value: string) => value });
   Element.prototype.scrollIntoView = vi.fn();
   const save = vi.fn(async (record: object) => record);
@@ -507,6 +508,31 @@ it('deletes a highlight at once and puts it back from the undo offer, saving bot
     expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ annotations: [mark] })),
   );
   clearToasts();
-  vi.unstubAllGlobals();
+  vi.stubGlobal('CSS', originalCss);
   delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+});
+
+it('opens the in-document PDF find bar with Ctrl+F, counts matches, and cycles reading tint', async () => {
+  const user = userEvent.setup();
+  const { reader, context } = setup();
+  const host = render(reader);
+  await waitFor(() => expect(context.mock.lastCall?.[0].text).toBe('Research text'));
+
+  const root = host.container.querySelector('.pdf-reader')!;
+  fireEvent.keyDown(root, { key: 'f', ctrlKey: true });
+  const input = await screen.findByRole('textbox', { name: '在 PDF 中查找' });
+  await user.type(input, 'Research');
+  await waitFor(() => expect(screen.getByText('1 / 2')).toBeTruthy());
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('textbox', { name: '在 PDF 中查找' })).toBeNull();
+
+  // Eye-comfort page tint cycles default -> sepia -> dark -> default and persists.
+  const tintBtn = screen.getByRole('button', { name: /页面色调/ });
+  expect(root.getAttribute('data-tint')).toBeNull();
+  await user.click(tintBtn);
+  expect(root.getAttribute('data-tint')).toBe('sepia');
+  await user.click(screen.getByRole('button', { name: /页面色调/ }));
+  expect(root.getAttribute('data-tint')).toBe('dark');
+  await user.click(screen.getByRole('button', { name: /页面色调/ }));
+  expect(root.getAttribute('data-tint')).toBeNull();
 });
