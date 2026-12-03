@@ -163,3 +163,13 @@ it('sets a proxy for every connection, and only a plain http address', async () 
   await waitFor(() => expect(store.getState().data?.settings.network).toEqual({ proxy: 'none' }));
   expect(screen.queryByRole('textbox', { name: '代理地址' })).toBeNull();
 });
+
+it('shows the browser extension setup guide on demand in General settings', async () => {
+  const { user } = await fixture();
+  expect(screen.getByText('浏览器插件（论文采集助手）')).toBeTruthy();
+  expect(screen.queryByText(/extensions\/browser-connector/)).toBeNull();
+  await user.click(screen.getByRole('button', { name: '安装说明' }));
+  expect(screen.getByText(/extensions\/browser-connector/)).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '收起' }));
+  expect(screen.queryByText(/extensions\/browser-connector/)).toBeNull();
+});

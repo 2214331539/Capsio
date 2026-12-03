@@ -49,6 +49,40 @@ function TranslationPreferences({ backend }: { backend?: ResearchBackend }) {
   );
 }
 
+function BrowserConnectorRow() {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div className="settings-item settings-connector-row">
+      <div className="settings-connector-head">
+        <div>
+          <strong>{t('浏览器插件（论文采集助手）')}</strong>
+          <small>
+            {t('从 Chrome / Edge / Firefox 一键导入论文 PDF 到 Capsio · 本机接口 127.0.0.1:23128')}
+          </small>
+        </div>
+        <Button size="sm" onClick={() => setExpanded((open) => !open)}>
+          {expanded ? t('收起') : t('安装说明')}
+        </Button>
+      </div>
+      {expanded ? (
+        <ol className="settings-connector-guide">
+          <li>{t('保持 Capsio 桌面端处于运行状态，本机连接器会自动在 127.0.0.1:23128 就绪。')}</li>
+          <li>
+            {t(
+              '在 Edge（edge://extensions）或 Chrome（chrome://extensions）开启「开发者模式」，加载解压目录 extensions/browser-connector，或安装发布包。',
+            )}
+          </li>
+          <li>
+            {t(
+              '在 arXiv、Google Scholar、OpenReview、IEEE、Nature 等页面点击工具栏插件图标，或右键任意论文链接即可一键导入并触发后台翻译。',
+            )}
+          </li>
+        </ol>
+      ) : null}
+    </div>
+  );
+}
+
 function ErrorReportsRow() {
   const [on, setOn] = useState(errorReportsOn);
   return (
@@ -331,6 +365,7 @@ export function SettingsDialog({
                 {t('管理模型')}
               </Button>
             </div>
+            <BrowserConnectorRow />
           </div>
         </section>
         <section hidden={section !== 'appearance'} aria-label={t('外观')}>

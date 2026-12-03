@@ -134,6 +134,24 @@ export const nativeLibrary: LibraryBackend = {
       : Promise.resolve(() => {}),
 };
 
+export type ConnectorImportedPaper = {
+  projectId: string;
+  paperId: string;
+  path?: string;
+  filename?: string;
+  duplicate?: boolean;
+};
+
+/** Listens for papers pushed in by the local Capsio browser extension bridge. */
+export function onConnectorPaperImported(
+  callback: (paper: ConnectorImportedPaper) => void,
+): Promise<() => void> {
+  if (!isTauri()) return Promise.resolve(() => {});
+  return listen<ConnectorImportedPaper>('connector-paper-imported', (event) => {
+    if (event.payload?.projectId && event.payload?.paperId) callback(event.payload);
+  });
+}
+
 const adapters = new WeakMap<LibraryBackend, FileBackend>();
 /** Reuse the proven file buffer/conflict runtime for adjacent paper notes. */
 export function noteFiles(library: LibraryBackend): FileBackend {

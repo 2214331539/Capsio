@@ -23,6 +23,8 @@
     "check": "tsc --noEmit",
     "lint": "eslint src server/src server/tests --max-warnings=0",
     "test": "vitest run",
+    "test:connector": "node --test extensions/browser-connector/tests/*.test.mjs",
+    "package:connector": "node scripts/package-connector.mjs",
     "test:server": "node --test server/tests/*.test.mjs",
     "pretest:ui": "node scripts/prepare-icons.mjs && node scripts/prepare-pdf.mjs",
     "test:ui": "node scripts/verify-ui.mjs",

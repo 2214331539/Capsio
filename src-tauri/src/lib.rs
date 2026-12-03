@@ -347,6 +347,7 @@ pub fn run() {
                 platform::tray::install(app.handle())?;
                 translation::translator::start(app.handle());
                 radar::worker::start(app.handle());
+                literature::connector::start(app.handle());
             }
             translation::yita::refresh(app.handle());
             #[cfg(debug_assertions)]

@@ -8,6 +8,8 @@ import { sameCodeRoot } from '../domain/experiments';
 import { selectExperiment } from '../stores/code-context';
 import { storageKeys } from '../domain/storage-keys';
 import { writeStorage } from '../platform/storage';
+import { onConnectorPaperImported } from '../platform/library';
+import { toast } from '../components/feedback';
 import { t } from '../i18n';
 
 /**
@@ -166,6 +168,30 @@ export function useNavigationEvents({
       on('capsio-open-recommendations', openRecommended),
       on('capsio-open-run', openRun),
     ];
-    return () => stops.forEach((stop) => stop());
+    let connectorUnlisten: (() => void) | null = null;
+    let active = true;
+    void onConnectorPaperImported((payload) => {
+      open({
+        projectId: payload.projectId,
+        workspace: 'literature',
+        title: payload.filename || t('文献'),
+        resourceId: payload.paperId,
+      });
+      toast(
+        payload.duplicate
+          ? t('文献已在库中，已为你打开：{name}', { name: payload.filename || '' })
+          : t('已从浏览器导入论文：{name}', { name: payload.filename || '' }),
+      );
+    })
+      .then((stop) => {
+        if (active) connectorUnlisten = stop;
+        else stop();
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      connectorUnlisten?.();
+      stops.forEach((stop) => stop());
+    };
   }, []);
 }
