@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// Translates `job.source` into `job.target` with the bundled engine, reporting 0–100.
+/// Translates `job.source` into `job.target` with the bundled engine, reporting 0–100 and stage.
 pub(super) fn run_engine(
     python: &Path,
     assets: &Path,
@@ -10,7 +10,7 @@ pub(super) fn run_engine(
     job: &Job,
     model: &Model,
     stop: &AtomicBool,
-    progress: impl Fn(f64),
+    progress: impl Fn(f64, Option<String>),
 ) -> Result<(), String> {
     let work = base.join("work").join(&job.fingerprint);
     let _ = std::fs::remove_dir_all(&work);
@@ -88,14 +88,14 @@ pub(super) fn run_engine(
     // The proxy set in Settings → Network; following the system, Python reads it itself.
     env.extend(crate::platform::network::environment(false));
     let log = work.join("run.log");
-    let last = Mutex::new(-1.0f64);
+    let last = Mutex::new((-1.0f64, Option::<String>::None));
     let code =
         crate::platform::local_process::run_logged(python, &args, &work, &env, &log, stop, || {
-            if let (Some(value), _) = read_events(&log) {
+            if let (Some((value, stage)), _) = read_events(&log) {
                 let mut seen = last.lock().unwrap_or_else(|e| e.into_inner());
-                if (value - *seen).abs() >= 1.0 {
-                    *seen = value;
-                    progress(value);
+                if (value - seen.0).abs() >= 1.0 || stage != seen.1 {
+                    *seen = (value, stage.clone());
+                    progress(value, stage);
                 }
             }
         })?;
@@ -113,6 +113,9 @@ pub(super) fn run_engine(
             std::fs::copy(&produced, &partial)
                 .and_then(|_| std::fs::rename(&partial, &job.target))
                 .map_err(|e| format!("无法保存译文：{e}"))?;
+            if let Some(summary) = done_metrics(&log) {
+                self::log(base, &format!("{}: metrics {summary}", job.fingerprint));
+            }
             let left = untranslated(&log);
             if left > 0 {
                 self::log(
@@ -139,6 +142,34 @@ pub(super) fn run_engine(
     }
 }
 
+/// Compact token/batch/cache metrics summary from the runner's `done` event.
+pub(super) fn done_metrics(log: &Path) -> Option<String> {
+    let metrics = String::from_utf8_lossy(&std::fs::read(log).unwrap_or_default())
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line.trim()).ok())
+        .filter(|event| event["type"] == "done")
+        .filter_map(|event| event.get("metrics").cloned())
+        .next_back()?;
+    let obj = metrics.as_object()?;
+    let mut parts = Vec::new();
+    for key in [
+        "elapsed_s",
+        "batches",
+        "prompt",
+        "cache_hit_prompt",
+        "completion",
+        "cache_hits",
+        "dedup_hits",
+        "skipped",
+        "fallbacks",
+    ] {
+        if let Some(val) = obj.get(key) {
+            parts.push(format!("{key}={val}"));
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
 /// Paragraphs the finished run had to leave in the original.
 pub(super) fn untranslated(log: &Path) -> u64 {
     String::from_utf8_lossy(&std::fs::read(log).unwrap_or_default())
@@ -150,8 +181,11 @@ pub(super) fn untranslated(log: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-/// The JSON lines the runner printed so far: the last progress, and the end.
-pub(super) fn read_events(log: &Path) -> (Option<f64>, Option<Result<String, String>>) {
+pub(super) type ProgressEvent = (f64, Option<String>);
+pub(super) type RunEvents = (Option<ProgressEvent>, Option<Result<String, String>>);
+
+/// The JSON lines the runner printed so far: the last progress (value + stage), and the end.
+pub(super) fn read_events(log: &Path) -> RunEvents {
     let text = std::fs::read(log).unwrap_or_default();
     let text = String::from_utf8_lossy(&text);
     let mut progress = None;
@@ -165,7 +199,16 @@ pub(super) fn read_events(log: &Path) -> (Option<f64>, Option<Result<String, Str
             continue;
         };
         match event["type"].as_str() {
-            Some("progress") => progress = event["value"].as_f64(),
+            Some("progress") => {
+                if let Some(value) = event["value"].as_f64() {
+                    let stage = event["stage"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string);
+                    progress = Some((value, stage));
+                }
+            }
             Some("done") => end = Some(Ok(event["path"].as_str().unwrap_or("").to_string())),
             Some("error") => {
                 end = Some(Err(event["message"]

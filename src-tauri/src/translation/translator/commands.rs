@@ -66,8 +66,7 @@ pub async fn translation_open<R: tauri::Runtime>(
             .inner
             .lock()
             .map_err(|e| e.to_string())?
-            .wanted
-            .insert(fingerprint.clone());
+            .prioritize_wanted(fingerprint.clone());
         if fresh {
             wake(&app);
         }
@@ -104,8 +103,7 @@ pub async fn translation_retranslate<R: tauri::Runtime>(
         .inner
         .lock()
         .map_err(|e| e.to_string())?
-        .wanted
-        .insert(fingerprint.clone());
+        .prioritize_wanted(fingerprint.clone());
     wake(&app);
     Ok(status_of(&app, &target, &fingerprint))
 }
@@ -142,7 +140,7 @@ pub async fn translation_resume<R: tauri::Runtime>(
         inner.paused_until = None;
         inner.pause_reason = None;
         inner.official_fallback = None;
-        inner.wanted.insert(fingerprint.clone());
+        inner.prioritize_wanted(fingerprint.clone());
     }
     wake(&app);
     Ok(status_of(&app, &target, &fingerprint))

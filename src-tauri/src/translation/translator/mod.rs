@@ -15,7 +15,7 @@ use crate::ipc::trusted;
 use crate::literature::library::LibraryState;
 use crate::AppState;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
@@ -54,6 +54,9 @@ pub struct Status {
     state: &'static str,
     /// 0–100 while translating.
     progress: f64,
+    /// Current engine stage while translating (e.g. layout parsing, translating, saving PDF).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stage: Option<String>,
     /// Waiting in this device's queue: how many papers go first, the running one included.
     #[serde(skip_serializing_if = "Option::is_none")]
     ahead: Option<usize>,
@@ -73,10 +76,17 @@ impl Status {
         Self {
             state,
             progress,
+            stage: None,
             ahead: None,
             pause: None,
             reason: None,
             resume_in: None,
+        }
+    }
+    fn translating(progress: f64, stage: Option<String>) -> Self {
+        Self {
+            stage,
+            ..Self::new("translating", progress)
         }
     }
     fn paused(pause: &Pause, resume_in: Duration) -> Self {
@@ -145,9 +155,9 @@ enum Failure {
 #[derive(Default)]
 struct Inner {
     queue: VecDeque<Job>,
-    running: Option<(Job, f64, Arc<AtomicBool>)>,
-    /// Papers someone opened in translation.
-    wanted: HashSet<String>,
+    running: Option<(Job, f64, Option<String>, Arc<AtomicBool>)>,
+    /// Papers someone opened in translation, most recently requested first.
+    wanted: Vec<String>,
     first_seen: HashMap<String, Instant>,
     paused_until: Option<Instant>,
     /// Why the work is paused, as the pane says it.
@@ -159,6 +169,40 @@ struct Inner {
     worker: bool,
     /// What this device last wrote to each claim file, and when.
     written: HashMap<PathBuf, (BTreeMap<String, String>, u64)>,
+}
+
+impl Inner {
+    fn is_wanted(&self, fingerprint: &str) -> bool {
+        self.wanted.iter().any(|fp| fp == fingerprint)
+    }
+
+    /// Promotes `fingerprint` to the front of wanted papers and the pending queue.
+    /// Returns true if priority order changed.
+    fn prioritize_wanted(&mut self, fingerprint: String) -> bool {
+        let already_front = self.wanted.first().is_some_and(|fp| fp == &fingerprint);
+        if !already_front {
+            self.wanted.retain(|fp| fp != &fingerprint);
+            self.wanted.insert(0, fingerprint.clone());
+        }
+        let mut queue_changed = false;
+        if let Some(pos) = self
+            .queue
+            .iter()
+            .position(|job| job.fingerprint == fingerprint)
+        {
+            if pos > 0 {
+                if let Some(job) = self.queue.remove(pos) {
+                    self.queue.push_front(job);
+                    queue_changed = true;
+                }
+            }
+        }
+        !already_front || queue_changed
+    }
+
+    fn remove_wanted(&mut self, fingerprint: &str) {
+        self.wanted.retain(|fp| fp != fingerprint);
+    }
 }
 
 #[derive(Default)]
@@ -414,9 +458,10 @@ pub(crate) fn refresh_model<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 
 fn notify<R: tauri::Runtime>(app: &tauri::AppHandle<R>, job: &Job, status: Status) {
     if let Ok(mut inner) = app.state::<TranslatorState>().inner.lock() {
-        if let Some((running, progress, _)) = inner.running.as_mut() {
+        if let Some((running, progress, stage, _)) = inner.running.as_mut() {
             if running.fingerprint == job.fingerprint {
                 *progress = status.progress;
+                *stage = status.stage.clone();
             }
         }
     }
@@ -480,7 +525,10 @@ fn pass<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         }
         (
             inner.wanted.clone(),
-            inner.running.as_ref().map(|(job, _, _)| job.target.clone()),
+            inner
+                .running
+                .as_ref()
+                .map(|(job, _, _, _)| job.target.clone()),
             inner.paused_until.is_some(),
         )
     };
@@ -521,7 +569,8 @@ fn pass<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
                 finished.push(fingerprint);
                 continue;
             }
-            let wanted = wanted.contains(&fingerprint);
+            let wanted_rank = wanted.iter().position(|fp| fp == &fingerprint);
+            let wanted = wanted_rank.is_some();
             if !wanted {
                 if local.failures.get(&fingerprint).copied().unwrap_or(0) >= ATTEMPTS {
                     continue;
@@ -573,7 +622,7 @@ fn pass<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             return;
         };
         for fingerprint in &finished {
-            inner.wanted.remove(fingerprint);
+            inner.remove_wanted(fingerprint);
             inner.first_seen.remove(fingerprint);
         }
         // A paused device stops renewing its claims, so another one can take over.
@@ -597,6 +646,13 @@ fn pass<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
                 }
             }
         }
+        first.sort_by_key(|job| {
+            inner
+                .wanted
+                .iter()
+                .position(|fp| fp == &job.fingerprint)
+                .unwrap_or(usize::MAX)
+        });
         inner.queue = first
             .into_iter()
             .chain(arrived)
@@ -632,7 +688,7 @@ fn work<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
             match job {
                 Some(job) => {
                     let stop = Arc::new(AtomicBool::new(false));
-                    inner.running = Some((job.clone(), 0.0, stop.clone()));
+                    inner.running = Some((job.clone(), 0.0, None, stop.clone()));
                     Some((job, stop))
                 }
                 None => {
@@ -653,7 +709,7 @@ fn work<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
             .state::<TranslatorState>()
             .inner
             .lock()
-            .is_ok_and(|inner| inner.wanted.contains(&job.fingerprint));
+            .is_ok_and(|inner| inner.is_wanted(&job.fingerprint));
         let skip = job.target.is_file()
             || job.target.parent().is_some_and(|folder| {
                 taken(&claims_of(folder), &me, &job.fingerprint, now(), wanted)
@@ -684,7 +740,7 @@ fn settle<R: tauri::Runtime>(app: &tauri::AppHandle<R>, job: &Job, outcome: Resu
         Ok(()) => {
             let _ = std::fs::remove_file(&set_aside);
             if let Ok(mut inner) = translator.inner.lock() {
-                inner.wanted.remove(&job.fingerprint);
+                inner.remove_wanted(&job.fingerprint);
             }
             notify(app, job, Status::new("done", 100.0));
         }
@@ -705,7 +761,7 @@ fn settle<R: tauri::Runtime>(app: &tauri::AppHandle<R>, job: &Job, outcome: Resu
             let given_up = *failures >= ATTEMPTS;
             save_local(app, &local);
             if let Ok(mut inner) = translator.inner.lock() {
-                inner.wanted.remove(&job.fingerprint);
+                inner.remove_wanted(&job.fingerprint);
             }
             // Asked to translate again and it cannot be: the earlier translation comes back.
             if set_aside.is_file()
@@ -749,7 +805,7 @@ fn translate<R: tauri::Runtime>(
         job,
         &active_model,
         stop,
-        |value| notify(app, job, Status::new("translating", value)),
+        |value, stage| notify(app, job, Status::translating(value, stage)),
     );
     if stop.load(Ordering::SeqCst) {
         return Err(Failure::Stopped);
@@ -783,7 +839,7 @@ fn translate<R: tauri::Runtime>(
                         job,
                         &active_model,
                         stop,
-                        |value| notify(app, job, Status::new("translating", value)),
+                        |value, stage| notify(app, job, Status::translating(value, stage)),
                     );
                     if stop.load(Ordering::SeqCst) {
                         return Err(Failure::Stopped);
@@ -832,12 +888,12 @@ fn status(state: &TranslatorState, target: &Path, fingerprint: &str, failures: u
     let Ok(inner) = state.inner.lock() else {
         return Status::new("waiting", 0.0);
     };
-    if let Some((_, progress, _)) = inner
+    if let Some((_, progress, stage, _)) = inner
         .running
         .as_ref()
-        .filter(|(job, _, _)| job.fingerprint == fingerprint)
+        .filter(|(job, _, _, _)| job.fingerprint == fingerprint)
     {
-        return Status::new("translating", *progress);
+        return Status::translating(*progress, stage.clone());
     }
     let queued = inner
         .queue
@@ -845,7 +901,7 @@ fn status(state: &TranslatorState, target: &Path, fingerprint: &str, failures: u
         .position(|job| job.fingerprint == fingerprint);
     if let (Some(until), true) = (
         inner.paused_until,
-        queued.is_some() || inner.wanted.contains(fingerprint),
+        queued.is_some() || inner.is_wanted(fingerprint),
     ) {
         let pause = inner.pause_reason.clone().unwrap_or(Pause {
             reason: "模型暂时不可用，稍后自动重试".into(),
@@ -1015,7 +1071,7 @@ mod tests {
         let state = TranslatorState::default();
         {
             let mut inner = state.inner.lock().unwrap();
-            inner.running = Some((job("a"), 40.0, Arc::new(AtomicBool::new(false))));
+            inner.running = Some((job("a"), 40.0, None, Arc::new(AtomicBool::new(false))));
             inner.queue = VecDeque::from([job("b"), job("c")]);
         }
         let target = |name: &str| dir.path().join(format!("{name}.pdf"));
@@ -1153,7 +1209,7 @@ mod tests {
             &job,
             &model,
             &AtomicBool::new(false),
-            |value| println!("progress {value:.0}"),
+            |value, stage| println!("progress {value:.0} {:?}", stage),
         )
         .unwrap();
         println!(
@@ -1164,21 +1220,24 @@ mod tests {
     }
 
     #[test]
-    fn reads_progress_and_the_end_from_the_runner_log() {
+    fn reads_progress_stage_metrics_and_end_from_runner_log() {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("run.log");
-        std::fs::write(&log, "rich noise\n{\"type\": \"progress\", \"value\": 12.5, \"stage\": \"x\"}\nmore\n{\"type\": \"progress\", \"value\": 40}\n").unwrap();
-        assert_eq!(read_events(&log), (Some(40.0), None));
+        std::fs::write(&log, "rich noise\n{\"type\": \"progress\", \"value\": 12.5, \"stage\": \"Parse Page Layout\"}\nmore\n{\"type\": \"progress\", \"value\": 40}\n").unwrap();
+        assert_eq!(read_events(&log), (Some((40.0, None)), None));
         std::fs::write(
             &log,
-            "{\"type\": \"done\", \"path\": \"C:/w/paper.zh-CN.mono.pdf\"}\n",
+            "{\"type\": \"progress\", \"value\": 55.0, \"stage\": \"Translate Paragraphs\"}\n{\"type\": \"done\", \"path\": \"C:/w/paper.zh-CN.mono.pdf\", \"metrics\": {\"elapsed_s\": 12.4, \"batches\": 9, \"prompt\": 8200, \"cache_hit_prompt\": 5100, \"completion\": 3400, \"cache_hits\": 6, \"dedup_hits\": 14, \"skipped\": 32, \"fallbacks\": 0}}\n",
         )
         .unwrap();
-        assert_eq!(
-            read_events(&log).1,
-            Some(Ok("C:/w/paper.zh-CN.mono.pdf".into()))
-        );
+        let (progress, end) = read_events(&log);
+        assert_eq!(progress, Some((55.0, Some("Translate Paragraphs".into()))));
+        assert_eq!(end, Some(Ok("C:/w/paper.zh-CN.mono.pdf".into())));
         assert_eq!(untranslated(&log), 0);
+        let summary = done_metrics(&log).unwrap();
+        assert!(summary.contains("elapsed_s=12.4"));
+        assert!(summary.contains("batches=9"));
+        assert!(summary.contains("dedup_hits=14"));
         std::fs::write(
             &log,
             "{\"type\": \"progress\", \"value\": 99.0, \"stage\": \"Retry\"}\n{\"type\": \"done\", \"path\": \"C:/w/p.pdf\", \"untranslated\": 3}\n",
@@ -1186,5 +1245,30 @@ mod tests {
         .unwrap();
         assert_eq!(read_events(&log).1, Some(Ok("C:/w/p.pdf".into())));
         assert_eq!(untranslated(&log), 3);
+    }
+
+    #[test]
+    fn prioritizing_wanted_paper_promotes_it_to_front_of_queue() {
+        let mut inner = Inner::default();
+        let make = |fp: &str| Job {
+            project: "p".into(),
+            fingerprint: fp.into(),
+            source: PathBuf::from(format!("{fp}.pdf")),
+            target: PathBuf::from(format!("{fp}.out.pdf")),
+        };
+        inner.queue.push_back(make("a"));
+        inner.queue.push_back(make("b"));
+        inner.queue.push_back(make("c"));
+        assert!(inner.prioritize_wanted("c".into()));
+        assert_eq!(inner.wanted, vec!["c".to_string()]);
+        assert_eq!(
+            inner
+                .queue
+                .iter()
+                .map(|j| j.fingerprint.as_str())
+                .collect::<Vec<_>>(),
+            vec!["c", "a", "b"]
+        );
+        assert!(!inner.prioritize_wanted("c".into()));
     }
 }

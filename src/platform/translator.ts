@@ -6,6 +6,8 @@ export type TranslationStatus = {
   state: 'done' | 'translating' | 'waiting' | 'paused' | 'failed';
   /** 0–100 while translating. */
   progress: number;
+  /** Current engine stage while translating (e.g. layout parsing, translating, saving PDF). */
+  stage?: string;
   /** Waiting in this device's queue: how many papers go first, the running one included. */
   ahead?: number;
   /** Paused or failed: why, in the user's words. */
