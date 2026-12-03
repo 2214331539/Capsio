@@ -12,7 +12,7 @@ const objects = [
   '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
   '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R /Annots [6 0 R 10 0 R] >>',
   `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-  '<< /Type /Annot /Subtype /Link /Rect [50 680 240 730] /Border [0 0 0] /A << /S /URI /URI (https://example.com) >> >>',
+  '<< /Type /Annot /Subtype /Link /Rect [50 680 240 730] /Border [0 0 1] /C [0 1 0] /A << /S /URI /URI (https://example.com) >> >>',
   '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Rotate 90 /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>',
   '<< /Type /Outlines /First 9 0 R /Last 9 0 R /Count 1 >>',
   '<< /Title (Second page) /Parent 8 0 R /Dest [7 0 R /Fit] >>',
@@ -122,7 +122,23 @@ createRoot(document.getElementById('root')).render(React.createElement(React.Fra
     }),
     'PDF canvas contains rendered content',
   );
-  await page.getByRole('link', { name: 'https://example.com/' }).click();
+  const externalLink = page.getByRole('link', { name: 'https://example.com/' });
+  check(
+    await externalLink.evaluate((anchor) => {
+      const section = anchor.closest('section.linkAnnotation');
+      if (!section) return false;
+      const style = getComputedStyle(section);
+      return (
+        !section.classList.contains('hasBorder') &&
+        style.borderTopWidth === '0px' &&
+        style.borderRightWidth === '0px' &&
+        style.borderBottomWidth === '0px' &&
+        style.borderLeftWidth === '0px'
+      );
+    }),
+    'PDF link annotations suppress default hyperref borders',
+  );
+  await externalLink.click();
   check(
     (await page.evaluate(() => window.externalLinks)).includes('https://example.com/'),
     'Web links open externally',

@@ -74,11 +74,19 @@
   inset: 0;
   pointer-events: none;
 }
+.pdf-page .annotationLayer .linkAnnotation {
+  border: 0 !important;
+}
+.pdf-page .annotationLayer .linkAnnotation.hasBorder:hover {
+  background-color: transparent;
+}
 .pdf-page .annotationLayer .linkAnnotation > a {
   pointer-events: auto;
   cursor: pointer;
 }
+.pdf-page .annotationLayer .linkAnnotation:not(.hasBorder) > a:is(:hover, :focus-visible),
 .pdf-page .annotationLayer .linkAnnotation > a:is(:hover, :focus-visible) {
+  opacity: 1;
   outline: 1px solid var(--sf-accent);
   background: color-mix(in srgb, var(--sf-accent) 12%, transparent);
 }

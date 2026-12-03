@@ -243,13 +243,23 @@ it('scrolls across pages, switches mode at the current page and follows source l
 });
 
 it('renders web links with PDF.js and opens them without navigating the application', async () => {
-  links.annotations.set(1, [annotation('web', { url: 'https://doi.org/10.1234/example' })]);
+  links.annotations.set(1, [
+    annotation('web', {
+      url: 'https://doi.org/10.1234/example',
+      borderColor: new Uint8ClampedArray([0, 255, 0]),
+      borderStyle: { width: 1, style: 1, dashArray: [] },
+    }),
+  ]);
   const open = vi.spyOn(window, 'open').mockReturnValue(null);
   const { reader } = setup();
   render(reader);
   const link = await screen.findByRole('link', { name: 'https://doi.org/10.1234/example' });
   expect(link.closest('.annotationLayer')).not.toBeNull();
-  expect(link.closest('section')?.style.left).toBe(`${(100 * 20) / 600}%`);
+  const section = link.closest('section');
+  expect(section?.style.left).toBe(`${(100 * 20) / 600}%`);
+  expect(section?.classList.contains('hasBorder')).toBe(false);
+  expect(section?.style.borderColor).toBe('');
+  expect(section?.style.borderWidth).toBe('');
   const event = new MouseEvent('click', { bubbles: true, cancelable: true });
   fireEvent(link, event);
   expect(event.defaultPrevented).toBe(true);

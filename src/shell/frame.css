@@ -27,14 +27,28 @@
   z-index: 6;
   display: flex;
 }
-.sf-sidebar-resize > .resize-handle {
-  width: 100%;
-}
-.sf-sidebar-resize > .resize-handle::after {
-  left: 3px;
+.research-shell .sf-sidebar-resize > .resize-handle:not(.dock-resize) {
+  width: 8px;
+  height: 100%;
   background: transparent;
+  box-shadow: none;
 }
-.sf-sidebar-resize > .resize-handle:is(:hover, :focus-visible, [data-resizing='true'])::after {
+.research-shell .sf-sidebar-resize > .resize-handle:not(.dock-resize)::after {
+  inset: 0 auto 6px 3px;
+  width: 1px;
+  background: transparent;
+  transition: background-color var(--sf-motion-feedback) var(--sf-ease-standard);
+}
+.research-shell
+  .sf-sidebar-resize
+  > .resize-handle:not(.dock-resize):is(:hover, :focus-visible, [data-resizing='true']) {
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+.research-shell
+  .sf-sidebar-resize
+  > .resize-handle:not(.dock-resize):is(:hover, :focus-visible, [data-resizing='true'])::after {
   background: var(--sf-accent);
 }
 .sf-frame-main {

@@ -272,15 +272,23 @@ export function PdfPageSurface({
                   div: annotationNode,
                   page: pdfPage,
                   linkService,
-                  annotations: annotations.filter(
-                    (annotation) =>
-                      annotation.annotationType === AnnotationType.LINK &&
-                      (annotation.url ||
-                        annotation.dest ||
-                        ['NextPage', 'PrevPage', 'FirstPage', 'LastPage'].includes(
-                          annotation.action,
-                        )),
-                  ),
+                  annotations: annotations
+                    .filter(
+                      (annotation) =>
+                        annotation.annotationType === AnnotationType.LINK &&
+                        (annotation.url ||
+                          annotation.dest ||
+                          ['NextPage', 'PrevPage', 'FirstPage', 'LastPage'].includes(
+                            annotation.action,
+                          )),
+                    )
+                    .map((annotation) => ({
+                      ...annotation,
+                      borderColor: null,
+                      borderStyle: annotation.borderStyle
+                        ? { ...annotation.borderStyle, width: 0 }
+                        : annotation.borderStyle,
+                    })),
                   renderForms: false,
                   enableScripting: false,
                 });

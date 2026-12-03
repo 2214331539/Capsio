@@ -76,6 +76,21 @@ try {
     timeout: 120000,
   });
   await page.getByRole('button', { name: '实验', exact: true }).waitFor();
+  const sidebarResizeHandle = page.locator('.sf-sidebar-resize > .resize-handle');
+  await sidebarResizeHandle.hover();
+  check(
+    await sidebarResizeHandle.evaluate((handle) => {
+      const box = getComputedStyle(handle);
+      const line = getComputedStyle(handle, '::after');
+      return (
+        box.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+        Math.abs(parseFloat(line.width) - 1) < 0.5 &&
+        line.backgroundColor !== 'rgba(0, 0, 0, 0)'
+      );
+    }),
+    'Sidebar resize handle renders a crisp 1px hairline on hover without a thick bar',
+  );
+  await page.mouse.move(400, 400);
   await page.evaluate(async () => {
     // Vite can retain HMR timestamps even across fresh pages. Use the modules
     // already loaded by the app so the fixture patches those exact instances.
