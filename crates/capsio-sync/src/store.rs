@@ -16,6 +16,22 @@ use uuid::Uuid;
 
 pub const DEFAULT_CACHE_LIMIT_BYTES: u64 = 1024 * 1024 * 1024; // 1 GiB
 
+#[derive(Clone, Debug)]
+pub struct OutboxRow {
+    pub id: i64,
+    pub project_id: String,
+    pub domain: String,
+    pub path: String,
+    pub content_type: String,
+    pub base_revision: u64,
+    pub payload: Vec<u8>,
+    pub status: String,
+    pub last_error: Option<String>,
+    pub attempts: u32,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 pub struct SyncStore {
     root: PathBuf,
     blobs_dir: PathBuf,
@@ -87,6 +103,21 @@ impl SyncStore {
                ratio REAL NOT NULL DEFAULT 0,
                mode TEXT NOT NULL DEFAULT 'original',
                updated_at INTEGER NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS outbox (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               project_id TEXT NOT NULL,
+               domain TEXT NOT NULL,
+               path TEXT NOT NULL,
+               content_type TEXT NOT NULL,
+               base_revision INTEGER NOT NULL DEFAULT 0,
+               payload BLOB NOT NULL,
+               status TEXT NOT NULL DEFAULT 'pending',
+               last_error TEXT,
+               attempts INTEGER NOT NULL DEFAULT 0,
+               created_at INTEGER NOT NULL,
+               updated_at INTEGER NOT NULL,
+               UNIQUE(project_id, domain, path)
              );",
         )
         .map_err(db_err)?;
@@ -736,39 +767,49 @@ impl SyncStore {
             let mut doi = None;
             let mut highlight_count = 0usize;
 
-            if let Some(rec_entity) = records.get(&fingerprint) {
-                if let Some(rec_sha) = rec_entity.hash.as_deref() {
-                    if let Ok(Some(bytes)) = self.read_cached_blob(rec_sha) {
-                        if let Ok(json) = serde_json::from_slice::<Value>(&bytes) {
-                            if let Some(t) = json["reference"]["title"]
-                                .as_str()
-                                .map(str::trim)
-                                .filter(|s| !s.is_empty())
-                            {
-                                title = t.to_string();
-                            }
-                            if let Some(arr) = json["reference"]["authors"].as_array() {
-                                authors = arr
-                                    .iter()
-                                    .filter_map(|v| v.as_str().map(str::to_string))
-                                    .collect();
-                            }
-                            year = json["reference"]["year"]
-                                .as_str()
-                                .filter(|s| !s.is_empty())
-                                .map(str::to_string);
-                            venue = json["reference"]["venue"]
-                                .as_str()
-                                .filter(|s| !s.is_empty())
-                                .map(str::to_string);
-                            doi = json["reference"]["doi"]
-                                .as_str()
-                                .filter(|s| !s.is_empty())
-                                .map(str::to_string);
-                            highlight_count =
-                                json["annotations"].as_array().map(|a| a.len()).unwrap_or(0);
-                        }
+            let outbox_rec = self
+                .get_outbox_by_key(
+                    project_id,
+                    "library",
+                    &format!(".scientify/papers/{fingerprint}.json"),
+                )
+                .ok()
+                .flatten();
+            let rec_bytes = outbox_rec.map(|row| row.payload).or_else(|| {
+                records
+                    .get(&fingerprint)
+                    .and_then(|rec_entity| rec_entity.hash.as_deref())
+                    .and_then(|rec_sha| self.read_cached_blob(rec_sha).ok().flatten())
+            });
+            if let Some(bytes) = rec_bytes {
+                if let Ok(json) = serde_json::from_slice::<Value>(&bytes) {
+                    if let Some(t) = json["reference"]["title"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        title = t.to_string();
                     }
+                    if let Some(arr) = json["reference"]["authors"].as_array() {
+                        authors = arr
+                            .iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect();
+                    }
+                    year = json["reference"]["year"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string);
+                    venue = json["reference"]["venue"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string);
+                    doi = json["reference"]["doi"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string);
+                    highlight_count =
+                        json["annotations"].as_array().map(|a| a.len()).unwrap_or(0);
                 }
             }
 
@@ -869,6 +910,161 @@ impl SyncStore {
         });
         Ok(docs)
     }
+
+    /// Inserts or coalesces an offline/conflicted entity edit in the local Outbox.
+    /// Keeps the original `base_revision` when updating an already queued edit for the same path.
+    #[allow(clippy::too_many_arguments)]
+    pub fn enqueue_outbox(
+        &self,
+        project_id: &str,
+        domain: &str,
+        path: &str,
+        content_type: &str,
+        base_revision: u64,
+        payload: &[u8],
+        status: &str,
+        last_error: Option<&str>,
+    ) -> Result<i64, String> {
+        let now = now_ms();
+        let conn = self.conn.lock().map_err(db_err)?;
+        conn.execute(
+            "INSERT INTO outbox(
+               project_id, domain, path, content_type, base_revision,
+               payload, status, last_error, attempts, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9, ?9)
+             ON CONFLICT(project_id, domain, path) DO UPDATE SET
+               content_type = excluded.content_type,
+               payload = excluded.payload,
+               status = excluded.status,
+               last_error = excluded.last_error,
+               updated_at = excluded.updated_at",
+            params![
+                project_id,
+                domain,
+                path,
+                content_type,
+                base_revision as i64,
+                payload,
+                status,
+                last_error,
+                now
+            ],
+        )
+        .map_err(db_err)?;
+        conn.query_row(
+            "SELECT id FROM outbox WHERE project_id = ?1 AND domain = ?2 AND path = ?3",
+            params![project_id, domain, path],
+            |row| row.get(0),
+        )
+        .map_err(db_err)
+    }
+
+    pub fn get_outbox_by_key(
+        &self,
+        project_id: &str,
+        domain: &str,
+        path: &str,
+    ) -> Result<Option<OutboxRow>, String> {
+        let conn = self.conn.lock().map_err(db_err)?;
+        conn.query_row(
+            "SELECT id, project_id, domain, path, content_type, base_revision,
+                    payload, status, last_error, attempts, created_at, updated_at
+             FROM outbox
+             WHERE project_id = ?1 AND domain = ?2 AND path = ?3",
+            params![project_id, domain, path],
+            row_to_outbox,
+        )
+        .optional()
+        .map_err(db_err)
+    }
+
+    pub fn get_outbox(&self, id: i64) -> Result<Option<OutboxRow>, String> {
+        let conn = self.conn.lock().map_err(db_err)?;
+        conn.query_row(
+            "SELECT id, project_id, domain, path, content_type, base_revision,
+                    payload, status, last_error, attempts, created_at, updated_at
+             FROM outbox
+             WHERE id = ?1",
+            params![id],
+            row_to_outbox,
+        )
+        .optional()
+        .map_err(db_err)
+    }
+
+    pub fn list_outbox(&self) -> Result<Vec<OutboxRow>, String> {
+        let conn = self.conn.lock().map_err(db_err)?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, project_id, domain, path, content_type, base_revision,
+                        payload, status, last_error, attempts, created_at, updated_at
+                 FROM outbox
+                 ORDER BY CASE status WHEN 'conflict' THEN 0 ELSE 1 END, updated_at DESC",
+            )
+            .map_err(db_err)?;
+        let rows = stmt.query_map([], row_to_outbox).map_err(db_err)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(db_err)?);
+        }
+        Ok(out)
+    }
+
+    pub fn mark_outbox_attempt(
+        &self,
+        id: i64,
+        status: &str,
+        last_error: Option<&str>,
+    ) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(db_err)?;
+        conn.execute(
+            "UPDATE outbox
+             SET status = ?2, last_error = ?3, attempts = attempts + 1, updated_at = ?4
+             WHERE id = ?1",
+            params![id, status, last_error, now_ms()],
+        )
+        .map_err(db_err)?;
+        Ok(())
+    }
+
+    pub fn delete_outbox(&self, id: i64) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(db_err)?;
+        conn.execute("DELETE FROM outbox WHERE id = ?1", params![id])
+            .map_err(db_err)?;
+        Ok(())
+    }
+
+    pub fn delete_outbox_by_key(
+        &self,
+        project_id: &str,
+        domain: &str,
+        path: &str,
+    ) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(db_err)?;
+        conn.execute(
+            "DELETE FROM outbox WHERE project_id = ?1 AND domain = ?2 AND path = ?3",
+            params![project_id, domain, path],
+        )
+        .map_err(db_err)?;
+        Ok(())
+    }
+}
+
+fn row_to_outbox(row: &rusqlite::Row<'_>) -> rusqlite::Result<OutboxRow> {
+    Ok(OutboxRow {
+        id: row.get(0)?,
+        project_id: row.get(1)?,
+        domain: row.get(2)?,
+        path: row.get(3)?,
+        content_type: row.get(4)?,
+        base_revision: row.get::<_, i64>(5)?.max(0) as u64,
+        payload: row.get(6)?,
+        status: row.get(7)?,
+        last_error: row.get(8)?,
+        attempts: row.get::<_, i64>(9)?.max(0) as u32,
+        created_at: row.get(10)?,
+        updated_at: row.get(11)?,
+    })
 }
 
 fn row_to_entity(row: &rusqlite::Row<'_>) -> rusqlite::Result<SyncEntity> {
@@ -1032,5 +1228,43 @@ mod tests {
         assert_eq!(after.pinned_bytes, 11);
         assert!(store.read_cached_blob(&pinned).unwrap().is_some());
         assert!(store.read_cached_blob(&temp).unwrap().is_none());
+    }
+
+    #[test]
+    fn outbox_coalesces_repeated_offline_edits_and_preserves_base_revision() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SyncStore::open(dir.path()).unwrap();
+        let id1 = store
+            .enqueue_outbox(
+                "p1",
+                "library",
+                "paper.notes.md",
+                "text/markdown",
+                3,
+                b"draft v1",
+                "pending",
+                Some("offline"),
+            )
+            .unwrap();
+        let id2 = store
+            .enqueue_outbox(
+                "p1",
+                "library",
+                "paper.notes.md",
+                "text/markdown",
+                3,
+                b"draft v2",
+                "conflict",
+                Some("conflict rev 4"),
+            )
+            .unwrap();
+        assert_eq!(id1, id2);
+        let items = store.list_outbox().unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].base_revision, 3);
+        assert_eq!(items[0].payload, b"draft v2");
+        assert_eq!(items[0].status, "conflict");
+        store.delete_outbox(id1).unwrap();
+        assert!(store.list_outbox().unwrap().is_empty());
     }
 }

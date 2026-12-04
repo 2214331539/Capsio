@@ -90,27 +90,27 @@ flowchart TB
 
 ## 5. 分阶段迭代路线
 
-### Phase 0 — 架构解耦与 Android 基座（当前启动）
+### Phase 0 — 架构解耦与 Android 基座（已完成）
 - [x] 核验本机 Android SDK / NDK 27 / JDK 21 / Rust Android 目标
-- [ ] 服务端 `pullEntities` 增加可选 `?domains=` 过滤与单元测试
-- [ ] `capsio-core` 补齐 Android 条件编译（`trash` 非 Android 门控）
-- [ ] 新建共享同步与缓存引擎 `crates/capsio-sync`（认证、Token 续期、项目列表、按域增量拉取、本地 SQLite 实体索引、按需 OSS 下载、LRU 缓存管理、单文件推送上传）及单元测试
-- [ ] 搭建独立 Android Tauri 2 壳工程 `apps/android/src-tauri` 与前端独立构建配置 `vite.mobile.config.ts`
+- [x] 服务端 `pullEntities` 增加可选 `?domains=` 过滤与单元测试
+- [x] `capsio-core` 补齐 Android 条件编译（`trash` 非 Android 门控）
+- [x] 新建共享同步与缓存引擎 `crates/capsio-sync`（认证、Token 续期、项目列表、按域增量拉取、本地 SQLite 实体索引、按需 OSS 下载、LRU 缓存管理、单文件推送上传）及单元测试
+- [x] 搭建独立 Android Tauri 2 壳工程 `apps/android/src-tauri` 与前端独立构建配置 `vite.mobile.config.ts`
 
-### Phase 1 — MVP：随身读论文与云同步闭环（本轮直接完成核心可用版）
-- [ ] 移动端账号登录（验证码 / 密码 / 退出 / 自动续期，对齐 PC 体验）
-- [ ] 三断点响应式移动壳（底部 Tab / 64px 细栏 / 大屏侧栏 + 石墨/纸/夜主题切换）
-- [ ] 文献页：项目切换、文件夹筛选、即时搜索、论文卡片（译文状态徽章、离线缓存状态、文件大小、一键离线缓存/清理）
-- [ ] 沉浸式移动端 PDF 阅读器：虚拟滚动（可视页 ±1、限 DPR 防 OOM）、双指缩放/按钮缩放、单击显隐工具条、目录抽屉、护眼色调、**原文/译文同步切换**（平板自动双栏对照）
-- [ ] 论文笔记查看/编辑 & 高亮记录同步 + 文档列表与阅读/轻编辑 + AI 伴读半屏面板（复用官方模型网关）
-- [ ] 验证：真机可安装的 Android Debug/Release APK 构建 + 全量 PC/Server/Frontend 回归测试
+### Phase 1 — MVP：随身读论文与云同步闭环（已完成）
+- [x] 移动端账号登录（验证码 / 密码 / 退出 / 自动续期，对齐 PC 体验）
+- [x] 三断点响应式移动壳（底部 Tab / 64px 细栏 / 大屏侧栏 + 石墨/纸/夜主题切换）
+- [x] 文献页：项目切换、文件夹筛选、即时搜索、论文卡片（译文状态徽章、离线缓存状态、文件大小、一键离线缓存/清理）
+- [x] 沉浸式移动端 PDF 阅读器：虚拟滚动（可视页 ±1、限 DPR 防 OOM）、双指缩放/按钮缩放、单击显隐工具条、目录抽屉、护眼色调、**原文/译文同步切换**（平板自动双栏对照）
+- [x] 论文笔记查看/编辑 & 高亮记录同步 + 文档列表与阅读/轻编辑 + AI 伴读半屏面板（复用官方模型网关）
+- [x] 验证：真机可安装的 Android Debug APK 构建 + 全量 PC/Server/Frontend 回归测试
 
-### Phase 2 — 移动采集与深度交互
-- [ ] Android 系统 `ACTION_SEND` 分享接收（从浏览器/微信分享 PDF 或 arXiv/OpenReview 链接一键入库并同步到 PC 自动翻译）
-- [ ] PDF 长按划词浮条（高亮着色 + 移动端轻量划词快译 + 划词直问 AI）
-- [ ] 离线 Outbox 自动重试队列与冲突解决界面
+### Phase 2 — 移动采集与深度交互（已完成）
+- [x] Android 系统 `ACTION_SEND` / `ACTION_VIEW` 分享接收（`apps/android/native/` 模板自动注入，支持从浏览器/微信分享 PDF 或 arXiv/OpenReview/ACL/网页链接一键入库并同步到 PC 自动翻译，同时在文献页支持手动链接导入）
+- [x] PDF 可选文本层与长按划词底栏（PC/Zotero 兼容 5 色高亮与跨译文锚点同步 + 移动端轻量划词快译 + 划词直问 AI + 双指捏合缩放 + 笔记/高亮双标签抽屉）
+- [x] 离线 Outbox 自动重试队列（断网自动本地暂存、联网 `online` 自动重推、高亮自动按 ID 合并、笔记/文档冲突解决双栏预览与「保留双方副本 / 本机覆盖 / 采用云端」交互）
 
-### Phase 3 — 科研伴侣生态与分发
+### Phase 3 — 科研伴侣生态与分发（下一阶段）
 - [ ] 每日推荐流同步浏览与收藏入库、实验状态只读看板
 - [ ] 整文件夹离线打包缓存、Wi-Fi 预缓存
 - [ ] 正式签名 Release APK 自动构建脚本 + 应用内新版本检测更新提示

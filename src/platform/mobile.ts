@@ -79,6 +79,7 @@ export type MobileNote = {
   notePath: string;
   content: string;
   revision: number;
+  syncState?: 'synced' | 'pending' | 'conflict' | string;
 };
 
 export type MobileDocument = {
@@ -87,14 +88,53 @@ export type MobileDocument = {
   title: string;
   revision: number;
   content: Record<string, unknown>;
+  syncState?: 'synced' | 'pending' | 'conflict' | string;
 };
 
 export type MobileSyncSummary = {
   projects: number;
   entitiesPulled: number;
   metadataCached: number;
+  outboxPushed?: number;
+  outboxConflicts?: number;
   syncedAt: string;
   errors: string[];
+};
+
+export type MobileOutboxItem = {
+  id: number;
+  projectId: string;
+  domain: string;
+  path: string;
+  contentType: string;
+  baseRevision: number;
+  status: 'pending' | 'conflict' | string;
+  lastError: string | null;
+  attempts: number;
+  updatedAt: number;
+  localPreview: string;
+  remotePreview: string | null;
+};
+
+export type MobileOutboxFlushSummary = {
+  pushed: number;
+  merged: number;
+  conflicts: number;
+  remaining: number;
+  errors: string[];
+};
+
+export type MobileConflictStrategy = 'keep_local' | 'keep_remote' | 'keep_both';
+
+export type MobilePendingShare = {
+  kind: 'pdf' | 'text' | string;
+  fileId?: string | null;
+  filename?: string | null;
+  sizeBytes?: number | null;
+  text?: string | null;
+  subject?: string | null;
+  extractedUrl?: string | null;
+  createdAt?: number | null;
 };
 
 export type MobileCacheStats = {
@@ -131,6 +171,8 @@ export type MobileUploadOutcome = {
   path: string;
   fingerprint: string;
   revision: number;
+  sourceUrl?: string | null;
+  syncState?: 'synced' | 'pending' | 'conflict' | string;
 };
 
 export interface MobileBackend {
@@ -181,6 +223,26 @@ export interface MobileBackend {
   clearCache(keepPinned: boolean): Promise<MobileCacheStats>;
   listModels(): Promise<MobileModelCatalog>;
   askAI(model: string, messages: MobileChatMessage[], maxTokens?: number): Promise<MobileChatReply>;
+  outbox(): Promise<MobileOutboxItem[]>;
+  flushOutbox(): Promise<MobileOutboxFlushSummary>;
+  resolveConflict(
+    outboxId: number,
+    strategy: MobileConflictStrategy,
+  ): Promise<MobileOutboxFlushSummary>;
+  importPaperUrl(
+    projectId: string,
+    folder: string,
+    rawInput: string,
+    titleHint?: string,
+  ): Promise<MobileUploadOutcome>;
+  takePendingShare(): Promise<MobilePendingShare | null>;
+  dismissPendingShare(): Promise<void>;
+  importSharedPdf(
+    projectId: string,
+    folder: string,
+    fileId: string,
+    filename: string,
+  ): Promise<MobileUploadOutcome>;
 }
 
 function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -236,4 +298,18 @@ export const nativeMobile: MobileBackend = {
   listModels: () => call('mobile_list_models'),
   askAI: (model, messages, maxTokens) =>
     call('mobile_ask_ai', { model, messages, maxTokens: maxTokens ?? null }),
+  outbox: () => call('mobile_outbox'),
+  flushOutbox: () => call('mobile_flush_outbox'),
+  resolveConflict: (outboxId, strategy) => call('mobile_resolve_conflict', { outboxId, strategy }),
+  importPaperUrl: (projectId, folder, rawInput, titleHint) =>
+    call('mobile_import_paper_url', {
+      projectId,
+      folder,
+      rawInput,
+      titleHint: titleHint ?? null,
+    }),
+  takePendingShare: () => call('mobile_take_pending_share'),
+  dismissPendingShare: () => call('mobile_dismiss_pending_share'),
+  importSharedPdf: (projectId, folder, fileId, filename) =>
+    call('mobile_import_shared_pdf', { projectId, folder, fileId, filename }),
 };

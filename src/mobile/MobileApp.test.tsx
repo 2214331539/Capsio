@@ -224,6 +224,38 @@ function createMockBackend(authenticated = true): MobileBackend {
       model,
       content: 'Transformer 使用自注意力机制替代循环结构。',
     })),
+    outbox: vi.fn(async () => []),
+    flushOutbox: vi.fn(async () => ({
+      pushed: 0,
+      merged: 0,
+      conflicts: 0,
+      remaining: 0,
+      errors: [],
+    })),
+    resolveConflict: vi.fn(async () => ({
+      pushed: 1,
+      merged: 1,
+      conflicts: 0,
+      remaining: 0,
+      errors: [],
+    })),
+    importPaperUrl: vi.fn(async (projectId, folder, _rawInput) => ({
+      projectId,
+      path: folder ? `${folder}/arXiv-2401.12345.pdf` : 'arXiv-2401.12345.pdf',
+      fingerprint: 'd'.repeat(64),
+      revision: 1,
+      sourceUrl: 'https://arxiv.org/abs/2401.12345',
+      syncState: 'synced',
+    })),
+    takePendingShare: vi.fn(async () => null),
+    dismissPendingShare: vi.fn(async () => {}),
+    importSharedPdf: vi.fn(async (projectId, folder, _fileId, filename) => ({
+      projectId,
+      path: folder ? `${folder}/${filename}` : filename,
+      fingerprint: 'e'.repeat(64),
+      revision: 1,
+      syncState: 'synced',
+    })),
   };
 }
 
@@ -282,4 +314,90 @@ it('round-trips Tiptap document JSON cleanly for light mobile edits', () => {
   const next = plainTextToTiptap(original, '实验计划 v2', plain);
   expect(next.title).toBe('实验计划 v2');
   expect(tiptapToPlainText(next)).toBe('## 目标\n\n降低翻译成本。');
+});
+
+it('imports papers from arXiv/OpenReview links via the link import sheet', async () => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+  const backend = createMockBackend(true);
+  const user = userEvent.setup();
+  render(<MobileApp backend={backend} />);
+
+  expect(await screen.findByText('Attention Is All You Need')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '通过链接导入论文' }));
+  await user.type(screen.getByLabelText('论文链接'), 'https://arxiv.org/abs/2401.12345');
+  await user.type(screen.getByLabelText('子文件夹'), 'Survey');
+  await user.click(screen.getByRole('button', { name: '一键入库并同步到 PC' }));
+
+  await waitFor(() =>
+    expect(backend.importPaperUrl).toHaveBeenCalledWith(
+      'p1',
+      'Survey',
+      'https://arxiv.org/abs/2401.12345',
+      undefined,
+    ),
+  );
+  expect(await screen.findByText('已入库并同步到云端')).toBeTruthy();
+});
+
+it('surfaces Android shared PDF intents and imports them into the selected project', async () => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+  const backend = createMockBackend(true);
+  vi.mocked(backend.takePendingShare).mockResolvedValueOnce({
+    kind: 'pdf',
+    fileId: 'share-uuid-1',
+    filename: 'memento.pdf',
+    sizeBytes: 3_145_728,
+  });
+  const user = userEvent.setup();
+  render(<MobileApp backend={backend} />);
+
+  expect(await screen.findByText('导入分享的论文 PDF')).toBeTruthy();
+  expect(screen.getByText('memento.pdf')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '一键入库并同步到 PC' }));
+
+  await waitFor(() =>
+    expect(backend.importSharedPdf).toHaveBeenCalledWith('p1', '', 'share-uuid-1', 'memento.pdf'),
+  );
+  expect(await screen.findByText('已入库并同步到云端')).toBeTruthy();
+});
+
+it('displays outbox sync conflicts and resolves them interactively', async () => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+  const backend = createMockBackend(true);
+  let resolved = false;
+  vi.mocked(backend.outbox).mockImplementation(async () =>
+    resolved
+      ? []
+      : [
+          {
+            id: 42,
+            projectId: 'p1',
+            domain: 'library',
+            path: 'Core/attention.notes.md',
+            contentType: 'text/markdown',
+            baseRevision: 2,
+            status: 'conflict',
+            lastError: '同步冲突：远程内容已更新',
+            attempts: 1,
+            updatedAt: Date.now(),
+            localPreview: '手机上新增的公式推导笔记',
+            remotePreview: 'PC 端刚修改的总结',
+          },
+        ],
+  );
+  vi.mocked(backend.resolveConflict).mockImplementation(async () => {
+    resolved = true;
+    return { pushed: 1, merged: 1, conflicts: 0, remaining: 0, errors: [] };
+  });
+
+  const user = userEvent.setup();
+  render(<MobileApp backend={backend} />);
+
+  const banner = await screen.findByText('有 1 项同步冲突等待处理，点此查看');
+  await user.click(banner);
+  expect(await screen.findByText('手机上新增的公式推导笔记')).toBeTruthy();
+  expect(screen.getByText('PC 端刚修改的总结')).toBeTruthy();
+
+  await user.click(screen.getByRole('button', { name: '保留双方副本' }));
+  await waitFor(() => expect(backend.resolveConflict).toHaveBeenCalledWith(42, 'keep_both'));
 });

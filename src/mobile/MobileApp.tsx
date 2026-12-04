@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { t } from '../i18n';
 import { usePreferences } from '../i18n/preferences';
 import { applyAppearance } from '../platform/appearance';
 import type { MobileBackend, MobilePaper } from '../platform/mobile';
+import { OutboxSheet } from './components/OutboxSheet';
+import { ShareImportSheet } from './components/ShareImportSheet';
 import { useViewportMode } from './hooks/useViewportMode';
 import { MobileShell, type MobileTabId } from './shell/MobileShell';
 import { MobileProvider, useMobileApp } from './state/MobileContext';
@@ -24,12 +27,15 @@ function MobileRouter() {
     return () => media?.removeEventListener?.('change', sync);
   }, [prefs]);
   const viewport = useViewportMode();
-  const { session, loading } = useMobileApp();
+  const { session, loading, pendingShare, outbox } = useMobileApp();
   const [activeTab, setActiveTab] = useState<MobileTabId>('literature');
+  const [outboxOpen, setOutboxOpen] = useState(false);
   const [openedPaper, setOpenedPaper] = useState<{
     paper: MobilePaper;
     mode: 'original' | 'translation';
   } | null>(null);
+
+  const conflictCount = outbox.filter((item) => item.status === 'conflict').length;
 
   if (loading) {
     return (
@@ -43,31 +49,46 @@ function MobileRouter() {
     return <MobileSignIn />;
   }
 
-  if (openedPaper) {
-    return (
-      <MobileReader
-        paper={openedPaper.paper}
-        viewport={viewport}
-        initialMode={openedPaper.mode}
-        onClose={() => setOpenedPaper(null)}
-      />
-    );
-  }
-
   return (
-    <MobileShell viewport={viewport} activeTab={activeTab} onSelectTab={setActiveTab}>
-      {activeTab === 'literature' ? (
-        <MobileLiterature
-          onOpenPaper={(paper, mode = 'original') => setOpenedPaper({ paper, mode })}
+    <>
+      {openedPaper ? (
+        <MobileReader
+          paper={openedPaper.paper}
+          viewport={viewport}
+          initialMode={openedPaper.mode}
+          onClose={() => setOpenedPaper(null)}
         />
-      ) : activeTab === 'documents' ? (
-        <MobileDocuments />
-      ) : activeTab === 'assistant' ? (
-        <MobileAssistant />
       ) : (
-        <MobileProfile />
+        <MobileShell viewport={viewport} activeTab={activeTab} onSelectTab={setActiveTab}>
+          {conflictCount > 0 ? (
+            <button
+              type="button"
+              className="cm-conflict-banner"
+              onClick={() => setOutboxOpen(true)}
+            >
+              <AlertTriangle size={15} />
+              <span>
+                {t('有 {count} 项同步冲突等待处理，点此查看', { count: conflictCount })}
+              </span>
+            </button>
+          ) : null}
+          {activeTab === 'literature' ? (
+            <MobileLiterature
+              onOpenPaper={(paper, mode = 'original') => setOpenedPaper({ paper, mode })}
+            />
+          ) : activeTab === 'documents' ? (
+            <MobileDocuments />
+          ) : activeTab === 'assistant' ? (
+            <MobileAssistant />
+          ) : (
+            <MobileProfile onOpenOutbox={() => setOutboxOpen(true)} />
+          )}
+        </MobileShell>
       )}
-    </MobileShell>
+
+      <ShareImportSheet open={!!pendingShare} share={pendingShare} onClose={() => {}} />
+      <OutboxSheet open={outboxOpen} onClose={() => setOutboxOpen(false)} />
+    </>
   );
 }
 

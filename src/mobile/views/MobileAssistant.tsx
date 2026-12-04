@@ -25,10 +25,12 @@ const QUICK_PROMPTS = [
 export function MobileAssistant({
   paper,
   embedded = false,
+  initialPrompt = null,
   onSaveToNote,
 }: {
   paper?: MobilePaper | null;
   embedded?: boolean;
+  initialPrompt?: { id: number; text: string; autoSend?: boolean } | null;
   onSaveToNote?: (markdown: string) => Promise<void>;
 }) {
   const { backend, models, ensureModels, activeProject } = useMobileApp();
@@ -38,6 +40,7 @@ export function MobileAssistant({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const endRef = useRef<HTMLDivElement>(null);
+  const handledPromptId = useRef<number | null>(null);
 
   useEffect(() => {
     void ensureModels().then((catalog) => {
@@ -50,13 +53,38 @@ export function MobileAssistant({
   }, [ensureModels]);
 
   useEffect(() => {
+    if (!initialPrompt || handledPromptId.current === initialPrompt.id) return;
+    handledPromptId.current = initialPrompt.id;
+    if (initialPrompt.autoSend) {
+      void ensureModels().then((catalog) => {
+        const available = catalog?.models.filter((m) => m.available) ?? [];
+        const model =
+          selectedModel ||
+          available.find((m) => m.id === catalog?.defaultModel)?.id ||
+          available[0]?.id ||
+          '';
+        if (model) {
+          setSelectedModel((prev) => prev || model);
+          void sendPrompt(initialPrompt.text, model);
+        } else {
+          setDraft(initialPrompt.text);
+        }
+      });
+    } else {
+      setDraft(initialPrompt.text);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPrompt]);
+
+  useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [turns, sending]);
 
-  async function sendPrompt(text: string) {
+  async function sendPrompt(text: string, overrideModel?: string) {
     const clean = text.trim();
     if (!clean || sending) return;
-    const model = selectedModel || models?.defaultModel || models?.models[0]?.id || '';
+    const model =
+      overrideModel || selectedModel || models?.defaultModel || models?.models[0]?.id || '';
     if (!model) {
       setError(t('尚未获取到可用模型，请确认已登录并联网。'));
       return;

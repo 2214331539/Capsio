@@ -3,15 +3,16 @@
 //! official AI gateway access.
 
 pub mod client;
+pub mod import;
 pub mod store;
 pub mod types;
 
 use crate::client::{sha256_hex, CloudClient};
-use crate::store::SyncStore;
+use crate::store::{OutboxRow, SyncStore};
 use crate::types::{
     AuthSession, CacheStats, ChatMessage, ChatReply, CloudProject, MobileDocSummary,
-    MobileDocument, MobileNote, MobilePaper, OfficialModelCatalog, SyncEntity, SyncSummary,
-    UploadOutcome, UserProfile, MOBILE_DOMAINS,
+    MobileDocument, MobileNote, MobilePaper, OfficialModelCatalog, OutboxFlushSummary, OutboxItem,
+    SyncEntity, SyncSummary, UploadOutcome, UserProfile, MOBILE_DOMAINS,
 };
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -124,13 +125,21 @@ impl MobileSyncEngine {
         self.store.list_projects()
     }
 
-    /// Syncs project catalog and domain-scoped entities (`MOBILE_DOMAINS`) across all projects.
+    /// Syncs project catalog, flushes queued offline edits, and pulls domain-scoped entities
+    /// (`MOBILE_DOMAINS`) across all projects.
     pub async fn sync_all(&self) -> Result<SyncSummary, String> {
+        let flushed = self.flush_outbox().await.unwrap_or(OutboxFlushSummary {
+            pushed: 0,
+            merged: 0,
+            conflicts: 0,
+            remaining: 0,
+            errors: Vec::new(),
+        });
         let projects = self.client.list_projects().await?;
         self.store.upsert_projects(&projects)?;
         let mut entities_pulled = 0usize;
         let mut metadata_cached = 0usize;
-        let mut errors = Vec::new();
+        let mut errors = flushed.errors;
         for project in &projects {
             match self.sync_project_inner(&project.id).await {
                 Ok((pulled, cached)) => {
@@ -144,19 +153,33 @@ impl MobileSyncEngine {
             projects: projects.len(),
             entities_pulled,
             metadata_cached,
+            outbox_pushed: flushed.pushed + flushed.merged,
+            outbox_conflicts: flushed.conflicts,
             synced_at: Utc::now().to_rfc3339(),
             errors,
         })
     }
 
     pub async fn sync_project(&self, project_id: &str) -> Result<SyncSummary, String> {
+        let flushed = self
+            .flush_outbox_for(Some(project_id))
+            .await
+            .unwrap_or(OutboxFlushSummary {
+                pushed: 0,
+                merged: 0,
+                conflicts: 0,
+                remaining: 0,
+                errors: Vec::new(),
+            });
         let (entities_pulled, metadata_cached) = self.sync_project_inner(project_id).await?;
         Ok(SyncSummary {
             projects: 1,
             entities_pulled,
             metadata_cached,
+            outbox_pushed: flushed.pushed + flushed.merged,
+            outbox_conflicts: flushed.conflicts,
             synced_at: Utc::now().to_rfc3339(),
-            errors: Vec::new(),
+            errors: flushed.errors,
         })
     }
 
@@ -309,6 +332,21 @@ impl MobileSyncEngine {
         pdf_path: &str,
     ) -> Result<MobileNote, String> {
         let note_path = sidecar_note_path(pdf_path)?;
+        if let Some(pending) = self
+            .store
+            .get_outbox_by_key(project_id, "library", &note_path)?
+        {
+            let content = String::from_utf8(pending.payload)
+                .map_err(|_| "笔记内容不是有效的 UTF-8 文本。")?;
+            return Ok(MobileNote {
+                project_id: project_id.to_string(),
+                pdf_path: pdf_path.to_string(),
+                note_path,
+                content,
+                revision: pending.base_revision,
+                sync_state: pending.status,
+            });
+        }
         let Some(entity) = self
             .store
             .get_entity(project_id, "library", &note_path)?
@@ -320,6 +358,7 @@ impl MobileSyncEngine {
                 note_path,
                 content: String::new(),
                 revision: 0,
+                sync_state: "synced".into(),
             });
         };
         let bytes = self.fetch_entity_bytes(&entity).await?;
@@ -330,6 +369,7 @@ impl MobileSyncEngine {
             note_path,
             content,
             revision: entity.revision,
+            sync_state: "synced".into(),
         })
     }
 
@@ -341,15 +381,16 @@ impl MobileSyncEngine {
     ) -> Result<MobileNote, String> {
         let note_path = sidecar_note_path(pdf_path)?;
         let bytes = content.as_bytes();
-        let entity = self
-            .push_file_entity(project_id, "library", &note_path, bytes, "text/markdown")
+        let (revision, sync_state) = self
+            .push_or_queue(project_id, "library", &note_path, bytes, "text/markdown")
             .await?;
         Ok(MobileNote {
             project_id: project_id.to_string(),
             pdf_path: pdf_path.to_string(),
             note_path,
             content: content.to_string(),
-            revision: entity.revision,
+            revision,
+            sync_state,
         })
     }
 
@@ -359,6 +400,13 @@ impl MobileSyncEngine {
         fingerprint: &str,
     ) -> Result<Value, String> {
         let rec_path = paper_record_path(fingerprint)?;
+        if let Some(pending) = self
+            .store
+            .get_outbox_by_key(project_id, "library", &rec_path)?
+        {
+            return serde_json::from_slice(&pending.payload)
+                .map_err(|_| "论文批注记录 JSON 格式无效。".into());
+        }
         let Some(entity) = self
             .store
             .get_entity(project_id, "library", &rec_path)?
@@ -370,7 +418,8 @@ impl MobileSyncEngine {
         serde_json::from_slice(&bytes).map_err(|_| "论文批注记录 JSON 格式无效。".into())
     }
 
-    /// Saves paper highlights/record back to cloud, union-merging annotations by ID on conflict.
+    /// Saves paper highlights/record back to cloud; union-merges annotations by ID on conflict
+    /// and queues into the local Outbox when offline so highlights are never lost.
     pub async fn save_paper_record(
         &self,
         project_id: &str,
@@ -379,32 +428,106 @@ impl MobileSyncEngine {
     ) -> Result<Value, String> {
         let rec_path = paper_record_path(fingerprint)?;
         let bytes = serde_json::to_vec_pretty(&record).map_err(|e| e.to_string())?;
+        let base_revision = self.effective_base_revision(project_id, "library", &rec_path)?;
         match self
-            .push_file_entity(project_id, "library", &rec_path, &bytes, "application/json")
+            .push_file_entity_classified(
+                project_id,
+                "library",
+                &rec_path,
+                base_revision,
+                &bytes,
+                "application/json",
+            )
             .await
         {
-            Ok(_) => Ok(record),
-            Err(err) if err.contains("冲突") || err.contains("远程内容已更新") => {
-                // Pull latest remote record and merge annotations by id so highlights are never lost.
+            Ok(_) => {
+                let _ = self
+                    .store
+                    .delete_outbox_by_key(project_id, "library", &rec_path);
+                Ok(record)
+            }
+            Err(PushFailure::Conflict(_)) => {
+                // Pull latest remote record and union-merge annotations by id automatically.
                 let _ = self.sync_project_inner(project_id).await;
-                let remote = self.read_paper_record(project_id, fingerprint).await?;
+                let remote = self
+                    .read_remote_paper_record(project_id, fingerprint)
+                    .await
+                    .unwrap_or_else(|_| json!({ "version": 1, "annotations": [] }));
                 let merged = merge_paper_records(&remote, &record);
                 let merged_bytes = serde_json::to_vec_pretty(&merged).map_err(|e| e.to_string())?;
-                self.push_file_entity(
+                let latest_rev = self
+                    .store
+                    .get_entity(project_id, "library", &rec_path)?
+                    .map(|e| e.revision)
+                    .unwrap_or(0);
+                match self
+                    .push_file_entity_classified(
+                        project_id,
+                        "library",
+                        &rec_path,
+                        latest_rev,
+                        &merged_bytes,
+                        "application/json",
+                    )
+                    .await
+                {
+                    Ok(_) => {
+                        let _ = self
+                            .store
+                            .delete_outbox_by_key(project_id, "library", &rec_path);
+                        Ok(merged)
+                    }
+                    Err(PushFailure::Network(msg)) | Err(PushFailure::Conflict(msg)) => {
+                        self.store.enqueue_outbox(
+                            project_id,
+                            "library",
+                            &rec_path,
+                            "application/json",
+                            latest_rev,
+                            &merged_bytes,
+                            "pending",
+                            Some(&msg),
+                        )?;
+                        Ok(merged)
+                    }
+                    Err(PushFailure::Fatal(msg)) => Err(msg),
+                }
+            }
+            Err(PushFailure::Network(msg)) => {
+                self.store.enqueue_outbox(
                     project_id,
                     "library",
                     &rec_path,
-                    &merged_bytes,
                     "application/json",
-                )
-                .await?;
-                Ok(merged)
+                    base_revision,
+                    &bytes,
+                    "pending",
+                    Some(&msg),
+                )?;
+                Ok(record)
             }
-            Err(other) => Err(other),
+            Err(PushFailure::Fatal(msg)) => Err(msg),
         }
     }
 
     pub async fn read_doc(&self, project_id: &str, path: &str) -> Result<MobileDocument, String> {
+        if let Some(pending) = self.store.get_outbox_by_key(project_id, "doc", path)? {
+            let content: Value = serde_json::from_slice(&pending.payload)
+                .map_err(|_| "文档内容格式无效。".to_string())?;
+            let title = content["title"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| path.strip_suffix(".json").unwrap_or(path))
+                .to_string();
+            return Ok(MobileDocument {
+                project_id: project_id.to_string(),
+                path: path.to_string(),
+                title,
+                revision: pending.base_revision,
+                content,
+                sync_state: pending.status,
+            });
+        }
         let entity = self
             .store
             .get_entity(project_id, "doc", path)?
@@ -424,6 +547,7 @@ impl MobileSyncEngine {
             title,
             revision: entity.revision,
             content,
+            sync_state: "synced".into(),
         })
     }
 
@@ -434,8 +558,8 @@ impl MobileSyncEngine {
         content: Value,
     ) -> Result<MobileDocument, String> {
         let bytes = serde_json::to_vec_pretty(&content).map_err(|e| e.to_string())?;
-        let entity = self
-            .push_file_entity(project_id, "doc", path, &bytes, "application/json")
+        let (revision, sync_state) = self
+            .push_or_queue(project_id, "doc", path, &bytes, "application/json")
             .await?;
         let title = content["title"]
             .as_str()
@@ -446,8 +570,9 @@ impl MobileSyncEngine {
             project_id: project_id.to_string(),
             path: path.to_string(),
             title,
-            revision: entity.revision,
+            revision,
             content,
+            sync_state,
         })
     }
 
@@ -458,6 +583,18 @@ impl MobileSyncEngine {
         folder: &str,
         filename: &str,
         bytes: &[u8],
+    ) -> Result<UploadOutcome, String> {
+        self.upload_pdf_with_source(project_id, folder, filename, bytes, None)
+            .await
+    }
+
+    async fn upload_pdf_with_source(
+        &self,
+        project_id: &str,
+        folder: &str,
+        filename: &str,
+        bytes: &[u8],
+        source_url: Option<String>,
     ) -> Result<UploadOutcome, String> {
         if bytes.is_empty() || bytes.len() > PDF_LIMIT_BYTES {
             return Err("PDF 文件为空或超过 150 MiB 限制。".into());
@@ -475,14 +612,263 @@ impl MobileSyncEngine {
         } else {
             format!("{clean_folder}/{clean_name}")
         };
-        let entity = self
-            .push_file_entity(project_id, "library", &path, bytes, "application/pdf")
+        let sha = sha256_hex(bytes);
+        let (revision, sync_state) = self
+            .push_or_queue(project_id, "library", &path, bytes, "application/pdf")
             .await?;
+        let _ = self.store.put_cached_blob(&sha, bytes, false);
         Ok(UploadOutcome {
             project_id: project_id.to_string(),
             path,
-            fingerprint: entity.hash.unwrap_or_default(),
-            revision: entity.revision,
+            fingerprint: sha,
+            revision,
+            source_url,
+            sync_state,
+        })
+    }
+
+    /// Imports a paper from an arXiv / OpenReview / ACL / direct PDF URL (or shared text snippet)
+    /// into a project's cloud library so PC Capsio automatically picks it up and translates it.
+    pub async fn import_paper_from_url(
+        &self,
+        project_id: &str,
+        folder: &str,
+        raw_input: &str,
+        title_hint: Option<&str>,
+    ) -> Result<UploadOutcome, String> {
+        let fetched = import::fetch_paper_from_input(raw_input, title_hint).await?;
+        self.upload_pdf_with_source(
+            project_id,
+            folder,
+            &fetched.filename,
+            &fetched.bytes,
+            Some(fetched.source_url),
+        )
+        .await
+    }
+
+    /// Lists queued offline edits and conflicted entries with previews for user review.
+    pub async fn list_outbox(&self) -> Result<Vec<OutboxItem>, String> {
+        let rows = self.store.list_outbox()?;
+        let mut items = Vec::with_capacity(rows.len());
+        for row in rows {
+            let local_preview = summarize_payload(&row.content_type, &row.payload);
+            let remote_preview = if row.status == "conflict" {
+                self.read_remote_preview(&row.project_id, &row.domain, &row.path, &row.content_type)
+                    .await
+            } else {
+                None
+            };
+            items.push(OutboxItem {
+                id: row.id,
+                project_id: row.project_id,
+                domain: row.domain,
+                path: row.path,
+                content_type: row.content_type,
+                base_revision: row.base_revision,
+                status: row.status,
+                last_error: row.last_error,
+                attempts: row.attempts,
+                updated_at: row.updated_at,
+                local_preview,
+                remote_preview,
+            });
+        }
+        Ok(items)
+    }
+
+    /// Retries all pending Outbox items. Auto-merges paper highlights on conflict and marks
+    /// note/document conflicts for interactive resolution.
+    pub async fn flush_outbox(&self) -> Result<OutboxFlushSummary, String> {
+        self.flush_outbox_for(None).await
+    }
+
+    async fn flush_outbox_for(&self, project_filter: Option<&str>) -> Result<OutboxFlushSummary, String> {
+        let rows = self.store.list_outbox()?;
+        let mut pushed = 0usize;
+        let mut merged = 0usize;
+        let mut conflicts = 0usize;
+        let mut remaining = 0usize;
+        let mut errors = Vec::new();
+
+        for row in rows {
+            if let Some(pid) = project_filter {
+                if row.project_id != pid {
+                    continue;
+                }
+            }
+            if row.status == "conflict" {
+                conflicts += 1;
+                remaining += 1;
+                continue;
+            }
+            match self.retry_outbox_row(&row).await {
+                RetryOutcome::Pushed => {
+                    self.store.delete_outbox(row.id)?;
+                    pushed += 1;
+                }
+                RetryOutcome::Merged => {
+                    self.store.delete_outbox(row.id)?;
+                    merged += 1;
+                }
+                RetryOutcome::Conflict(msg) => {
+                    self.store.mark_outbox_attempt(row.id, "conflict", Some(&msg))?;
+                    conflicts += 1;
+                    remaining += 1;
+                }
+                RetryOutcome::Pending(msg) => {
+                    self.store.mark_outbox_attempt(row.id, "pending", Some(&msg))?;
+                    remaining += 1;
+                    errors.push(format!("{}：{msg}", row.path));
+                }
+            }
+        }
+        Ok(OutboxFlushSummary {
+            pushed,
+            merged,
+            conflicts,
+            remaining,
+            errors,
+        })
+    }
+
+    /// Resolves a conflicted (or pending) Outbox entry using `"keep_local"`, `"keep_remote"`,
+    /// or `"keep_both"`.
+    pub async fn resolve_conflict(
+        &self,
+        outbox_id: i64,
+        strategy: &str,
+    ) -> Result<OutboxFlushSummary, String> {
+        let row = self
+            .store
+            .get_outbox(outbox_id)?
+            .ok_or_else(|| "该离线待同步项已不存在。".to_string())?;
+        // Ensure we hold the latest server revision before resolving.
+        let _ = self.sync_project_inner(&row.project_id).await;
+        let latest_rev = self
+            .store
+            .get_entity(&row.project_id, &row.domain, &row.path)?
+            .map(|e| e.revision)
+            .unwrap_or(0);
+
+        match strategy {
+            "keep_remote" => {
+                self.store.delete_outbox(row.id)?;
+            }
+            "keep_local" => {
+                self.push_file_entity(
+                    &row.project_id,
+                    &row.domain,
+                    &row.path,
+                    latest_rev,
+                    &row.payload,
+                    &row.content_type,
+                )
+                .await?;
+                self.store.delete_outbox(row.id)?;
+            }
+            "keep_both" => {
+                if row.domain == "library"
+                    && row.path.starts_with(".scientify/papers/")
+                    && row.path.ends_with(".json")
+                {
+                    let remote_bytes = self
+                        .read_remote_bytes(&row.project_id, &row.domain, &row.path)
+                        .await
+                        .unwrap_or_else(|| b"{}".to_vec());
+                    let remote: Value =
+                        serde_json::from_slice(&remote_bytes).unwrap_or_else(|_| json!({}));
+                    let local: Value =
+                        serde_json::from_slice(&row.payload).unwrap_or_else(|_| json!({}));
+                    let merged = merge_paper_records(&remote, &local);
+                    let bytes = serde_json::to_vec_pretty(&merged).map_err(|e| e.to_string())?;
+                    self.push_file_entity(
+                        &row.project_id,
+                        &row.domain,
+                        &row.path,
+                        latest_rev,
+                        &bytes,
+                        "application/json",
+                    )
+                    .await?;
+                } else if row.content_type == "text/markdown" {
+                    let remote_text = self
+                        .read_remote_bytes(&row.project_id, &row.domain, &row.path)
+                        .await
+                        .and_then(|b| String::from_utf8(b).ok())
+                        .unwrap_or_default();
+                    let local_text = String::from_utf8_lossy(&row.payload);
+                    let stamp = Utc::now().format("%Y-%m-%d %H:%M");
+                    let merged = format!(
+                        "{}\n\n---\n\n> 移动端离线修改副本（{stamp} UTC）\n\n{}\n",
+                        remote_text.trim_end(),
+                        local_text.trim()
+                    );
+                    self.push_file_entity(
+                        &row.project_id,
+                        &row.domain,
+                        &row.path,
+                        latest_rev,
+                        merged.as_bytes(),
+                        "text/markdown",
+                    )
+                    .await?;
+                } else if row.domain == "doc" && row.path.ends_with(".json") {
+                    // Save local copy as a sibling conflict document while keeping the remote doc intact.
+                    let stamp = Utc::now().format("%Y%m%d-%H%M%S");
+                    let stem = row.path.strip_suffix(".json").unwrap_or(&row.path);
+                    let copy_path = format!("{stem}-mobile-{stamp}.json");
+                    let mut copy_doc: Value = serde_json::from_slice(&row.payload)
+                        .unwrap_or_else(|_| json!({ "title": "冲突副本" }));
+                    if let Some(obj) = copy_doc.as_object_mut() {
+                        let base_title = obj
+                            .get("title")
+                            .and_then(Value::as_str)
+                            .unwrap_or("文档")
+                            .to_string();
+                        obj.insert(
+                            "title".into(),
+                            Value::String(format!("{base_title}（移动端冲突副本）")),
+                        );
+                    }
+                    let copy_bytes =
+                        serde_json::to_vec_pretty(&copy_doc).map_err(|e| e.to_string())?;
+                    self.push_file_entity(
+                        &row.project_id,
+                        "doc",
+                        &copy_path,
+                        0,
+                        &copy_bytes,
+                        "application/json",
+                    )
+                    .await?;
+                } else {
+                    self.push_file_entity(
+                        &row.project_id,
+                        &row.domain,
+                        &row.path,
+                        latest_rev,
+                        &row.payload,
+                        &row.content_type,
+                    )
+                    .await?;
+                }
+                self.store.delete_outbox(row.id)?;
+            }
+            _ => return Err("不支持的冲突解决方式。".into()),
+        }
+
+        let remaining_rows = self.store.list_outbox()?;
+        let conflicts = remaining_rows
+            .iter()
+            .filter(|r| r.status == "conflict")
+            .count();
+        Ok(OutboxFlushSummary {
+            pushed: if strategy == "keep_remote" { 0 } else { 1 },
+            merged: usize::from(strategy == "keep_both"),
+            conflicts,
+            remaining: remaining_rows.len(),
+            errors: Vec::new(),
         })
     }
 
@@ -527,24 +913,197 @@ impl MobileSyncEngine {
         Ok(bytes)
     }
 
-    async fn push_file_entity(
+    fn effective_base_revision(
+        &self,
+        project_id: &str,
+        domain: &str,
+        path: &str,
+    ) -> Result<u64, String> {
+        if let Some(existing) = self.store.get_outbox_by_key(project_id, domain, path)? {
+            return Ok(existing.base_revision);
+        }
+        Ok(self
+            .store
+            .get_entity(project_id, domain, path)?
+            .map(|e| e.revision)
+            .unwrap_or(0))
+    }
+
+    async fn read_remote_bytes(&self, project_id: &str, domain: &str, path: &str) -> Option<Vec<u8>> {
+        let entity = self
+            .store
+            .get_entity(project_id, domain, path)
+            .ok()
+            .flatten()
+            .filter(|e| !e.deleted)?;
+        self.fetch_entity_bytes(&entity).await.ok()
+    }
+
+    async fn read_remote_paper_record(&self, project_id: &str, fingerprint: &str) -> Result<Value, String> {
+        let rec_path = paper_record_path(fingerprint)?;
+        let Some(bytes) = self.read_remote_bytes(project_id, "library", &rec_path).await else {
+            return Ok(json!({ "version": 1, "annotations": [] }));
+        };
+        serde_json::from_slice(&bytes).map_err(|_| "论文批注记录 JSON 格式无效。".into())
+    }
+
+    async fn read_remote_preview(
+        &self,
+        project_id: &str,
+        domain: &str,
+        path: &str,
+        content_type: &str,
+    ) -> Option<String> {
+        let bytes = self.read_remote_bytes(project_id, domain, path).await?;
+        Some(summarize_payload(content_type, &bytes))
+    }
+
+    async fn push_or_queue(
         &self,
         project_id: &str,
         domain: &str,
         path: &str,
         bytes: &[u8],
         content_type: &str,
+    ) -> Result<(u64, String), String> {
+        let base_revision = self.effective_base_revision(project_id, domain, path)?;
+        match self
+            .push_file_entity_classified(project_id, domain, path, base_revision, bytes, content_type)
+            .await
+        {
+            Ok(entity) => {
+                let _ = self.store.delete_outbox_by_key(project_id, domain, path);
+                Ok((entity.revision, "synced".into()))
+            }
+            Err(PushFailure::Conflict(msg)) => {
+                let _ = self.sync_project_inner(project_id).await;
+                self.store.enqueue_outbox(
+                    project_id,
+                    domain,
+                    path,
+                    content_type,
+                    base_revision,
+                    bytes,
+                    "conflict",
+                    Some(&msg),
+                )?;
+                Ok((base_revision, "conflict".into()))
+            }
+            Err(PushFailure::Network(msg)) => {
+                self.store.enqueue_outbox(
+                    project_id,
+                    domain,
+                    path,
+                    content_type,
+                    base_revision,
+                    bytes,
+                    "pending",
+                    Some(&msg),
+                )?;
+                Ok((base_revision, "pending".into()))
+            }
+            Err(PushFailure::Fatal(msg)) => Err(msg),
+        }
+    }
+
+    async fn retry_outbox_row(&self, row: &OutboxRow) -> RetryOutcome {
+        match self
+            .push_file_entity_classified(
+                &row.project_id,
+                &row.domain,
+                &row.path,
+                row.base_revision,
+                &row.payload,
+                &row.content_type,
+            )
+            .await
+        {
+            Ok(_) => RetryOutcome::Pushed,
+            Err(PushFailure::Conflict(msg)) => {
+                let _ = self.sync_project_inner(&row.project_id).await;
+                if row.domain == "library"
+                    && row.path.starts_with(".scientify/papers/")
+                    && row.path.ends_with(".json")
+                {
+                    if let (Some(remote_bytes), Ok(local)) = (
+                        self.read_remote_bytes(&row.project_id, &row.domain, &row.path)
+                            .await,
+                        serde_json::from_slice::<Value>(&row.payload),
+                    ) {
+                        let remote: Value =
+                            serde_json::from_slice(&remote_bytes).unwrap_or_else(|_| json!({}));
+                        let merged = merge_paper_records(&remote, &local);
+                        if let Ok(bytes) = serde_json::to_vec_pretty(&merged) {
+                            let latest_rev = self
+                                .store
+                                .get_entity(&row.project_id, &row.domain, &row.path)
+                                .ok()
+                                .flatten()
+                                .map(|e| e.revision)
+                                .unwrap_or(0);
+                            if self
+                                .push_file_entity_classified(
+                                    &row.project_id,
+                                    &row.domain,
+                                    &row.path,
+                                    latest_rev,
+                                    &bytes,
+                                    "application/json",
+                                )
+                                .await
+                                .is_ok()
+                            {
+                                return RetryOutcome::Merged;
+                            }
+                        }
+                    }
+                }
+                RetryOutcome::Conflict(msg)
+            }
+            Err(PushFailure::Network(msg)) | Err(PushFailure::Fatal(msg)) => {
+                RetryOutcome::Pending(msg)
+            }
+        }
+    }
+
+    async fn push_file_entity(
+        &self,
+        project_id: &str,
+        domain: &str,
+        path: &str,
+        base_revision: u64,
+        bytes: &[u8],
+        content_type: &str,
     ) -> Result<SyncEntity, String> {
-        let base_revision = self
-            .store
-            .get_entity(project_id, domain, path)?
-            .map(|e| e.revision)
-            .unwrap_or(0);
+        self.push_file_entity_classified(
+            project_id,
+            domain,
+            path,
+            base_revision,
+            bytes,
+            content_type,
+        )
+        .await
+        .map_err(|failure| match failure {
+            PushFailure::Conflict(m) | PushFailure::Network(m) | PushFailure::Fatal(m) => m,
+        })
+    }
+
+    async fn push_file_entity_classified(
+        &self,
+        project_id: &str,
+        domain: &str,
+        path: &str,
+        base_revision: u64,
+        bytes: &[u8],
+        content_type: &str,
+    ) -> Result<SyncEntity, PushFailure> {
         let (blob_id, sha) = self
             .client
             .upload_blob(project_id, bytes, content_type)
-            .await?;
-        let device_id = self.store.client_id()?;
+            .await
+            .map_err(classify_error)?;
+        let device_id = self.store.client_id().map_err(PushFailure::Fatal)?;
         let change = json!({
             "domain": domain,
             "path": path,
@@ -557,17 +1116,18 @@ impl MobileSyncEngine {
         let result = self
             .client
             .push_entities(project_id, &device_id, vec![change])
-            .await?;
+            .await
+            .map_err(classify_error)?;
         if let Some(rejected) = result["rejected"].as_array().and_then(|arr| arr.first()) {
             let msg = rejected["message"]
                 .as_str()
-                .unwrap_or("同步冲突：远程内容已更新，请先刷新同步。");
-            return Err(msg.to_string());
+                .unwrap_or("同步冲突：远程内容已更新，请先解决冲突。");
+            return Err(PushFailure::Conflict(msg.to_string()));
         }
         let accepted = result["accepted"]
             .as_array()
             .and_then(|arr| arr.first())
-            .ok_or_else(|| "服务器未确认变更结果。".to_string())?;
+            .ok_or_else(|| PushFailure::Fatal("服务器未确认变更结果。".to_string()))?;
         let revision = accepted["revision"].as_u64().unwrap_or(base_revision + 1);
         let change_seq = accepted["changeSeq"].as_u64().unwrap_or(0);
         let entity = SyncEntity {
@@ -583,8 +1143,92 @@ impl MobileSyncEngine {
             updated_at: Some(Utc::now().to_rfc3339()),
         };
         let _ = self.store.put_cached_blob(&sha, bytes, false);
-        self.store.upsert_single_entity(project_id, &entity)?;
+        self.store
+            .upsert_single_entity(project_id, &entity)
+            .map_err(PushFailure::Fatal)?;
         Ok(entity)
+    }
+}
+
+enum PushFailure {
+    Conflict(String),
+    Network(String),
+    Fatal(String),
+}
+
+enum RetryOutcome {
+    Pushed,
+    Merged,
+    Conflict(String),
+    Pending(String),
+}
+
+fn classify_error(err: String) -> PushFailure {
+    let lower = err.to_ascii_lowercase();
+    if err.contains("冲突")
+        || err.contains("远程内容已更新")
+        || lower.contains("conflict")
+        || lower.contains("409")
+    {
+        return PushFailure::Conflict(err);
+    }
+    if err.contains("无法连接")
+        || err.contains("网络")
+        || err.contains("超时")
+        || err.contains("上传文件到云端失败")
+        || lower.contains("timed out")
+        || lower.contains("dns")
+        || lower.contains("connect")
+        || lower.contains("connection")
+        || lower.contains("http 5")
+    {
+        return PushFailure::Network(err);
+    }
+    PushFailure::Fatal(err)
+}
+
+fn summarize_payload(content_type: &str, bytes: &[u8]) -> String {
+    if content_type == "application/pdf" {
+        return format!("PDF 文件（{} KB）", (bytes.len() / 1024).max(1));
+    }
+    if content_type == "application/json" {
+        if let Ok(val) = serde_json::from_slice::<Value>(bytes) {
+            if let Some(title) = val["title"].as_str().filter(|s| !s.trim().is_empty()) {
+                let text = extract_json_text(&val["content"]);
+                return truncate_chars(&format!("{title}\n{text}"), 220);
+            }
+            if let Some(arr) = val["annotations"].as_array() {
+                return format!("论文批注记录（{} 条高亮）", arr.len());
+            }
+        }
+    }
+    let text = String::from_utf8_lossy(bytes);
+    truncate_chars(text.trim(), 220)
+}
+
+fn extract_json_text(node: &Value) -> String {
+    let mut parts = Vec::new();
+    fn walk(value: &Value, out: &mut Vec<String>) {
+        if let Some(text) = value.get("text").and_then(Value::as_str) {
+            out.push(text.to_string());
+        }
+        if let Some(children) = value.get("content").and_then(Value::as_array) {
+            for child in children {
+                walk(child, out);
+            }
+        }
+    }
+    walk(node, &mut parts);
+    parts.join(" ")
+}
+
+fn truncate_chars(text: &str, max: usize) -> String {
+    let mut chars = text.chars();
+    let taken: String = chars.by_ref().take(max).collect();
+    if chars.next().is_some() {
+        format!("{taken}…")
+    } else {
+        taken
     }
 }
 

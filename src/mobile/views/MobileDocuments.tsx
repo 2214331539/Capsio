@@ -87,13 +87,15 @@ export function plainTextToTiptap(
 }
 
 export function MobileDocuments() {
-  const { backend, activeProject, docs, syncing, syncNow, refreshProjectContent } = useMobileApp();
+  const { backend, activeProject, docs, syncing, syncNow, refreshProjectContent, refreshOutbox } =
+    useMobileApp();
   const [opened, setOpened] = useState<MobileDocument | null>(null);
   const [titleDraft, setTitleDraft] = useState('');
   const [bodyDraft, setBodyDraft] = useState('');
   const [loadingDoc, setLoadingDoc] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedFlag, setSavedFlag] = useState(false);
+  const [syncState, setSyncState] = useState<string>('synced');
   const [error, setError] = useState('');
 
   async function openDoc(summary: MobileDocSummary) {
@@ -105,6 +107,7 @@ export function MobileDocuments() {
       setOpened(full);
       setTitleDraft(full.title);
       setBodyDraft(tiptapToPlainText(full.content));
+      setSyncState(full.syncState ?? 'synced');
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {
@@ -121,8 +124,9 @@ export function MobileDocuments() {
       const payload = plainTextToTiptap(opened.content, titleDraft, bodyDraft);
       const updated = await backend.saveDoc(opened.projectId, opened.path, payload);
       setOpened(updated);
+      setSyncState(updated.syncState ?? 'synced');
       setSavedFlag(true);
-      await refreshProjectContent(opened.projectId);
+      await Promise.all([refreshProjectContent(opened.projectId), refreshOutbox()]);
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {
@@ -150,7 +154,17 @@ export function MobileDocuments() {
             onClick={() => void saveDoc()}
           >
             {savedFlag ? <Check size={15} /> : <Save size={15} />}
-            <span>{saving ? t('保存中…') : savedFlag ? t('已同步') : t('保存')}</span>
+            <span>
+              {saving
+                ? t('保存中…')
+                : savedFlag
+                  ? syncState === 'pending'
+                    ? t('已暂存')
+                    : syncState === 'conflict'
+                      ? t('有冲突')
+                      : t('已同步')
+                  : t('保存')}
+            </span>
           </button>
         </header>
 

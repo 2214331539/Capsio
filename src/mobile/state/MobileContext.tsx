@@ -14,9 +14,12 @@ import {
   type MobileBackend,
   type MobileCacheStats,
   type MobileCloudProject,
+  type MobileConflictStrategy,
   type MobileDocSummary,
   type MobileModelCatalog,
+  type MobileOutboxItem,
   type MobilePaper,
+  type MobilePendingShare,
   type MobileSyncSummary,
 } from '../../platform/mobile';
 import { readStorage, writeStorage } from '../../platform/storage';
@@ -38,6 +41,8 @@ export type MobileContextValue = {
   cacheStats: MobileCacheStats | null;
   models: MobileModelCatalog | null;
   lastSync: MobileSyncSummary | null;
+  outbox: MobileOutboxItem[];
+  pendingShare: MobilePendingShare | null;
   clearMessage(): void;
   setActiveProjectId(id: string): void;
   refreshSession(): Promise<void>;
@@ -46,6 +51,11 @@ export type MobileContextValue = {
   syncNow(projectOnly?: boolean): Promise<void>;
   refreshProjectContent(projectId?: string | null): Promise<void>;
   refreshCacheStats(): Promise<void>;
+  refreshOutbox(): Promise<void>;
+  flushOutboxNow(): Promise<void>;
+  resolveConflict(outboxId: number, strategy: MobileConflictStrategy): Promise<void>;
+  checkPendingShare(): Promise<void>;
+  dismissPendingShare(): Promise<void>;
   ensureModels(): Promise<MobileModelCatalog | null>;
 };
 
@@ -72,6 +82,8 @@ export function MobileProvider({
   const [cacheStats, setCacheStats] = useState<MobileCacheStats | null>(null);
   const [models, setModels] = useState<MobileModelCatalog | null>(null);
   const [lastSync, setLastSync] = useState<MobileSyncSummary | null>(null);
+  const [outbox, setOutbox] = useState<MobileOutboxItem[]>([]);
+  const [pendingShare, setPendingShare] = useState<MobilePendingShare | null>(null);
 
   const clearMessage = useCallback(() => {
     setError('');
@@ -88,6 +100,32 @@ export function MobileProvider({
       setCacheStats(await backend.cacheStats());
     } catch {
       // Ignore cache telemetry failures on non-Tauri preview.
+    }
+  }, [backend]);
+
+  const refreshOutbox = useCallback(async () => {
+    try {
+      setOutbox(await backend.outbox());
+    } catch {
+      // Ignore on preview environments without native backend.
+    }
+  }, [backend]);
+
+  const checkPendingShare = useCallback(async () => {
+    try {
+      const share = await backend.takePendingShare();
+      if (share) setPendingShare(share);
+    } catch {
+      // Ignore when no share payload or preview mode.
+    }
+  }, [backend]);
+
+  const dismissPendingShare = useCallback(async () => {
+    setPendingShare(null);
+    try {
+      await backend.dismissPendingShare();
+    } catch {
+      // Best-effort cleanup.
     }
   }, [backend]);
 
@@ -137,12 +175,22 @@ export function MobileProvider({
         const target = list.find((p) => p.id === activeProjectId)?.id ?? list[0]?.id ?? null;
         await refreshProjectContent(target);
         await refreshCacheStats();
+        await refreshOutbox();
         if (summary.errors.length > 0) {
           setError(summary.errors.join('；'));
+        } else if ((summary.outboxConflicts ?? 0) > 0) {
+          setError(`存在 ${summary.outboxConflicts} 项同步冲突，请点击处理。`);
         } else {
-          setNotice(
-            summary.entitiesPulled > 0 ? `已同步 ${summary.entitiesPulled} 条更新` : '已是最新内容',
-          );
+          const uploaded = summary.outboxPushed ?? 0;
+          if (uploaded > 0 && summary.entitiesPulled > 0) {
+            setNotice(`已上传 ${uploaded} 项离线修改，拉取 ${summary.entitiesPulled} 条更新`);
+          } else if (uploaded > 0) {
+            setNotice(`已同步上传 ${uploaded} 项离线修改`);
+          } else {
+            setNotice(
+              summary.entitiesPulled > 0 ? `已同步 ${summary.entitiesPulled} 条更新` : '已是最新内容',
+            );
+          }
         }
       } catch (reason) {
         setError(errorMessage(reason));
@@ -155,9 +203,44 @@ export function MobileProvider({
       backend,
       loadCachedProjects,
       refreshCacheStats,
+      refreshOutbox,
       refreshProjectContent,
       syncing,
     ],
+  );
+
+  const flushOutboxNow = useCallback(async () => {
+    setError('');
+    try {
+      const result = await backend.flushOutbox();
+      await refreshOutbox();
+      await refreshProjectContent();
+      if (result.conflicts > 0) {
+        setError(`仍有 ${result.conflicts} 项同步冲突需要手动确认。`);
+      } else if (result.pushed + result.merged > 0) {
+        setNotice(`已成功重推 ${result.pushed + result.merged} 项离线修改`);
+      } else if (result.errors.length > 0) {
+        setError(result.errors.join('；'));
+      }
+    } catch (reason) {
+      setError(errorMessage(reason));
+    }
+  }, [backend, refreshOutbox, refreshProjectContent]);
+
+  const resolveConflict = useCallback(
+    async (outboxId: number, strategy: MobileConflictStrategy) => {
+      setError('');
+      try {
+        await backend.resolveConflict(outboxId, strategy);
+        await refreshOutbox();
+        await refreshProjectContent();
+        setNotice('冲突已解决并同步到云端');
+      } catch (reason) {
+        setError(errorMessage(reason));
+        throw reason;
+      }
+    },
+    [backend, refreshOutbox, refreshProjectContent],
   );
 
   const refreshSession = useCallback(async () => {
@@ -167,7 +250,7 @@ export function MobileProvider({
       setSession(next);
       if (next.authenticated) {
         const list = await loadCachedProjects();
-        await refreshCacheStats();
+        await Promise.all([refreshCacheStats(), refreshOutbox(), checkPendingShare()]);
         if (list.length === 0) {
           void backend
             .syncAll()
@@ -175,7 +258,7 @@ export function MobileProvider({
               setLastSync(summary);
               const refreshed = await loadCachedProjects();
               await refreshProjectContent(refreshed[0]?.id ?? null);
-              await refreshCacheStats();
+              await Promise.all([refreshCacheStats(), refreshOutbox()]);
             })
             .catch(() => {});
         }
@@ -185,7 +268,14 @@ export function MobileProvider({
     } finally {
       setLoading(false);
     }
-  }, [backend, loadCachedProjects, refreshCacheStats, refreshProjectContent]);
+  }, [
+    backend,
+    checkPendingShare,
+    loadCachedProjects,
+    refreshCacheStats,
+    refreshOutbox,
+    refreshProjectContent,
+  ]);
 
   useEffect(() => {
     void refreshSession();
@@ -197,14 +287,40 @@ export function MobileProvider({
     }
   }, [session?.authenticated, activeProjectId, refreshProjectContent]);
 
+  // Auto-retry pending Outbox entries when connectivity comes back online.
+  useEffect(() => {
+    if (!session?.authenticated) return;
+    const handleOnline = () => {
+      void flushOutboxNow();
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [flushOutboxNow, session?.authenticated]);
+
+  // Detect incoming Android ACTION_SEND Share Intents immediately on event or resume.
+  useEffect(() => {
+    if (!session?.authenticated) return;
+    const onShare = () => void checkPendingShare();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void checkPendingShare();
+    };
+    window.addEventListener('capsio-mobile-share', onShare);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('capsio-mobile-share', onShare);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [checkPendingShare, session?.authenticated]);
+
   const onSignedIn = useCallback(
     async (next: MobileAuthSession) => {
       setSession(next);
       setError('');
       setNotice('登录成功，正在同步云端项目…');
       await syncNow(false);
+      await checkPendingShare();
     },
-    [syncNow],
+    [checkPendingShare, syncNow],
   );
 
   const signOut = useCallback(async () => {
@@ -214,6 +330,8 @@ export function MobileProvider({
     setProjects([]);
     setPapers([]);
     setDocs([]);
+    setOutbox([]);
+    setPendingShare(null);
     setModels(null);
     setLastSync(null);
     setActiveProjectIdState(null);
@@ -252,6 +370,8 @@ export function MobileProvider({
       cacheStats,
       models,
       lastSync,
+      outbox,
+      pendingShare,
       clearMessage,
       setActiveProjectId,
       refreshSession,
@@ -260,6 +380,11 @@ export function MobileProvider({
       syncNow,
       refreshProjectContent,
       refreshCacheStats,
+      refreshOutbox,
+      flushOutboxNow,
+      resolveConflict,
+      checkPendingShare,
+      dismissPendingShare,
       ensureModels,
     }),
     [
@@ -277,6 +402,8 @@ export function MobileProvider({
       cacheStats,
       models,
       lastSync,
+      outbox,
+      pendingShare,
       clearMessage,
       setActiveProjectId,
       refreshSession,
@@ -285,6 +412,11 @@ export function MobileProvider({
       syncNow,
       refreshProjectContent,
       refreshCacheStats,
+      refreshOutbox,
+      flushOutboxNow,
+      resolveConflict,
+      checkPendingShare,
+      dismissPendingShare,
       ensureModels,
     ],
   );

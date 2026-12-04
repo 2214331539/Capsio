@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { HardDrive, LogOut, RefreshCw, Trash2, UserRound } from 'lucide-react';
+import { AlertTriangle, Clock, HardDrive, LogOut, RefreshCw, Trash2, UserRound } from 'lucide-react';
 import { t } from '../../i18n';
 import {
   setPreferences,
@@ -22,7 +22,7 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
 }
 
-export function MobileProfile() {
+export function MobileProfile({ onOpenOutbox }: { onOpenOutbox?(): void }) {
   const {
     backend,
     session,
@@ -31,12 +31,18 @@ export function MobileProfile() {
     syncNow,
     lastSync,
     cacheStats,
+    outbox,
+    flushOutboxNow,
     refreshCacheStats,
     refreshProjectContent,
     signOut,
   } = useMobileApp();
   const prefs = usePreferences();
   const [clearing, setClearing] = useState(false);
+  const [flushing, setFlushing] = useState(false);
+
+  const pendingCount = outbox.filter((item) => item.status !== 'conflict').length;
+  const conflictCount = outbox.filter((item) => item.status === 'conflict').length;
 
   const currentPalette =
     prefs.theme === 'light' ? prefs.palette : prefs.theme === 'dark' ? 'night' : 'system';
@@ -109,6 +115,50 @@ export function MobileProfile() {
             </p>
           ) : null}
         </section>
+
+        {outbox.length > 0 ? (
+          <section className={`cm-card${conflictCount > 0 ? ' cm-card-warn' : ''}`}>
+            <div className="cm-card-head">
+              <h3>
+                {conflictCount > 0 ? (
+                  <AlertTriangle size={15} aria-hidden="true" />
+                ) : (
+                  <Clock size={15} aria-hidden="true" />
+                )}{' '}
+                {t('离线队列与同步冲突')}
+              </h3>
+            </div>
+            <p className="cm-muted-line">
+              {conflictCount > 0
+                ? t('有 {conflicts} 项冲突待确认，{pending} 项离线修改待上传。', {
+                    conflicts: conflictCount,
+                    pending: pendingCount,
+                  })
+                : t('有 {pending} 项离线修改待联网后自动上传。', { pending: pendingCount })}
+            </p>
+            <div className="cm-button-pair">
+              {pendingCount > 0 ? (
+                <button
+                  type="button"
+                  className="cm-btn-secondary"
+                  disabled={flushing}
+                  onClick={() => {
+                    setFlushing(true);
+                    void flushOutboxNow().finally(() => setFlushing(false));
+                  }}
+                >
+                  <RefreshCw size={14} className={flushing ? 'cm-spin' : undefined} />
+                  <span>{t('立即重试')}</span>
+                </button>
+              ) : null}
+              {onOpenOutbox ? (
+                <button type="button" className="cm-btn-primary" onClick={onOpenOutbox}>
+                  <span>{conflictCount > 0 ? t('解决冲突') : t('查看队列')}</span>
+                </button>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
 
         <section className="cm-card">
           <div className="cm-card-head">

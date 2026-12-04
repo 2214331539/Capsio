@@ -3,17 +3,40 @@
 
 use capsio_sync::types::{
     AuthSession, CacheStats, ChatMessage, ChatReply, CloudProject, MobileDocSummary,
-    MobileDocument, MobileNote, MobilePaper, OfficialModelCatalog, SyncSummary, UploadOutcome,
-    UserProfile,
+    MobileDocument, MobileNote, MobilePaper, OfficialModelCatalog, OutboxFlushSummary, OutboxItem,
+    SyncSummary, UploadOutcome, UserProfile,
 };
 use capsio_sync::MobileSyncEngine;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::fs;
+use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::{Manager, State};
 
 struct MobileState {
     engine: Arc<MobileSyncEngine>,
+    data_dir: PathBuf,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PendingShare {
+    kind: String,
+    #[serde(default)]
+    file_id: Option<String>,
+    #[serde(default)]
+    filename: Option<String>,
+    #[serde(default)]
+    size_bytes: Option<u64>,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    subject: Option<String>,
+    #[serde(default)]
+    extracted_url: Option<String>,
+    #[serde(default)]
+    created_at: Option<i64>,
 }
 
 #[tauri::command]
@@ -287,6 +310,102 @@ async fn mobile_ask_ai(
     state.engine.ask_ai(&model, &messages, max_tokens).await
 }
 
+#[tauri::command]
+async fn mobile_outbox(state: State<'_, MobileState>) -> Result<Vec<OutboxItem>, String> {
+    state.engine.list_outbox().await
+}
+
+#[tauri::command]
+async fn mobile_flush_outbox(state: State<'_, MobileState>) -> Result<OutboxFlushSummary, String> {
+    state.engine.flush_outbox().await
+}
+
+#[tauri::command]
+async fn mobile_resolve_conflict(
+    state: State<'_, MobileState>,
+    outbox_id: i64,
+    strategy: String,
+) -> Result<OutboxFlushSummary, String> {
+    state.engine.resolve_conflict(outbox_id, &strategy).await
+}
+
+#[tauri::command]
+async fn mobile_import_paper_url(
+    state: State<'_, MobileState>,
+    project_id: String,
+    folder: String,
+    raw_input: String,
+    title_hint: Option<String>,
+) -> Result<UploadOutcome, String> {
+    state
+        .engine
+        .import_paper_from_url(&project_id, &folder, &raw_input, title_hint.as_deref())
+        .await
+}
+
+fn valid_share_file_id(file_id: &str) -> bool {
+    !file_id.is_empty()
+        && file_id.len() <= 64
+        && file_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn pending_shares_dir(state: &MobileState) -> PathBuf {
+    state.data_dir.join("pending-shares")
+}
+
+fn clear_pending_shares(state: &MobileState) {
+    let dir = pending_shares_dir(state);
+    if dir.exists() {
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[tauri::command]
+fn mobile_take_pending_share(state: State<'_, MobileState>) -> Result<Option<PendingShare>, String> {
+    let manifest = pending_shares_dir(&state).join("latest.json");
+    if !manifest.is_file() {
+        return Ok(None);
+    }
+    let raw = fs::read_to_string(&manifest).map_err(|e| format!("读取分享信息失败：{e}"))?;
+    let mut item: PendingShare =
+        serde_json::from_str(&raw).map_err(|_| "分享数据格式无效。".to_string())?;
+    if item.kind == "text" {
+        if let Some(text) = item.text.as_deref() {
+            item.extracted_url = capsio_sync::import::extract_first_url(text);
+        }
+    }
+    Ok(Some(item))
+}
+
+#[tauri::command]
+fn mobile_dismiss_pending_share(state: State<'_, MobileState>) -> Result<(), String> {
+    clear_pending_shares(&state);
+    Ok(())
+}
+
+#[tauri::command]
+async fn mobile_import_shared_pdf(
+    state: State<'_, MobileState>,
+    project_id: String,
+    folder: String,
+    file_id: String,
+    filename: String,
+) -> Result<UploadOutcome, String> {
+    if !valid_share_file_id(&file_id) {
+        return Err("分享文件标识无效。".into());
+    }
+    let pdf_path = pending_shares_dir(&state).join(format!("{file_id}.pdf"));
+    let bytes = fs::read(&pdf_path).map_err(|e| format!("读取分享 PDF 失败：{e}"))?;
+    let outcome = state
+        .engine
+        .upload_pdf(&project_id, &folder, &filename, &bytes)
+        .await?;
+    clear_pending_shares(&state);
+    Ok(outcome)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -296,9 +415,10 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
-            let engine = MobileSyncEngine::open(data_dir).map_err(std::io::Error::other)?;
+            let engine = MobileSyncEngine::open(&data_dir).map_err(std::io::Error::other)?;
             app.manage(MobileState {
                 engine: Arc::new(engine),
+                data_dir,
             });
             Ok(())
         })
@@ -332,6 +452,13 @@ pub fn run() {
             mobile_clear_cache,
             mobile_list_models,
             mobile_ask_ai,
+            mobile_outbox,
+            mobile_flush_outbox,
+            mobile_resolve_conflict,
+            mobile_import_paper_url,
+            mobile_take_pending_share,
+            mobile_dismiss_pending_share,
+            mobile_import_shared_pdf,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Capsio mobile");

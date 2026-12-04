@@ -54,8 +54,31 @@ function run(command, args, cwd) {
   }
 }
 
+const nativeTemplateDir = join(androidAppDir, 'native');
+
+function syncNativeTemplates() {
+  const androidMain = join(androidTauriDir, 'gen', 'android', 'app', 'src', 'main');
+  if (!existsSync(androidMain)) return;
+  const manifestSrc = join(nativeTemplateDir, 'AndroidManifest.xml');
+  if (existsSync(manifestSrc)) {
+    copyFileSync(manifestSrc, join(androidMain, 'AndroidManifest.xml'));
+  }
+  const activitySrc = join(nativeTemplateDir, 'MainActivity.kt');
+  const activityDstDir = join(androidMain, 'java', 'com', 'capsio', 'mobile');
+  if (existsSync(activitySrc) && existsSync(activityDstDir)) {
+    copyFileSync(activitySrc, join(activityDstDir, 'MainActivity.kt'));
+  }
+  console.log('Synced native Android Share Intent templates (AndroidManifest.xml, MainActivity.kt).');
+}
+
 if (mode === 'init') {
   run(pnpmCmd, ['tauri', 'android', 'init'], androidAppDir);
+  syncNativeTemplates();
+  process.exit(0);
+}
+
+if (mode === 'sync-native') {
+  syncNativeTemplates();
   process.exit(0);
 }
 
@@ -64,6 +87,7 @@ if (mode === 'build') {
     console.log('Android Gradle project not initialized yet; running `pnpm tauri android init`...');
     run(pnpmCmd, ['tauri', 'android', 'init'], androidAppDir);
   }
+  syncNativeTemplates();
   const args = [
     'tauri',
     'android',

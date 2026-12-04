@@ -6,6 +6,7 @@ import {
   CloudDownload,
   FilePlus2,
   Languages,
+  Link2,
   Pin,
   RefreshCw,
   Search,
@@ -16,6 +17,7 @@ import { errorMessage } from '../../domain/errors';
 import { t } from '../../i18n';
 import type { MobilePaper } from '../../platform/mobile';
 import { BottomSheet } from '../components/BottomSheet';
+import { ShareImportSheet } from '../components/ShareImportSheet';
 import { useMobileApp } from '../state/MobileContext';
 
 function formatSize(bytes: number): string {
@@ -47,6 +49,7 @@ export function MobileLiterature({
   const [onlyTranslated, setOnlyTranslated] = useState(false);
   const [onlyOffline, setOnlyOffline] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [linkImportOpen, setLinkImportOpen] = useState(false);
   const [busyPath, setBusyPath] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -139,6 +142,14 @@ export function MobileLiterature({
                 hidden
                 onChange={(e) => void handleFileSelected(e)}
               />
+              <button
+                type="button"
+                className="cm-icon-btn"
+                aria-label={t('通过链接导入论文')}
+                onClick={() => setLinkImportOpen(true)}
+              >
+                <Link2 size={18} />
+              </button>
               <button
                 type="button"
                 className="cm-icon-btn"
@@ -332,6 +343,13 @@ export function MobileLiterature({
           </div>
         )}
       </div>
+
+      <ShareImportSheet
+        open={linkImportOpen}
+        share={null}
+        defaultFolder={selectedFolder}
+        onClose={() => setLinkImportOpen(false)}
+      />
 
       <BottomSheet
         open={pickerOpen}

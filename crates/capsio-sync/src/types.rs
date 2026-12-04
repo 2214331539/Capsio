@@ -119,6 +119,10 @@ pub struct MobileDocSummary {
     pub updated_at: Option<String>,
 }
 
+fn default_sync_state() -> String {
+    "synced".into()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MobileNote {
@@ -127,6 +131,8 @@ pub struct MobileNote {
     pub note_path: String,
     pub content: String,
     pub revision: u64,
+    #[serde(default = "default_sync_state")]
+    pub sync_state: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -137,6 +143,8 @@ pub struct MobileDocument {
     pub title: String,
     pub revision: u64,
     pub content: Value,
+    #[serde(default = "default_sync_state")]
+    pub sync_state: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -145,7 +153,39 @@ pub struct SyncSummary {
     pub projects: usize,
     pub entities_pulled: usize,
     pub metadata_cached: usize,
+    #[serde(default)]
+    pub outbox_pushed: usize,
+    #[serde(default)]
+    pub outbox_conflicts: usize,
     pub synced_at: String,
+    pub errors: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OutboxItem {
+    pub id: i64,
+    pub project_id: String,
+    pub domain: String,
+    pub path: String,
+    pub content_type: String,
+    pub base_revision: u64,
+    /// `"pending"` or `"conflict"`
+    pub status: String,
+    pub last_error: Option<String>,
+    pub attempts: u32,
+    pub updated_at: i64,
+    pub local_preview: String,
+    pub remote_preview: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OutboxFlushSummary {
+    pub pushed: usize,
+    pub merged: usize,
+    pub conflicts: usize,
+    pub remaining: usize,
     pub errors: Vec<String>,
 }
 
@@ -196,4 +236,8 @@ pub struct UploadOutcome {
     pub path: String,
     pub fingerprint: String,
     pub revision: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_url: Option<String>,
+    #[serde(default = "default_sync_state")]
+    pub sync_state: String,
 }

@@ -1,25 +1,47 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
 import {
   ArrowLeft,
+  BookmarkPlus,
+  Check,
   Columns2,
+  Highlighter,
+  Languages,
   ListTree,
   RefreshCw,
   Save,
   Sparkles,
   StickyNote,
   SunMoon,
+  Trash2,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import {
   getDocument,
   GlobalWorkerOptions,
+  TextLayer,
+  type PageViewport,
   type PDFDocumentProxy,
 } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { errorMessage } from '../../domain/errors';
 import { t } from '../../i18n';
+import type { PaperAnnotation } from '../../platform/library';
 import type { MobilePaper } from '../../platform/mobile';
+import {
+  HIGHLIGHT_COLORS,
+  newAnnotation,
+  readingOrder,
+  toBox,
+  toPdfRects,
+  type PdfRect,
+} from '../../reader/annotations';
+import { anchorFor, blocksOf, rectsFor, type Block, type TextAnchor } from '../../reader/text-anchor';
 import { BottomSheet } from '../components/BottomSheet';
 import type { ViewportMode } from '../hooks/useViewportMode';
 import { useMobileApp } from '../state/MobileContext';
@@ -36,9 +58,35 @@ type OutlineItem = {
   depth: number;
 };
 
+type PageMeta = {
+  unit: PageViewport;
+  blocks: Block[];
+  version: TextAnchor['from'];
+};
+
+type SelectionDraft = {
+  page: number; // 1-based page number
+  text: string;
+  rects: PdfRect[];
+  anchor?: TextAnchor;
+};
+
+function parseAnnotations(record: Record<string, unknown>): PaperAnnotation[] {
+  const raw = record.annotations;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (item): item is PaperAnnotation =>
+      !!item &&
+      typeof item === 'object' &&
+      typeof (item as PaperAnnotation).id === 'string' &&
+      typeof (item as PaperAnnotation).page === 'number' &&
+      Array.isArray((item as PaperAnnotation).rects),
+  );
+}
+
 /**
- * Single virtualized PDF canvas page. Renders only when within `visiblePage ± 1`
- * and caps `devicePixelRatio` at 2 to prevent Android WebView canvas OOM.
+ * Single virtualized PDF page with canvas, selectable pdf.js TextLayer, and PC-compatible
+ * highlight overlays. Renders only within `visiblePage ± 1` and caps DPR at 2 to prevent OOM.
  */
 function VirtualPdfPage({
   doc,
@@ -47,6 +95,11 @@ function VirtualPdfPage({
   zoom,
   active,
   aspectRatio,
+  version,
+  annotations,
+  activeAnnotationId,
+  onSelectAnnotation,
+  onRegisterPageMeta,
 }: {
   doc: PDFDocumentProxy;
   pageNumber: number;
@@ -54,32 +107,67 @@ function VirtualPdfPage({
   zoom: number;
   active: boolean;
   aspectRatio: number;
+  version: TextAnchor['from'];
+  annotations: PaperAnnotation[];
+  activeAnnotationId: string | null;
+  onSelectAnnotation(annotation: PaperAnnotation): void;
+  onRegisterPageMeta(key: string, meta: PageMeta | null): void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const textLayerRef = useRef<HTMLDivElement>(null);
+  const [unit, setUnit] = useState<PageViewport | null>(null);
+  const [blocks, setBlocks] = useState<Block[]>([]);
   const displayWidth = Math.max(240, Math.round(viewportWidth * zoom));
   const displayHeight = Math.round(displayWidth * aspectRatio);
+  const metaKey = `${version}:${pageNumber}`;
 
   useEffect(() => {
-    if (!active) return;
+    if (!active) {
+      onRegisterPageMeta(metaKey, null);
+      return;
+    }
     let cancelled = false;
     let renderTask: { cancel(): void; promise: Promise<unknown> } | null = null;
+    let textLayer: TextLayer | null = null;
 
     void doc
       .getPage(pageNumber)
-      .then((page) => {
+      .then(async (page) => {
         if (cancelled) return;
         const canvas = canvasRef.current;
+        const textNode = textLayerRef.current;
         if (!canvas) return;
         const base = page.getViewport({ scale: 1 });
         const scale = displayWidth / base.width;
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const viewport = page.getViewport({ scale: scale * dpr });
+        const cssViewport = page.getViewport({ scale });
         canvas.width = Math.ceil(viewport.width);
         canvas.height = Math.ceil(viewport.height);
         const context = canvas.getContext('2d');
         if (!context) return;
+
+        setUnit(base);
         renderTask = page.render({ canvasContext: context, viewport, canvas });
-        return renderTask.promise;
+        await renderTask.promise;
+        if (cancelled) return;
+
+        const content = await page.getTextContent();
+        if (cancelled) return;
+        const pageBlocks = blocksOf(content.items);
+        setBlocks(pageBlocks);
+        onRegisterPageMeta(metaKey, { unit: base, blocks: pageBlocks, version });
+
+        if (textNode) {
+          textNode.replaceChildren();
+          textNode.style.setProperty('--scale-factor', String(scale));
+          textLayer = new TextLayer({
+            textContentSource: content,
+            container: textNode,
+            viewport: cssViewport,
+          });
+          await textLayer.render().catch(() => {});
+        }
       })
       .catch(() => {});
 
@@ -90,17 +178,66 @@ function VirtualPdfPage({
       } catch {
         // Ignore cancellation race.
       }
+      try {
+        textLayer?.cancel();
+      } catch {
+        // Ignore text layer cancellation race.
+      }
+      onRegisterPageMeta(metaKey, null);
     };
-  }, [active, displayWidth, doc, pageNumber]);
+  }, [active, displayWidth, doc, metaKey, onRegisterPageMeta, pageNumber, version]);
+
+  const scale = unit ? displayWidth / unit.width : 1;
+  const pageAnnotations = useMemo(() => {
+    if (!unit || annotations.length === 0) return [];
+    return annotations.map((ann) => {
+      const resolvedRects =
+        ann.anchor && ann.anchor.from !== version
+          ? (rectsFor(ann.anchor, blocks) ?? ann.rects)
+          : ann.rects;
+      return {
+        annotation: ann,
+        boxes: resolvedRects.map((rect) => toBox(rect, unit, scale)),
+      };
+    });
+  }, [annotations, blocks, scale, unit, version]);
 
   return (
     <div
       className="cm-pdf-page"
       data-page={pageNumber}
+      data-version={version}
       style={{ width: `${displayWidth}px`, height: `${displayHeight}px` }}
     >
       {active ? (
-        <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
+        <>
+          <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
+          {pageAnnotations.length > 0 ? (
+            <div className="cm-pdf-highlights" aria-hidden="true">
+              {pageAnnotations.map(({ annotation, boxes }) =>
+                boxes.map((box, index) => (
+                  <button
+                    key={`${annotation.id}-${index}`}
+                    type="button"
+                    className={`cm-pdf-highlight${activeAnnotationId === annotation.id ? ' is-active' : ''}`}
+                    style={{
+                      left: `${box.left}px`,
+                      top: `${box.top}px`,
+                      width: `${Math.max(4, box.width)}px`,
+                      height: `${Math.max(4, box.height)}px`,
+                      backgroundColor: annotation.color,
+                    }}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onSelectAnnotation(annotation);
+                    }}
+                  />
+                )),
+              )}
+            </div>
+          ) : null}
+          <div ref={textLayerRef} className="cm-pdf-text-layer textLayer" />
+        </>
       ) : (
         <div className="cm-pdf-placeholder">{pageNumber}</div>
       )}
@@ -109,29 +246,42 @@ function VirtualPdfPage({
 }
 
 /**
- * Scrollable virtualized PDF document pane used for both single-pane mobile reading
- * and each half of tablet side-by-side Original + Translation split reading.
+ * Scrollable virtualized PDF document pane with pinch-to-zoom, selectable text layer,
+ * and synced highlight overlays.
  */
 function PdfDocumentPane({
   doc,
   zoom,
   tint,
   targetPage,
+  version,
+  annotations,
+  activeAnnotationId,
+  onZoomChange,
   onPageChange,
   onToggleChrome,
+  onSelectAnnotation,
+  onRegisterPageMeta,
 }: {
   doc: PDFDocumentProxy;
   zoom: number;
   tint: ReaderTint;
   targetPage: number;
+  version: TextAnchor['from'];
+  annotations: PaperAnnotation[];
+  activeAnnotationId: string | null;
+  onZoomChange(nextZoom: number): void;
   onPageChange(page: number, ratio: number): void;
   onToggleChrome(): void;
+  onSelectAnnotation(annotation: PaperAnnotation): void;
+  onRegisterPageMeta(key: string, meta: PageMeta | null): void;
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [paneWidth, setPaneWidth] = useState(360);
   const [aspectRatio, setAspectRatio] = useState(1.414);
   const [visiblePage, setVisiblePage] = useState(targetPage);
   const programmaticRef = useRef(false);
+  const pinchRef = useRef<{ dist: number; startZoom: number } | null>(null);
 
   useEffect(() => {
     const el = scrollerRef.current;
@@ -196,11 +346,43 @@ function PdfDocumentPane({
     [doc.numPages],
   );
 
+  const byPage = useMemo(() => {
+    const map = new Map<number, PaperAnnotation[]>();
+    for (const ann of annotations) {
+      const pageNum = ann.page + 1;
+      const list = map.get(pageNum) ?? [];
+      list.push(ann);
+      map.set(pageNum, list);
+    }
+    return map;
+  }, [annotations]);
+
   return (
     <div
       ref={scrollerRef}
       className={`cm-pdf-scroller cm-tint-${tint}`}
       onScroll={handleScroll}
+      onTouchStart={(event) => {
+        if (event.touches.length === 2) {
+          const [a, b] = [event.touches[0], event.touches[1]];
+          pinchRef.current = {
+            dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+            startZoom: zoom,
+          };
+        }
+      }}
+      onTouchMove={(event) => {
+        if (event.touches.length === 2 && pinchRef.current) {
+          const [a, b] = [event.touches[0], event.touches[1]];
+          const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+          const ratio = dist / Math.max(20, pinchRef.current.dist);
+          const next = Math.max(0.75, Math.min(2.2, Math.round(pinchRef.current.startZoom * ratio * 20) / 20));
+          onZoomChange(next);
+        }
+      }}
+      onTouchEnd={() => {
+        pinchRef.current = null;
+      }}
       onClick={(event) => {
         if (window.getSelection()?.toString().trim()) return;
         if ((event.target as HTMLElement).closest('button, input, a')) return;
@@ -217,6 +399,11 @@ function PdfDocumentPane({
             zoom={zoom}
             aspectRatio={aspectRatio}
             active={Math.abs(num - visiblePage) <= 1}
+            version={version}
+            annotations={byPage.get(num) ?? []}
+            activeAnnotationId={activeAnnotationId}
+            onSelectAnnotation={onSelectAnnotation}
+            onRegisterPageMeta={onRegisterPageMeta}
           />
         ))}
       </div>
@@ -264,7 +451,8 @@ export function MobileReader({
   initialMode?: 'original' | 'translation';
   onClose(): void;
 }) {
-  const { backend, refreshProjectContent, refreshCacheStats } = useMobileApp();
+  const { backend, models, ensureModels, refreshProjectContent, refreshCacheStats, refreshOutbox } =
+    useMobileApp();
   const [mode, setMode] = useState<ReaderMode>(() =>
     viewport === 'tablet' && paper.hasTranslation ? 'split' : initialMode,
   );
@@ -280,17 +468,118 @@ export function MobileReader({
   const [loadingPdf, setLoadingPdf] = useState(true);
   const [loadError, setLoadError] = useState('');
 
-  const [sheet, setSheet] = useState<'none' | 'outline' | 'note' | 'ai'>('none');
+  // Paper record (highlights synced with PC `.scientify/papers/<fp>.json`)
+  const [record, setRecord] = useState<Record<string, unknown>>({ version: 1, annotations: [] });
+  const annotations = useMemo(() => parseAnnotations(record), [record]);
+  const [activeAnnotation, setActiveAnnotation] = useState<PaperAnnotation | null>(null);
+  const [selection, setSelection] = useState<SelectionDraft | null>(null);
+  const [readerToast, setReaderToast] = useState('');
+  const pageMetaRef = useRef<Map<string, PageMeta>>(new Map());
+
+  // Sheets & quick translate state
+  const [sheet, setSheet] = useState<'none' | 'outline' | 'note' | 'ai' | 'translate'>('none');
+  const [noteTab, setNoteTab] = useState<'note' | 'highlights'>('note');
   const [noteContent, setNoteContent] = useState('');
   const [noteLoaded, setNoteLoaded] = useState(false);
   const [noteSaving, setNoteSaving] = useState(false);
+  const [noteSyncState, setNoteSyncState] = useState<string>('synced');
   const [noteError, setNoteError] = useState('');
+
+  const [translateSource, setTranslateSource] = useState('');
+  const [translateResult, setTranslateResult] = useState('');
+  const [translateLoading, setTranslateLoading] = useState(false);
+  const [translateError, setTranslateError] = useState('');
+  const [translateSaved, setTranslateSaved] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState<{ id: number; text: string; autoSend?: boolean } | null>(
+    null,
+  );
 
   const needOriginal = mode === 'original' || mode === 'split';
   const needTranslation = (mode === 'translation' || mode === 'split') && paper.hasTranslation;
 
   const origTaskRef = useRef<{ destroy(): Promise<void> } | null>(null);
   const transTaskRef = useRef<{ destroy(): Promise<void> } | null>(null);
+
+  const flashToast = useCallback((message: string) => {
+    setReaderToast(message);
+  }, []);
+
+  useEffect(() => {
+    if (!readerToast) return;
+    const timer = setTimeout(() => setReaderToast(''), 2600);
+    return () => clearTimeout(timer);
+  }, [readerToast]);
+
+  const registerPageMeta = useCallback((key: string, meta: PageMeta | null) => {
+    if (meta) pageMetaRef.current.set(key, meta);
+    else pageMetaRef.current.delete(key);
+  }, []);
+
+  // Load saved highlights record from cloud / local cache / outbox.
+  useEffect(() => {
+    if (!paper.fingerprint || paper.fingerprint.length !== 64) return;
+    let alive = true;
+    void backend
+      .readRecord(paper.projectId, paper.fingerprint)
+      .then((loaded) => {
+        if (alive && loaded && typeof loaded === 'object') {
+          setRecord(loaded);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [backend, paper.fingerprint, paper.projectId]);
+
+  // Listen to native text selection changes on Android WebView / desktop preview.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const inspectSelection = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+        setSelection(null);
+        return;
+      }
+      const text = sel.toString().replace(/\s+/g, ' ').trim();
+      if (!text) {
+        setSelection(null);
+        return;
+      }
+      const range = sel.getRangeAt(0);
+      const anchorEl =
+        range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+          ? (range.commonAncestorContainer as HTMLElement)
+          : range.commonAncestorContainer.parentElement;
+      const pageEl = anchorEl?.closest<HTMLElement>('.cm-pdf-page[data-page]');
+      if (!pageEl) return;
+      const pageNum = Number(pageEl.dataset.page) || page;
+      const ver = (
+        pageEl.dataset.version === 'translation' ? 'translation' : 'original'
+      ) as TextAnchor['from'];
+      const meta = pageMetaRef.current.get(`${ver}:${pageNum}`);
+      let rects: PdfRect[] = [];
+      let anchor: TextAnchor | undefined;
+      if (meta) {
+        const pageBox = pageEl.getBoundingClientRect();
+        rects = toPdfRects(range.getClientRects(), pageBox, meta.unit);
+        const computed = rects.length ? anchorFor(meta.blocks, rects) : null;
+        if (computed) anchor = { ...computed, from: ver };
+      }
+      setActiveAnnotation(null);
+      setSelection({ page: pageNum, text: text.slice(0, 1200), rects, anchor });
+    };
+
+    const onSelectionChange = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(inspectSelection, 140);
+    };
+    document.addEventListener('selectionchange', onSelectionChange);
+    return () => {
+      if (timer) clearTimeout(timer);
+      document.removeEventListener('selectionchange', onSelectionChange);
+    };
+  }, [page]);
 
   // Load original PDF on demand when needed.
   useEffect(() => {
@@ -404,13 +693,115 @@ export function MobileReader({
     return () => clearTimeout(timer);
   }, [backend, mode, page, paper.path, paper.projectId, ratio]);
 
-  async function openNoteSheet() {
+  async function persistAnnotations(nextList: PaperAnnotation[], successMessage: string) {
+    const nextRecord = { ...record, version: Number(record.version) || 1, annotations: nextList };
+    setRecord(nextRecord);
+    if (!paper.fingerprint || paper.fingerprint.length !== 64) return;
+    try {
+      const saved = await backend.saveRecord(paper.projectId, paper.fingerprint, nextRecord);
+      if (saved && typeof saved === 'object') setRecord(saved);
+      void refreshProjectContent(paper.projectId);
+      void refreshOutbox();
+      flashToast(successMessage);
+    } catch (reason) {
+      flashToast(errorMessage(reason));
+    }
+  }
+
+  async function applyHighlight(color: string) {
+    if (!selection) return;
+    const rects: PdfRect[] =
+      selection.rects.length > 0 ? selection.rects : [[72, 700, 520, 718]];
+    const created = newAnnotation(
+      'highlight',
+      Math.max(0, selection.page - 1),
+      rects,
+      selection.text,
+      color,
+      selection.anchor,
+    );
+    window.getSelection()?.removeAllRanges();
+    setSelection(null);
+    await persistAnnotations([...annotations, created], t('已高亮并同步'));
+  }
+
+  async function updateHighlightColor(target: PaperAnnotation, color: string) {
+    const next = annotations.map((item) => (item.id === target.id ? { ...item, color } : item));
+    setActiveAnnotation({ ...target, color });
+    await persistAnnotations(next, t('已更新高亮颜色'));
+  }
+
+  async function removeHighlight(id: string) {
+    const next = annotations.filter((item) => item.id !== id);
+    if (activeAnnotation?.id === id) setActiveAnnotation(null);
+    await persistAnnotations(next, t('已删除高亮'));
+  }
+
+  async function runQuickTranslate(sourceText: string) {
+    const snippet = sourceText.trim();
+    if (!snippet) return;
+    window.getSelection()?.removeAllRanges();
+    setSelection(null);
+    setTranslateSource(snippet);
+    setTranslateResult('');
+    setTranslateError('');
+    setTranslateSaved(false);
+    setSheet('translate');
+    setTranslateLoading(true);
+    try {
+      const catalog = models ?? (await ensureModels());
+      const available = catalog?.models.filter((m) => m.available) ?? [];
+      const model =
+        available.find((m) => m.id === catalog?.defaultModel)?.id ?? available[0]?.id ?? '';
+      if (!model) {
+        setTranslateError(t('尚未获取到可用模型，请确认已登录并联网。'));
+        return;
+      }
+      const reply = await backend.askAI(
+        model,
+        [
+          {
+            role: 'system',
+            content:
+              '你是 Capsio 学术划词翻译助手。请将用户选中的英文或学术片段准确流畅地翻译为简体中文，保留专业术语与 LaTeX 公式；如含关键术语或核心公式，末尾附 1-2 句极简解释。',
+          },
+          {
+            role: 'user',
+            content: `论文：《${paper.title}》\n\n选段：\n${snippet}`,
+          },
+        ],
+        800,
+      );
+      setTranslateResult(reply.content);
+    } catch (reason) {
+      setTranslateError(errorMessage(reason));
+    } finally {
+      setTranslateLoading(false);
+    }
+  }
+
+  function askAiAboutSelection(sourceText: string, pageNum: number) {
+    const snippet = sourceText.trim();
+    if (!snippet) return;
+    window.getSelection()?.removeAllRanges();
+    setSelection(null);
+    setAiPrompt({
+      id: Date.now(),
+      text: `请结合论文上下文，通俗清晰地解读第 ${pageNum} 页这段内容的核心含义：\n\n> ${snippet}`,
+      autoSend: true,
+    });
+    setSheet('ai');
+  }
+
+  async function openNoteSheet(tab: 'note' | 'highlights' = 'note') {
+    setNoteTab(tab);
     setSheet('note');
     if (noteLoaded) return;
     setNoteError('');
     try {
       const loaded = await backend.readNote(paper.projectId, paper.path);
       setNoteContent(loaded.content);
+      setNoteSyncState(loaded.syncState ?? 'synced');
       setNoteLoaded(true);
     } catch (reason) {
       setNoteError(errorMessage(reason));
@@ -421,10 +812,17 @@ export function MobileReader({
     setNoteSaving(true);
     setNoteError('');
     try {
-      await backend.saveNote(paper.projectId, paper.path, contentToSave);
+      const saved = await backend.saveNote(paper.projectId, paper.path, contentToSave);
       setNoteContent(contentToSave);
+      setNoteSyncState(saved.syncState ?? 'synced');
       setNoteLoaded(true);
       await refreshProjectContent(paper.projectId);
+      await refreshOutbox();
+      if (saved.syncState === 'pending') {
+        flashToast(t('离线已暂存，联网后自动同步'));
+      } else if (saved.syncState === 'conflict') {
+        flashToast(t('检测到笔记冲突，请在「我的」页处理'));
+      }
     } catch (reason) {
       setNoteError(errorMessage(reason));
     } finally {
@@ -444,6 +842,7 @@ export function MobileReader({
 
   const activeDoc = mode === 'translation' ? transDoc : origDoc;
   const totalPages = activeDoc?.numPages ?? origDoc?.numPages ?? transDoc?.numPages ?? 1;
+  const orderedAnnotations = useMemo(() => readingOrder(annotations), [annotations]);
 
   function cycleTint() {
     setTint((prev) => (prev === 'default' ? 'sepia' : prev === 'sepia' ? 'dark' : 'default'));
@@ -504,13 +903,19 @@ export function MobileReader({
         </button>
       </header>
 
+      {readerToast ? (
+        <div className="cm-reader-toast" role="status">
+          {readerToast}
+        </div>
+      ) : null}
+
       <div className="cm-reader-stage">
         {mode === 'translation' && !paper.hasTranslation ? (
           <div className="cm-empty">
             <h3>{t('等待 PC 端自动全文翻译')}</h3>
             <p>
               {t(
-                '该论文尚未同步全文译文 PDF。PC 端开机后会自动完成排版翻译并同步回手机；现在你可以直接用 AI 伴读解读重点。',
+                '该论文尚未同步全文译文 PDF。PC 端开机后会自动完成排版翻译并同步回手机；现在你可以在原文中长按划词快译，或用 AI 伴读解读重点。',
               )}
             </p>
             <div className="cm-button-pair">
@@ -543,11 +948,20 @@ export function MobileReader({
               zoom={zoom}
               tint={tint}
               targetPage={page}
+              version="original"
+              annotations={annotations}
+              activeAnnotationId={activeAnnotation?.id ?? null}
+              onZoomChange={setZoom}
               onPageChange={(nextPage, nextRatio) => {
                 setPage(nextPage);
                 setRatio(nextRatio);
               }}
-              onToggleChrome={() => setChromeVisible((v) => !v)}
+              onToggleChrome={() => {
+                setActiveAnnotation(null);
+                setChromeVisible((v) => !v);
+              }}
+              onSelectAnnotation={setActiveAnnotation}
+              onRegisterPageMeta={registerPageMeta}
             />
             <div className="cm-split-divider" aria-hidden="true" />
             <PdfDocumentPane
@@ -555,11 +969,20 @@ export function MobileReader({
               zoom={zoom}
               tint={tint}
               targetPage={page}
+              version="translation"
+              annotations={annotations}
+              activeAnnotationId={activeAnnotation?.id ?? null}
+              onZoomChange={setZoom}
               onPageChange={(nextPage, nextRatio) => {
                 setPage(nextPage);
                 setRatio(nextRatio);
               }}
-              onToggleChrome={() => setChromeVisible((v) => !v)}
+              onToggleChrome={() => {
+                setActiveAnnotation(null);
+                setChromeVisible((v) => !v);
+              }}
+              onSelectAnnotation={setActiveAnnotation}
+              onRegisterPageMeta={registerPageMeta}
             />
           </div>
         ) : activeDoc ? (
@@ -568,16 +991,129 @@ export function MobileReader({
             zoom={zoom}
             tint={tint}
             targetPage={page}
+            version={mode === 'translation' ? 'translation' : 'original'}
+            annotations={annotations}
+            activeAnnotationId={activeAnnotation?.id ?? null}
+            onZoomChange={setZoom}
             onPageChange={(nextPage, nextRatio) => {
               setPage(nextPage);
               setRatio(nextRatio);
             }}
-            onToggleChrome={() => setChromeVisible((v) => !v)}
+            onToggleChrome={() => {
+              setActiveAnnotation(null);
+              setChromeVisible((v) => !v);
+            }}
+            onSelectAnnotation={setActiveAnnotation}
+            onRegisterPageMeta={registerPageMeta}
           />
         ) : null}
       </div>
 
-      <footer className={`cm-reader-footer${chromeVisible ? '' : ' is-hidden'}`}>
+      {/* Floating selection action dock (positioned at bottom to avoid Android native copy bar) */}
+      {selection ? (
+        <div className="cm-selection-dock" role="toolbar" aria-label={t('划词操作')}>
+          <div className="cm-selection-preview">
+            <span className="truncate">{selection.text}</span>
+            <button
+              type="button"
+              className="cm-clear-btn"
+              aria-label={t('取消选中')}
+              onClick={() => {
+                window.getSelection()?.removeAllRanges();
+                setSelection(null);
+              }}
+            >
+              <X size={15} />
+            </button>
+          </div>
+          <div className="cm-selection-controls">
+            <div className="cm-color-dots" role="group" aria-label={t('高亮着色')}>
+              {HIGHLIGHT_COLORS.map((swatch) => (
+                <button
+                  key={swatch.color}
+                  type="button"
+                  className="cm-color-dot"
+                  aria-label={t('用{name}高亮', { name: t(swatch.name) })}
+                  style={{ backgroundColor: swatch.color }}
+                  onClick={() => void applyHighlight(swatch.color)}
+                />
+              ))}
+            </div>
+            <div className="cm-selection-btns">
+              <button
+                type="button"
+                className="cm-btn-secondary cm-btn-compact"
+                onClick={() => void runQuickTranslate(selection.text)}
+              >
+                <Languages size={14} />
+                <span>{t('快译')}</span>
+              </button>
+              <button
+                type="button"
+                className="cm-btn-primary cm-btn-compact"
+                onClick={() => askAiAboutSelection(selection.text, selection.page)}
+              >
+                <Sparkles size={14} />
+                <span>{t('问 AI')}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : activeAnnotation ? (
+        <div className="cm-selection-dock" role="toolbar" aria-label={t('管理高亮')}>
+          <div className="cm-selection-preview">
+            <span className="truncate">{activeAnnotation.text || t('已选中高亮')}</span>
+            <button
+              type="button"
+              className="cm-clear-btn"
+              aria-label={t('关闭')}
+              onClick={() => setActiveAnnotation(null)}
+            >
+              <X size={15} />
+            </button>
+          </div>
+          <div className="cm-selection-controls">
+            <div className="cm-color-dots" role="group" aria-label={t('更换高亮颜色')}>
+              {HIGHLIGHT_COLORS.map((swatch) => (
+                <button
+                  key={swatch.color}
+                  type="button"
+                  className={`cm-color-dot${activeAnnotation.color === swatch.color ? ' is-selected' : ''}`}
+                  aria-label={t('更换为{name}', { name: t(swatch.name) })}
+                  style={{ backgroundColor: swatch.color }}
+                  onClick={() => void updateHighlightColor(activeAnnotation, swatch.color)}
+                />
+              ))}
+            </div>
+            <div className="cm-selection-btns">
+              {activeAnnotation.text ? (
+                <button
+                  type="button"
+                  className="cm-btn-secondary cm-btn-compact"
+                  onClick={() => {
+                    const text = activeAnnotation.text;
+                    setActiveAnnotation(null);
+                    void runQuickTranslate(text);
+                  }}
+                >
+                  <Languages size={14} />
+                  <span>{t('快译')}</span>
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="cm-btn-secondary cm-btn-compact"
+                onClick={() => void removeHighlight(activeAnnotation.id)}
+              >
+                <Trash2 size={14} />
+                <span>{t('删除')}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <footer className={`cm-reader-footer${chromeVisible && !selection ? '' : ' is-hidden'}`}>
         <div className="cm-reader-scrubber">
           <span className="cm-page-counter">
             {page} / {totalPages}
@@ -613,9 +1149,15 @@ export function MobileReader({
             <ZoomIn size={18} />
             <span>{t('放大')}</span>
           </button>
-          <button type="button" className="cm-reader-action" onClick={() => void openNoteSheet()}>
+          <button
+            type="button"
+            className="cm-reader-action"
+            onClick={() => void openNoteSheet('note')}
+          >
             <StickyNote size={18} />
-            <span>{t('笔记')}</span>
+            <span>
+              {annotations.length > 0 ? `${t('批注')} (${annotations.length})` : t('笔记')}
+            </span>
           </button>
           <button
             type="button"
@@ -659,32 +1201,160 @@ export function MobileReader({
 
       <BottomSheet
         open={sheet === 'note'}
-        title={t('论文笔记')}
+        title={noteTab === 'highlights' ? t('高亮与批注') : t('论文笔记')}
         subtitle={paper.title}
         onClose={() => setSheet('none')}
       >
         <div className="cm-note-sheet">
-          {noteError ? (
-            <div className="cm-inline-alert" role="alert">
-              {noteError}
+          <div className="cm-segment-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={noteTab === 'note'}
+              className={noteTab === 'note' ? 'is-active' : undefined}
+              onClick={() => setNoteTab('note')}
+            >
+              <StickyNote size={14} />
+              <span>{t('论文笔记')}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={noteTab === 'highlights'}
+              className={noteTab === 'highlights' ? 'is-active' : undefined}
+              onClick={() => setNoteTab('highlights')}
+            >
+              <Highlighter size={14} />
+              <span>
+                {t('高亮')} ({orderedAnnotations.length})
+              </span>
+            </button>
+          </div>
+
+          {noteTab === 'note' ? (
+            <>
+              {noteError ? (
+                <div className="cm-inline-alert" role="alert">
+                  {noteError}
+                </div>
+              ) : null}
+              {noteSyncState === 'pending' ? (
+                <p className="cm-muted-line">{t('当前笔记包含离线修改，联网后将自动同步。')}</p>
+              ) : noteSyncState === 'conflict' ? (
+                <div className="cm-inline-alert" role="alert">
+                  {t('云端笔记有更新，请前往「我的」页解决同步冲突。')}
+                </div>
+              ) : null}
+              <textarea
+                className="cm-note-textarea"
+                aria-label={t('论文笔记正文')}
+                placeholder={t('记录阅读心得、公式推导或待查问题，保存后与 PC 端同步…')}
+                value={noteContent}
+                onChange={(e) => setNoteContent(e.target.value)}
+              />
+              <button
+                type="button"
+                className="cm-btn-primary"
+                disabled={noteSaving}
+                onClick={() => void saveNote()}
+              >
+                <Save size={15} />
+                <span>{noteSaving ? t('正在同步笔记…') : t('保存并同步到云端')}</span>
+              </button>
+            </>
+          ) : orderedAnnotations.length === 0 ? (
+            <p className="cm-muted-line">
+              {t('在论文页面中长按选中任意段落，即可快速高亮着色、划词快译或向 AI 提问，并与 PC 端双向同步。')}
+            </p>
+          ) : (
+            <div className="cm-highlight-list">
+              {orderedAnnotations.map((ann) => (
+                <div key={ann.id} className="cm-highlight-card">
+                  <button
+                    type="button"
+                    className="cm-highlight-body"
+                    onClick={() => {
+                      setPage(ann.page + 1);
+                      setSheet('none');
+                    }}
+                  >
+                    <span
+                      className="cm-highlight-bar"
+                      style={{ backgroundColor: ann.color }}
+                      aria-hidden="true"
+                    />
+                    <div className="cm-highlight-text">
+                      <small>{t('第 {page} 页', { page: ann.page + 1 })}</small>
+                      <p>{ann.text || t('高亮选区')}</p>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    className="cm-icon-btn"
+                    aria-label={t('删除高亮')}
+                    onClick={() => void removeHighlight(ann.id)}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              ))}
             </div>
+          )}
+        </div>
+      </BottomSheet>
+
+      <BottomSheet
+        open={sheet === 'translate'}
+        title={t('划词快译')}
+        subtitle={paper.title}
+        onClose={() => setSheet('none')}
+      >
+        <div className="cm-translate-sheet">
+          <blockquote className="cm-translate-source">{translateSource}</blockquote>
+          {translateError ? (
+            <div className="cm-inline-alert" role="alert">
+              {translateError}
+            </div>
+          ) : translateLoading ? (
+            <div className="cm-translate-loading">
+              <RefreshCw size={16} className="cm-spin" />
+              <span>{t('正在翻译选段…')}</span>
+            </div>
+          ) : translateResult ? (
+            <>
+              <div className="cm-translate-result">
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm, remarkMath]}
+                  rehypePlugins={[rehypeKatex]}
+                >
+                  {translateResult}
+                </ReactMarkdown>
+              </div>
+              <div className="cm-button-pair">
+                <button
+                  type="button"
+                  className="cm-btn-secondary"
+                  disabled={translateSaved}
+                  onClick={() => {
+                    void appendAiReplyToNote(
+                      `> ${translateSource}\n\n${translateResult}`,
+                    ).then(() => setTranslateSaved(true));
+                  }}
+                >
+                  {translateSaved ? <Check size={14} /> : <BookmarkPlus size={14} />}
+                  <span>{translateSaved ? t('已存入笔记') : t('存入笔记')}</span>
+                </button>
+                <button
+                  type="button"
+                  className="cm-btn-primary"
+                  onClick={() => askAiAboutSelection(translateSource, page)}
+                >
+                  <Sparkles size={14} />
+                  <span>{t('深入问 AI')}</span>
+                </button>
+              </div>
+            </>
           ) : null}
-          <textarea
-            className="cm-note-textarea"
-            aria-label={t('论文笔记正文')}
-            placeholder={t('记录阅读心得、公式推导或待查问题，保存后与 PC 端同步…')}
-            value={noteContent}
-            onChange={(e) => setNoteContent(e.target.value)}
-          />
-          <button
-            type="button"
-            className="cm-btn-primary"
-            disabled={noteSaving}
-            onClick={() => void saveNote()}
-          >
-            <Save size={15} />
-            <span>{noteSaving ? t('正在同步笔记…') : t('保存并同步到云端')}</span>
-          </button>
         </div>
       </BottomSheet>
 
@@ -694,7 +1364,12 @@ export function MobileReader({
         subtitle={paper.title}
         onClose={() => setSheet('none')}
       >
-        <MobileAssistant paper={paper} embedded onSaveToNote={appendAiReplyToNote} />
+        <MobileAssistant
+          paper={paper}
+          embedded
+          initialPrompt={aiPrompt}
+          onSaveToNote={appendAiReplyToNote}
+        />
       </BottomSheet>
     </div>
   );
