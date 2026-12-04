@@ -1,5 +1,6 @@
 [workspace]
-members = ["crates/capsio-core", "src-tauri"]
+members = ["crates/capsio-core", "crates/capsio-sync", "src-tauri"]
+exclude = ["apps/android/src-tauri"]
 resolver = "2"
 
 [profile.release]

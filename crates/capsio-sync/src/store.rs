@@ -1,0 +1,1036 @@
+//! Local SQLite persistence for mobile metadata indexing, auth state, reading progress,
+//! and LRU on-demand blob cache management.
+
+use crate::types::{
+    AuthTokens, CacheStats, CloudProject, MobileDocSummary, MobilePaper, ReadingProgress,
+    SyncEntity, DEFAULT_ENDPOINT,
+};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+use uuid::Uuid;
+
+pub const DEFAULT_CACHE_LIMIT_BYTES: u64 = 1024 * 1024 * 1024; // 1 GiB
+
+pub struct SyncStore {
+    root: PathBuf,
+    blobs_dir: PathBuf,
+    conn: Mutex<Connection>,
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn db_err(error: impl std::fmt::Display) -> String {
+    format!("本地同步库错误：{error}")
+}
+
+impl SyncStore {
+    pub fn open(root: impl AsRef<Path>) -> Result<Self, String> {
+        let root = root.as_ref().to_path_buf();
+        let blobs_dir = root.join("blobs");
+        fs::create_dir_all(&blobs_dir).map_err(db_err)?;
+        let conn = Connection::open(root.join("mobile-sync.sqlite")).map_err(db_err)?;
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = NORMAL;
+             PRAGMA foreign_keys = ON;
+             CREATE TABLE IF NOT EXISTS kv (
+               key TEXT PRIMARY KEY,
+               value TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS projects (
+               id TEXT PRIMARY KEY,
+               name TEXT NOT NULL,
+               role TEXT NOT NULL DEFAULT 'owner',
+               owner_id TEXT,
+               color TEXT,
+               description TEXT,
+               change_seq INTEGER NOT NULL DEFAULT 0,
+               cursor INTEGER NOT NULL DEFAULT 0,
+               updated_at TEXT,
+               synced_at TEXT
+             );
+             CREATE TABLE IF NOT EXISTS entities (
+               project_id TEXT NOT NULL,
+               domain TEXT NOT NULL,
+               path TEXT NOT NULL,
+               revision INTEGER NOT NULL,
+               change_seq INTEGER NOT NULL,
+               deleted INTEGER NOT NULL DEFAULT 0,
+               hash TEXT,
+               size_bytes INTEGER,
+               blob_id TEXT,
+               content TEXT,
+               updated_at TEXT,
+               PRIMARY KEY (project_id, domain, path)
+             );
+             CREATE INDEX IF NOT EXISTS idx_entities_proj_domain
+               ON entities(project_id, domain, deleted);
+             CREATE TABLE IF NOT EXISTS blob_cache (
+               sha256 TEXT PRIMARY KEY,
+               size_bytes INTEGER NOT NULL,
+               last_accessed_at INTEGER NOT NULL,
+               pinned INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE TABLE IF NOT EXISTS reading_progress (
+               paper_key TEXT PRIMARY KEY,
+               page INTEGER NOT NULL,
+               ratio REAL NOT NULL DEFAULT 0,
+               mode TEXT NOT NULL DEFAULT 'original',
+               updated_at INTEGER NOT NULL
+             );",
+        )
+        .map_err(db_err)?;
+        Ok(Self {
+            root,
+            blobs_dir,
+            conn: Mutex::new(conn),
+        })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn blob_path(&self, sha256: &str) -> Result<PathBuf, String> {
+        if sha256.len() != 64 || !sha256.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err("缓存文件指纹无效。".into());
+        }
+        Ok(self.blobs_dir.join(format!("{sha256}.bin")))
+    }
+
+    pub fn get_kv(&self, key: &str) -> Result<Option<String>, String> {
+        let conn = self.conn.lock().map_err(db_err)?;
+        conn.query_row("SELECT value FROM kv WHERE key = ?1", params![key], |row| {
+            row.get(0)
+        })
+        .optional()
+        .map_err(db_err)
+    }
+
+    pub fn set_kv(&self, key: &str, value: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(db_err)?;
+        conn.execute(
+            "INSERT INTO kv(key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )
+        .map_err(db_err)?;
+        Ok(())
+    }
+
+    pub fn delete_kv(&self, key: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(db_err)?;
+        conn.execute("DELETE FROM kv WHERE key = ?1", params![key])
+            .map_err(db_err)?;
+        Ok(())
+    }
+
+    pub fn client_id(&self) -> Result<String, String> {
+        if let Some(id) = self.get_kv("client_id")? {
+            if !id.is_empty() {
+                return Ok(id);
+            }
+        }
+        let id = Uuid::new_v4().to_string();
+        self.set_kv("client_id", &id)?;
+        Ok(id)
+    }
+
+    pub fn endpoint(&self) -> Result<String, String> {
+        Ok(self
+            .get_kv("endpoint")?
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_ENDPOINT.to_string()))
+    }
+
+    pub fn set_endpoint(&self, endpoint: &str) -> Result<(), String> {
+        self.set_kv("endpoint", endpoint)
+    }
+
+    pub fn cache_limit_bytes(&self) -> Result<u64, String> {
+        Ok(self
+            .get_kv("cache_limit_bytes")?
+            .and_then(|raw| raw.parse::<u64>().ok())
+            .filter(|&v| v >= 64 * 1024 * 1024)
+            .unwrap_or(DEFAULT_CACHE_LIMIT_BYTES))
+    }
+
+    pub fn get_auth(&self) -> Result<Option<AuthTokens>, String> {
+        match self.get_kv("auth_tokens")? {
+            Some(raw) => serde_json::from_str(&raw)
+                .map(Some)
+                .map_err(|_| "本地登录凭证损坏，请重新登录。".into()),
+            None => Ok(None),
+        }
+    }
+
+    pub fn set_auth(&self, tokens: &AuthTokens) -> Result<(), String> {
+        let raw = serde_json::to_string(tokens).map_err(db_err)?;
+        self.set_kv("auth_tokens", &raw)
+    }
+
+    pub fn clear_auth_and_user_data(&self) -> Result<(), String> {
+        self.delete_kv("auth_tokens")?;
+        let conn = self.conn.lock().map_err(db_err)?;
+        conn.execute_batch(
+            "DELETE FROM projects;
+             DELETE FROM entities;
+             DELETE FROM reading_progress;",
+        )
+        .map_err(db_err)?;
+        Ok(())
+    }
+
+    pub fn upsert_projects(&self, remote: &[CloudProject]) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(db_err)?;
+        let tx = conn.unchecked_transaction().map_err(db_err)?;
+        for project in remote {
+            tx.execute(
+                "INSERT INTO projects(id, name, role, owner_id, change_seq, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(id) DO UPDATE SET
+                   name = excluded.name,
+                   role = excluded.role,
+                   owner_id = excluded.owner_id,
+                   change_seq = excluded.change_seq,
+                   updated_at = excluded.updated_at",
+                params![
+                    project.id,
+                    project.name,
+                    project.role,
+                    project.owner_id,
+                    project.change_seq as i64,
+                    project.updated_at
+                ],
+            )
+            .map_err(db_err)?;
+        }
+        // Remove projects the user is no longer a member of.
+        if remote.is_empty() {
+            tx.execute("DELETE FROM projects", []).map_err(db_err)?;
+            tx.execute("DELETE FROM entities", []).map_err(db_err)?;
+        } else {
+            let placeholders = (1..=remote.len())
+                .map(|i| format!("?{i}"))
+                .collect::<Vec<_>>()
+                .join(",");
+            let ids: Vec<&dyn rusqlite::ToSql> = remote
+                .iter()
+                .map(|p| &p.id as &dyn rusqlite::ToSql)
+                .collect();
+            tx.execute(
+                &format!("DELETE FROM projects WHERE id NOT IN ({placeholders})"),
+                ids.as_slice(),
+            )
+            .map_err(db_err)?;
+            tx.execute(
+                &format!("DELETE FROM entities WHERE project_id NOT IN ({placeholders})"),
+                ids.as_slice(),
+            )
+            .map_err(db_err)?;
+        }
+        tx.commit().map_err(db_err)
+    }
+
+    pub fn list_projects(&self) -> Result<Vec<CloudProject>, String> {
+        let conn = self.conn.lock().map_err(db_err)?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, name, role, owner_id, color, description, change_seq, cursor, updated_at, synced_at
+                   FROM projects
+                  ORDER BY COALESCE(updated_at, '') DESC, name ASC",
+            )
+            .map_err(db_err)?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(CloudProject {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    role: row.get(2)?,
+                    owner_id: row.get(3)?,
+                    color: row.get(4)?,
+                    description: row.get(5)?,
+                    change_seq: row.get::<_, i64>(6)?.max(0) as u64,
+                    cursor: row.get::<_, i64>(7)?.max(0) as u64,
+                    updated_at: row.get(8)?,
+                    synced_at: row.get(9)?,
+                })
+            })
+            .map_err(db_err)?;
+        let mut out = Vec::new();
+        for item in rows {
+            out.push(item.map_err(db_err)?);
+        }
+        Ok(out)
+    }
+
+    pub fn project_cursor(&self, project_id: &str) -> Result<u64, String> {
+        let conn = self.conn.lock().map_err(db_err)?;
+        let cursor: Option<i64> = conn
+            .query_row(
+                "SELECT cursor FROM projects WHERE id = ?1",
+                params![project_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_err)?;
+        Ok(cursor.unwrap_or(0).max(0) as u64)
+    }
+
+    pub fn apply_entities(
+        &self,
+        project_id: &str,
+        entities: &[SyncEntity],
+        next_cursor: u64,
+        synced_at: &str,
+    ) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(db_err)?;
+        let tx = conn.unchecked_transaction().map_err(db_err)?;
+        for entity in entities {
+            let content_raw = entity
+                .content
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()
+                .map_err(db_err)?;
+            tx.execute(
+                "INSERT INTO entities(
+                   project_id, domain, path, revision, change_seq, deleted,
+                   hash, size_bytes, blob_id, content, updated_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                 ON CONFLICT(project_id, domain, path) DO UPDATE SET
+                   revision = excluded.revision,
+                   change_seq = excluded.change_seq,
+                   deleted = excluded.deleted,
+                   hash = excluded.hash,
+                   size_bytes = excluded.size_bytes,
+                   blob_id = excluded.blob_id,
+                   content = excluded.content,
+                   updated_at = excluded.updated_at",
+                params![
+                    project_id,
+                    entity.domain,
+                    entity.path,
+                    entity.revision as i64,
+                    entity.change_seq as i64,
+                    if entity.deleted { 1 } else { 0 },
+                    entity.hash,
+                    entity.size.map(|v| v as i64),
+                    entity.blob_id,
+                    content_raw,
+                    entity.updated_at,
+                ],
+            )
+            .map_err(db_err)?;
+
+            // Mirror project metadata record onto the projects table for quick UI display.
+            if entity.domain == "project" && entity.path == "meta" && !entity.deleted {
+                if let Some(meta) = &entity.content {
+                    let name = meta["name"].as_str().filter(|s| !s.trim().is_empty());
+                    let color = meta["color"].as_str();
+                    let description = meta["description"].as_str();
+                    if let Some(name) = name {
+                        tx.execute(
+                            "UPDATE projects SET name = ?2, color = COALESCE(?3, color), description = COALESCE(?4, description) WHERE id = ?1",
+                            params![project_id, name, color, description],
+                        )
+                        .map_err(db_err)?;
+                    } else {
+                        tx.execute(
+                            "UPDATE projects SET color = COALESCE(?2, color), description = COALESCE(?3, description) WHERE id = ?1",
+                            params![project_id, color, description],
+                        )
+                        .map_err(db_err)?;
+                    }
+                }
+            }
+        }
+        tx.execute(
+            "UPDATE projects SET cursor = ?2, synced_at = ?3 WHERE id = ?1",
+            params![project_id, next_cursor as i64, synced_at],
+        )
+        .map_err(db_err)?;
+        tx.commit().map_err(db_err)
+    }
+
+    pub fn get_entity(
+        &self,
+        project_id: &str,
+        domain: &str,
+        path: &str,
+    ) -> Result<Option<SyncEntity>, String> {
+        let conn = self.conn.lock().map_err(db_err)?;
+        conn.query_row(
+            "SELECT domain, path, revision, change_seq, deleted, hash, size_bytes, blob_id, content, updated_at
+               FROM entities
+              WHERE project_id = ?1 AND domain = ?2 AND path = ?3",
+            params![project_id, domain, path],
+            row_to_entity,
+        )
+        .optional()
+        .map_err(db_err)
+    }
+
+    pub fn list_active_entities(
+        &self,
+        project_id: &str,
+        domain: &str,
+    ) -> Result<Vec<SyncEntity>, String> {
+        let conn = self.conn.lock().map_err(db_err)?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT domain, path, revision, change_seq, deleted, hash, size_bytes, blob_id, content, updated_at
+                   FROM entities
+                  WHERE project_id = ?1 AND domain = ?2 AND deleted = 0
+                  ORDER BY path ASC",
+            )
+            .map_err(db_err)?;
+        let rows = stmt
+            .query_map(params![project_id, domain], row_to_entity)
+            .map_err(db_err)?;
+        let mut out = Vec::new();
+        for item in rows {
+            out.push(item.map_err(db_err)?);
+        }
+        Ok(out)
+    }
+
+    pub fn upsert_single_entity(
+        &self,
+        project_id: &str,
+        entity: &SyncEntity,
+    ) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(db_err)?;
+        let content_raw = entity
+            .content
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(db_err)?;
+        conn.execute(
+            "INSERT INTO entities(
+               project_id, domain, path, revision, change_seq, deleted,
+               hash, size_bytes, blob_id, content, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+             ON CONFLICT(project_id, domain, path) DO UPDATE SET
+               revision = excluded.revision,
+               change_seq = excluded.change_seq,
+               deleted = excluded.deleted,
+               hash = excluded.hash,
+               size_bytes = excluded.size_bytes,
+               blob_id = excluded.blob_id,
+               content = excluded.content,
+               updated_at = excluded.updated_at",
+            params![
+                project_id,
+                entity.domain,
+                entity.path,
+                entity.revision as i64,
+                entity.change_seq as i64,
+                if entity.deleted { 1 } else { 0 },
+                entity.hash,
+                entity.size.map(|v| v as i64),
+                entity.blob_id,
+                content_raw,
+                entity.updated_at,
+            ],
+        )
+        .map_err(db_err)?;
+        Ok(())
+    }
+
+    /// Reads cached blob bytes if present on disk, updating LRU access timestamp.
+    pub fn read_cached_blob(&self, sha256: &str) -> Result<Option<Vec<u8>>, String> {
+        let file = self.blob_path(sha256)?;
+        if !file.is_file() {
+            return Ok(None);
+        }
+        let bytes = fs::read(&file).map_err(db_err)?;
+        let conn = self.conn.lock().map_err(db_err)?;
+        let _ = conn.execute(
+            "UPDATE blob_cache SET last_accessed_at = ?2 WHERE sha256 = ?1",
+            params![sha256, now_ms()],
+        );
+        Ok(Some(bytes))
+    }
+
+    /// Writes verified blob bytes to disk, records it in `blob_cache`, and enforces LRU budget.
+    pub fn put_cached_blob(&self, sha256: &str, bytes: &[u8], pinned: bool) -> Result<(), String> {
+        let file = self.blob_path(sha256)?;
+        let tmp = self.blobs_dir.join(format!("{}.tmp", Uuid::new_v4()));
+        fs::write(&tmp, bytes).map_err(db_err)?;
+        if let Err(error) = fs::rename(&tmp, &file) {
+            let _ = fs::remove_file(&tmp);
+            return Err(db_err(error));
+        }
+        {
+            let conn = self.conn.lock().map_err(db_err)?;
+            conn.execute(
+                "INSERT INTO blob_cache(sha256, size_bytes, last_accessed_at, pinned)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(sha256) DO UPDATE SET
+                   size_bytes = excluded.size_bytes,
+                   last_accessed_at = excluded.last_accessed_at,
+                   pinned = MAX(blob_cache.pinned, excluded.pinned)",
+                params![
+                    sha256,
+                    bytes.len() as i64,
+                    now_ms(),
+                    if pinned { 1 } else { 0 }
+                ],
+            )
+            .map_err(db_err)?;
+        }
+        self.evict_lru()?;
+        Ok(())
+    }
+
+    pub fn set_blob_pinned(&self, sha256: &str, pinned: bool) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(db_err)?;
+        conn.execute(
+            "UPDATE blob_cache SET pinned = ?2, last_accessed_at = ?3 WHERE sha256 = ?1",
+            params![sha256, if pinned { 1 } else { 0 }, now_ms()],
+        )
+        .map_err(db_err)?;
+        Ok(())
+    }
+
+    pub fn is_blob_cached(&self, sha256: &str) -> Result<(bool, bool), String> {
+        let file = self.blob_path(sha256)?;
+        if !file.is_file() {
+            return Ok((false, false));
+        }
+        let conn = self.conn.lock().map_err(db_err)?;
+        let pinned: Option<i64> = conn
+            .query_row(
+                "SELECT pinned FROM blob_cache WHERE sha256 = ?1",
+                params![sha256],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_err)?;
+        Ok((pinned.is_some(), pinned.unwrap_or(0) != 0))
+    }
+
+    pub fn evict_lru(&self) -> Result<(), String> {
+        let limit = self.cache_limit_bytes()?;
+        let to_remove: Vec<String> = {
+            let conn = self.conn.lock().map_err(db_err)?;
+            let total: i64 = conn
+                .query_row(
+                    "SELECT COALESCE(SUM(size_bytes), 0) FROM blob_cache",
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(db_err)?;
+            if (total.max(0) as u64) <= limit {
+                return Ok(());
+            }
+            let mut overflow = (total as u64) - limit;
+            let mut stmt = conn
+                .prepare(
+                    "SELECT sha256, size_bytes FROM blob_cache
+                      WHERE pinned = 0
+                      ORDER BY last_accessed_at ASC",
+                )
+                .map_err(db_err)?;
+            let mut victims = Vec::new();
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+                })
+                .map_err(db_err)?;
+            for item in rows {
+                let (sha, size) = item.map_err(db_err)?;
+                victims.push(sha);
+                let sz = size.max(0) as u64;
+                if sz >= overflow {
+                    break;
+                }
+                overflow -= sz;
+            }
+            for sha in &victims {
+                let _ = conn.execute("DELETE FROM blob_cache WHERE sha256 = ?1", params![sha]);
+            }
+            victims
+        };
+        for sha in to_remove {
+            if let Ok(path) = self.blob_path(&sha) {
+                let _ = fs::remove_file(path);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn cache_stats(&self) -> Result<CacheStats, String> {
+        let limit_bytes = self.cache_limit_bytes()?;
+        let conn = self.conn.lock().map_err(db_err)?;
+        let (total, pinned, count): (i64, i64, i64) = conn
+            .query_row(
+                "SELECT COALESCE(SUM(size_bytes), 0),
+                        COALESCE(SUM(CASE WHEN pinned != 0 THEN size_bytes ELSE 0 END), 0),
+                        COUNT(*)
+                   FROM blob_cache",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .map_err(db_err)?;
+        Ok(CacheStats {
+            total_bytes: total.max(0) as u64,
+            pinned_bytes: pinned.max(0) as u64,
+            item_count: count.max(0) as usize,
+            limit_bytes,
+        })
+    }
+
+    pub fn clear_cache(&self, keep_pinned: bool) -> Result<CacheStats, String> {
+        let victims: Vec<String> = {
+            let conn = self.conn.lock().map_err(db_err)?;
+            let sql = if keep_pinned {
+                "SELECT sha256 FROM blob_cache WHERE pinned = 0"
+            } else {
+                "SELECT sha256 FROM blob_cache"
+            };
+            let mut stmt = conn.prepare(sql).map_err(db_err)?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(db_err)?;
+            let mut list = Vec::new();
+            for row in rows {
+                list.push(row.map_err(db_err)?);
+            }
+            if keep_pinned {
+                conn.execute("DELETE FROM blob_cache WHERE pinned = 0", [])
+                    .map_err(db_err)?;
+            } else {
+                conn.execute("DELETE FROM blob_cache", []).map_err(db_err)?;
+            }
+            list
+        };
+        for sha in victims {
+            if let Ok(path) = self.blob_path(&sha) {
+                let _ = fs::remove_file(path);
+            }
+        }
+        self.cache_stats()
+    }
+
+    pub fn save_reading_progress(
+        &self,
+        paper_key: &str,
+        page: u32,
+        ratio: f64,
+        mode: &str,
+    ) -> Result<(), String> {
+        let mode = if mode == "translation" {
+            "translation"
+        } else {
+            "original"
+        };
+        let conn = self.conn.lock().map_err(db_err)?;
+        conn.execute(
+            "INSERT INTO reading_progress(paper_key, page, ratio, mode, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(paper_key) DO UPDATE SET
+               page = excluded.page,
+               ratio = excluded.ratio,
+               mode = excluded.mode,
+               updated_at = excluded.updated_at",
+            params![
+                paper_key,
+                page as i64,
+                ratio.clamp(0.0, 1.0),
+                mode,
+                now_ms()
+            ],
+        )
+        .map_err(db_err)?;
+        Ok(())
+    }
+
+    fn all_progress(&self) -> Result<HashMap<String, ReadingProgress>, String> {
+        let conn = self.conn.lock().map_err(db_err)?;
+        let mut stmt = conn
+            .prepare("SELECT paper_key, page, ratio, mode, updated_at FROM reading_progress")
+            .map_err(db_err)?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    ReadingProgress {
+                        page: row.get::<_, i64>(1)?.max(1) as u32,
+                        ratio: row.get::<_, f64>(2)?.clamp(0.0, 1.0),
+                        mode: row.get(3)?,
+                        updated_at: row.get(4)?,
+                    },
+                ))
+            })
+            .map_err(db_err)?;
+        let mut out = HashMap::new();
+        for item in rows {
+            let (k, v) = item.map_err(db_err)?;
+            out.insert(k, v);
+        }
+        Ok(out)
+    }
+
+    /// Joins `library` entities, cached `.scientify/papers/<hash>.json` metadata,
+    /// `.scientify/translations/<hash>.pdf` translations, sidecar notes, and cache flags.
+    pub fn list_papers(&self, project_id: &str) -> Result<Vec<MobilePaper>, String> {
+        let entities = self.list_active_entities(project_id, "library")?;
+        let progress_map = self.all_progress()?;
+
+        let mut translations: HashMap<String, &SyncEntity> = HashMap::new();
+        let mut records: HashMap<String, &SyncEntity> = HashMap::new();
+        let mut notes: HashMap<String, &SyncEntity> = HashMap::new();
+        let mut pdfs: Vec<&SyncEntity> = Vec::new();
+
+        for entity in &entities {
+            if let Some(rest) = entity.path.strip_prefix(".scientify/translations/") {
+                if let Some(fp) = rest.strip_suffix(".pdf") {
+                    translations.insert(fp.to_string(), entity);
+                }
+                continue;
+            }
+            if let Some(rest) = entity.path.strip_prefix(".scientify/papers/") {
+                if let Some(fp) = rest.strip_suffix(".json") {
+                    records.insert(fp.to_string(), entity);
+                }
+                continue;
+            }
+            if entity.path.starts_with(".scientify/") {
+                continue;
+            }
+            let lower = entity.path.to_ascii_lowercase();
+            if lower.ends_with(".notes.md") {
+                notes.insert(lower, entity);
+            } else if lower.ends_with(".pdf") {
+                pdfs.push(entity);
+            }
+        }
+
+        let mut papers = Vec::with_capacity(pdfs.len());
+        for pdf in pdfs {
+            let fingerprint = pdf.hash.clone().unwrap_or_default();
+            let (folder, filename) = split_folder_and_name(&pdf.path);
+            let default_title = filename
+                .strip_suffix(".pdf")
+                .or_else(|| filename.strip_suffix(".PDF"))
+                .unwrap_or(&filename)
+                .to_string();
+
+            let mut title = default_title;
+            let mut authors = Vec::new();
+            let mut year = None;
+            let mut venue = None;
+            let mut doi = None;
+            let mut highlight_count = 0usize;
+
+            if let Some(rec_entity) = records.get(&fingerprint) {
+                if let Some(rec_sha) = rec_entity.hash.as_deref() {
+                    if let Ok(Some(bytes)) = self.read_cached_blob(rec_sha) {
+                        if let Ok(json) = serde_json::from_slice::<Value>(&bytes) {
+                            if let Some(t) = json["reference"]["title"]
+                                .as_str()
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                            {
+                                title = t.to_string();
+                            }
+                            if let Some(arr) = json["reference"]["authors"].as_array() {
+                                authors = arr
+                                    .iter()
+                                    .filter_map(|v| v.as_str().map(str::to_string))
+                                    .collect();
+                            }
+                            year = json["reference"]["year"]
+                                .as_str()
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_string);
+                            venue = json["reference"]["venue"]
+                                .as_str()
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_string);
+                            doi = json["reference"]["doi"]
+                                .as_str()
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_string);
+                            highlight_count =
+                                json["annotations"].as_array().map(|a| a.len()).unwrap_or(0);
+                        }
+                    }
+                }
+            }
+
+            let trans_entity = translations.get(&fingerprint).copied();
+            let note_key = format!(
+                "{}.notes.md",
+                pdf.path[..pdf.path.len().saturating_sub(4)].to_ascii_lowercase()
+            );
+            let has_note = notes.contains_key(&note_key);
+
+            let (cached_original, pinned_orig) = if fingerprint.len() == 64 {
+                self.is_blob_cached(&fingerprint).unwrap_or((false, false))
+            } else {
+                (false, false)
+            };
+            let (cached_translation, pinned_trans) = trans_entity
+                .and_then(|e| e.hash.as_deref())
+                .filter(|h| h.len() == 64)
+                .and_then(|h| self.is_blob_cached(h).ok())
+                .unwrap_or((false, false));
+
+            let key = format!("{project_id}:{}", pdf.path);
+            let progress = progress_map.get(&key).cloned();
+
+            papers.push(MobilePaper {
+                project_id: project_id.to_string(),
+                path: pdf.path.clone(),
+                folder,
+                filename,
+                fingerprint,
+                size_bytes: pdf.size.unwrap_or(0),
+                title,
+                authors,
+                year,
+                venue,
+                doi,
+                has_translation: trans_entity.is_some(),
+                translation_size_bytes: trans_entity.and_then(|e| e.size),
+                has_note,
+                cached_original,
+                cached_translation,
+                pinned: pinned_orig || pinned_trans,
+                highlight_count,
+                updated_at: pdf.updated_at.clone(),
+                progress,
+            });
+        }
+
+        // Most recently read or updated papers first, then alphabetical.
+        papers.sort_by(|a, b| {
+            let a_recent = a.progress.as_ref().map(|p| p.updated_at).unwrap_or(0);
+            let b_recent = b.progress.as_ref().map(|p| p.updated_at).unwrap_or(0);
+            b_recent
+                .cmp(&a_recent)
+                .then_with(|| b.updated_at.cmp(&a.updated_at))
+                .then_with(|| a.path.cmp(&b.path))
+        });
+        Ok(papers)
+    }
+
+    pub fn list_docs(&self, project_id: &str) -> Result<Vec<MobileDocSummary>, String> {
+        let entities = self.list_active_entities(project_id, "doc")?;
+        let mut docs = Vec::with_capacity(entities.len());
+        for entity in entities {
+            let id = entity
+                .path
+                .strip_suffix(".json")
+                .unwrap_or(&entity.path)
+                .to_string();
+            let mut title = id.clone();
+            if let Some(sha) = entity.hash.as_deref() {
+                if let Ok(Some(bytes)) = self.read_cached_blob(sha) {
+                    if let Ok(json) = serde_json::from_slice::<Value>(&bytes) {
+                        if let Some(t) = json["title"]
+                            .as_str()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                        {
+                            title = t.to_string();
+                        }
+                    }
+                }
+            }
+            docs.push(MobileDocSummary {
+                project_id: project_id.to_string(),
+                path: entity.path,
+                id,
+                title,
+                revision: entity.revision,
+                size_bytes: entity.size.unwrap_or(0),
+                updated_at: entity.updated_at,
+            });
+        }
+        docs.sort_by(|a, b| {
+            b.updated_at
+                .cmp(&a.updated_at)
+                .then_with(|| a.title.cmp(&b.title))
+        });
+        Ok(docs)
+    }
+}
+
+fn row_to_entity(row: &rusqlite::Row<'_>) -> rusqlite::Result<SyncEntity> {
+    let raw_content: Option<String> = row.get(8)?;
+    let content = raw_content.and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
+    Ok(SyncEntity {
+        domain: row.get(0)?,
+        path: row.get(1)?,
+        revision: row.get::<_, i64>(2)?.max(0) as u64,
+        change_seq: row.get::<_, i64>(3)?.max(0) as u64,
+        deleted: row.get::<_, i64>(4)? != 0,
+        hash: row.get(5)?,
+        size: row.get::<_, Option<i64>>(6)?.map(|v| v.max(0) as u64),
+        blob_id: row.get(7)?,
+        content,
+        updated_at: row.get(9)?,
+    })
+}
+
+fn split_folder_and_name(path: &str) -> (String, String) {
+    match path.rsplit_once('/') {
+        Some((folder, name)) => (folder.to_string(), name.to_string()),
+        None => (String::new(), path.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn joins_papers_with_translations_records_notes_and_progress() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SyncStore::open(dir.path()).unwrap();
+        store
+            .upsert_projects(&[CloudProject {
+                id: "p1".into(),
+                name: "Diffusion".into(),
+                role: "owner".into(),
+                owner_id: Some("u1".into()),
+                color: None,
+                description: None,
+                change_seq: 10,
+                cursor: 0,
+                updated_at: Some("2026-12-04T00:00:00Z".into()),
+                synced_at: None,
+            }])
+            .unwrap();
+
+        let pdf_fp = "a".repeat(64);
+        let rec_fp = "b".repeat(64);
+        let trans_fp = "c".repeat(64);
+        let note_fp = "d".repeat(64);
+
+        let record_bytes = serde_json::to_vec(&json!({
+            "version": 1,
+            "reference": {
+                "title": "Attention Is All You Need",
+                "authors": ["Vaswani, Ashish"],
+                "year": "2017",
+                "venue": "NeurIPS"
+            },
+            "annotations": [{ "id": "h1", "kind": "highlight", "page": 0 }]
+        }))
+        .unwrap();
+        store
+            .put_cached_blob(&rec_fp, &record_bytes, false)
+            .unwrap();
+
+        store
+            .apply_entities(
+                "p1",
+                &[
+                    SyncEntity {
+                        domain: "library".into(),
+                        path: "Core/attention.pdf".into(),
+                        revision: 1,
+                        change_seq: 1,
+                        deleted: false,
+                        hash: Some(pdf_fp.clone()),
+                        size: Some(1_200_000),
+                        blob_id: Some("b-pdf".into()),
+                        content: None,
+                        updated_at: Some("2026-12-04T01:00:00Z".into()),
+                    },
+                    SyncEntity {
+                        domain: "library".into(),
+                        path: format!(".scientify/papers/{pdf_fp}.json"),
+                        revision: 1,
+                        change_seq: 2,
+                        deleted: false,
+                        hash: Some(rec_fp),
+                        size: Some(record_bytes.len() as u64),
+                        blob_id: Some("b-rec".into()),
+                        content: None,
+                        updated_at: Some("2026-12-04T01:01:00Z".into()),
+                    },
+                    SyncEntity {
+                        domain: "library".into(),
+                        path: format!(".scientify/translations/{pdf_fp}.pdf"),
+                        revision: 1,
+                        change_seq: 3,
+                        deleted: false,
+                        hash: Some(trans_fp),
+                        size: Some(1_500_000),
+                        blob_id: Some("b-tr".into()),
+                        content: None,
+                        updated_at: Some("2026-12-04T01:02:00Z".into()),
+                    },
+                    SyncEntity {
+                        domain: "library".into(),
+                        path: "Core/attention.notes.md".into(),
+                        revision: 1,
+                        change_seq: 4,
+                        deleted: false,
+                        hash: Some(note_fp),
+                        size: Some(42),
+                        blob_id: Some("b-note".into()),
+                        content: None,
+                        updated_at: Some("2026-12-04T01:03:00Z".into()),
+                    },
+                ],
+                4,
+                "2026-12-04T02:00:00Z",
+            )
+            .unwrap();
+
+        store
+            .save_reading_progress("p1:Core/attention.pdf", 4, 0.35, "translation")
+            .unwrap();
+
+        let papers = store.list_papers("p1").unwrap();
+        assert_eq!(papers.len(), 1);
+        let p = &papers[0];
+        assert_eq!(p.folder, "Core");
+        assert_eq!(p.title, "Attention Is All You Need");
+        assert_eq!(p.year.as_deref(), Some("2017"));
+        assert!(p.has_translation);
+        assert!(p.has_note);
+        assert_eq!(p.highlight_count, 1);
+        assert_eq!(p.progress.as_ref().unwrap().page, 4);
+        assert_eq!(p.progress.as_ref().unwrap().mode, "translation");
+    }
+
+    #[test]
+    fn clear_cache_respects_pinned_items() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SyncStore::open(dir.path()).unwrap();
+        let pinned = "1".repeat(64);
+        let temp = "2".repeat(64);
+        store
+            .put_cached_blob(&pinned, b"pinned-data", true)
+            .unwrap();
+        store
+            .put_cached_blob(&temp, b"temp-data-1234", false)
+            .unwrap();
+
+        let after = store.clear_cache(true).unwrap();
+        assert_eq!(after.item_count, 1);
+        assert_eq!(after.pinned_bytes, 11);
+        assert!(store.read_cached_blob(&pinned).unwrap().is_some());
+        assert!(store.read_cached_blob(&temp).unwrap().is_none());
+    }
+}

@@ -205,6 +205,7 @@ export async function handleProjects(request, response, { db }, path, url, user)
         projectId,
         Number(url.searchParams.get('since') ?? 0),
         Number(url.searchParams.get('limit') ?? 500),
+        url.searchParams.get('domains'),
       ),
     );
     return true;

@@ -1,0 +1,21 @@
+[package]
+name = "capsio-sync"
+version = "0.6.0-alpha.6"
+edition = "2021"
+license = "Apache-2.0"
+description = "Shared Capsio cloud auth, scoped incremental sync, and on-demand LRU blob cache"
+
+[dependencies]
+capsio-core = { path = "../capsio-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+tokio = { version = "1", features = ["sync"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt"] }

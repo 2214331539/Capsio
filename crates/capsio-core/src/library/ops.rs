@@ -274,7 +274,7 @@ impl LocalLibrary {
                 self.publish_moves(&root, &previous, &next, &plans, copy)?;
             }
             Operation::Delete { path } => {
-                self.delete_inner(&root, &path, &index, |p| trash::delete(p).map_err(err))?;
+                self.delete_inner(&root, &path, &index, recycle_to_trash)?;
             }
             _ => return Err("不支持的文献操作。".into()),
         }
@@ -701,6 +701,16 @@ fn remove_owned(path: &Path) -> Result<()> {
         fs::remove_dir_all(path).map_err(err)
     } else {
         fs::remove_file(path).map_err(err)
+    }
+}
+fn recycle_to_trash(path: &Path) -> Result<()> {
+    #[cfg(not(target_os = "android"))]
+    {
+        trash::delete(path).map_err(err)
+    }
+    #[cfg(target_os = "android")]
+    {
+        remove_owned(path)
     }
 }
 fn move_new(source: &Path, destination: &Path) -> Result<()> {

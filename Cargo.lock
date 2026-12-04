@@ -508,6 +508,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "capsio-sync"
+version = "0.6.0-alpha.6"
+dependencies = [
+ "capsio-core",
+ "chrono",
+ "reqwest 0.12.28",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "cargo-platform"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"

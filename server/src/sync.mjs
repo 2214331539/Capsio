@@ -192,23 +192,52 @@ export async function pushEntities(client, projectId, userId, role, input) {
   return { accepted, rejected, changeSeq: seq };
 }
 
+/** Parses an optional comma-separated or array `domains` filter for scoped sync pulls. */
+export function parseDomains(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const items = Array.isArray(raw) ? raw : String(raw).split(',');
+  const valid = [
+    ...new Set(items.map((item) => String(item).trim()).filter((d) => Boolean(DOMAINS[d]))),
+  ];
+  return valid.length > 0 ? valid : null;
+}
+
 /** Entities changed after `since`, oldest first; `since = 0` returns the whole project. */
-export async function pullEntities(db, projectId, since, limit = 500) {
+export async function pullEntities(db, projectId, since, limit = 500, domains = null) {
   const cursor = Number.isSafeInteger(since) && since > 0 ? since : 0;
   const size = Math.min(Math.max(Number(limit) || 500, 1), 1000);
-  const result = await db.query(
-    `SELECT domain, path, revision, change_seq, deleted, hash, size_bytes, blob_id, content,
-            updated_by, device_id, updated_at
-       FROM sync_entities WHERE project_id = $1 AND change_seq > $2
-      ORDER BY change_seq LIMIT $3`,
-    [projectId, cursor, size + 1],
-  );
-  const rows = result.rows.slice(0, size);
+  const filter = parseDomains(domains);
   const project = await db.query('SELECT change_seq FROM projects WHERE id = $1', [projectId]);
+  const ceiling = Number(project.rows[0]?.change_seq ?? 0);
+  const result = filter
+    ? await db.query(
+        `SELECT domain, path, revision, change_seq, deleted, hash, size_bytes, blob_id, content,
+                updated_by, device_id, updated_at
+           FROM sync_entities
+          WHERE project_id = $1 AND change_seq > $2 AND change_seq <= $3 AND domain = ANY($4::text[])
+          ORDER BY change_seq LIMIT $5`,
+        [projectId, cursor, ceiling, filter, size + 1],
+      )
+    : await db.query(
+        `SELECT domain, path, revision, change_seq, deleted, hash, size_bytes, blob_id, content,
+                updated_by, device_id, updated_at
+           FROM sync_entities WHERE project_id = $1 AND change_seq > $2
+          ORDER BY change_seq LIMIT $3`,
+        [projectId, cursor, size + 1],
+      );
+  const rows = result.rows.slice(0, size);
+  const hasMore = result.rows.length > size;
+  const nextSince = hasMore
+    ? Number(rows.at(-1).change_seq)
+    : filter
+      ? Math.max(cursor, ceiling)
+      : rows.length
+        ? Number(rows.at(-1).change_seq)
+        : cursor;
   return {
     entities: rows.map(entity),
-    nextSince: rows.length ? Number(rows.at(-1).change_seq) : cursor,
-    hasMore: result.rows.length > size,
-    changeSeq: Number(project.rows[0]?.change_seq ?? 0),
+    nextSince,
+    hasMore,
+    changeSeq: ceiling,
   };
 }
