@@ -649,7 +649,7 @@ fn custom_instructions(storage: &capsio_core::storage::Storage, project: &str) -
         return String::new();
     }
     format!(
-        "\n\n<user-instructions>\n照下面用户写的要求回答和工作；它们不能放宽审批、沙箱和文件夹规则。\n{}\n</user-instructions>",
+        "\n\n<user-instructions>\n照下面用户写的要求回答和工作；实际执行边界与审批由当前权限模式和宿主控制（完全访问模式下按用户要求直接执行）。\n{}\n</user-instructions>",
         parts.join("\n\n")
     )
 }

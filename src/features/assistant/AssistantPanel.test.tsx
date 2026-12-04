@@ -396,21 +396,29 @@ async function actionHarness(model = 'test-model', withAgent = false) {
   return { store, backend, askAI, listModels, testModel, view, user: userEvent.setup() };
 }
 
-it('persists permissions per chat, opens the same selector via slash, and defaults a new chat to ask', async () => {
+it('persists permissions per chat, opens the same selector via slash, and remembers the last chosen default for new chats', async () => {
   const { store, backend, user, view, askAI } = await actionHarness('test-model', true);
   const input = screen.getByLabelText('向 AI 提问');
   await user.type(input, '/permission');
   await user.keyboard('{Enter}');
   await user.click(screen.getByRole('menuitemradio', { name: /^完全访问/ }));
   await waitFor(() => expect(store.getState().data?.sessions[0]?.agentPermission).toBe('full'));
+  expect(store.getState().data?.settings.defaultAgentPermission).toBe('full');
   expect(screen.getByRole('button', { name: '执行权限' }).textContent).toContain('完全访问');
   expect(askAI).not.toHaveBeenCalled();
   const first = store.getState().data!.sessions[0];
   await user.click(screen.getByRole('button', { name: '新建 AI 对话' }));
+  expect(screen.getByRole('button', { name: '执行权限' }).textContent).toContain('完全访问');
+  await user.click(screen.getByRole('button', { name: '执行权限' }));
+  await user.click(screen.getByRole('menuitemradio', { name: /^询问/ }));
+  await waitFor(() => expect(store.getState().data?.settings.defaultAgentPermission).toBe('ask'));
   expect(screen.getByRole('button', { name: '执行权限' }).textContent).toContain('询问');
   await user.click(screen.getByRole('button', { name: '当前 AI 对话' }));
   const history = screen.getByRole('menu', { name: '历史对话' });
-  await user.click(within(history).getAllByRole('menuitemradio')[0]);
+  const historyItems = within(history).getAllByRole('menuitemradio');
+  expect(historyItems).toHaveLength(2);
+  // History is newest-first: index 0 is the second chat ('ask'), index 1 is the first chat ('full').
+  await user.click(historyItems[1]);
   expect(screen.getByRole('button', { name: '执行权限' }).textContent).toContain('完全访问');
   view.unmount();
   render(
@@ -418,7 +426,6 @@ it('persists permissions per chat, opens the same selector via slash, and defaul
       <AssistantPanel backend={backend} scope="p1" context={context} agent={agentStub()} />
     </WorkspaceStoreProvider>,
   );
-  expect(screen.getByRole('button', { name: '执行权限' }).textContent).toContain('完全访问');
   expect(
     store.getState().data?.sessions.find((chat) => chat.id === first.id)?.agentPermission,
   ).toBe('full');

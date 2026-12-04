@@ -4,9 +4,10 @@ use super::ThreadHandle;
 use capsio_core::workspace::valid_id;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-/// Revision of the standing instructions a thread was last given. 2 (2026-11-24): runs on
-/// remote servers go through the command tool, not only the managed runner.
-pub const INSTRUCTIONS: u32 = 2;
+/// Revision of the standing instructions a thread was last given.
+/// 2 (2026-11-24): runs on remote servers go through the command tool, not only the managed runner.
+/// 3 (2026-12-04): Git clone/remote/SSH operations use shell freely; Full mode removes restrictive workflow guards.
+pub const INSTRUCTIONS: u32 = 3;
 #[derive(Serialize, Deserialize)]
 pub struct Binding {
     #[serde(default)]

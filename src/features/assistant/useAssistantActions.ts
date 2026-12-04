@@ -178,6 +178,7 @@ export function useAssistantActions({
           workspace.sessions.push(entry);
         }
         entry.agentPermission = value;
+        workspace.settings.defaultAgentPermission = value;
       });
       if (!saved && activeConversationId.current === id)
         setError(store.getState().error ?? t('权限保存失败，请重试。'));
@@ -403,6 +404,7 @@ export function useAssistantActions({
     const root = snapshot?.workspaceRoot ?? boundRoot;
     const seed = {
       ...conversation,
+      agentPermission: conversation.agentPermission ?? permission,
       ...(root ? { agentCwd: root } : {}),
       ...(domain === 'code'
         ? { experimentId: conversation.experimentId ?? selectedExperimentId }

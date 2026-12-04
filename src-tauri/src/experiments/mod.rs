@@ -488,7 +488,10 @@ impl ExperimentState {
                 }
                 if let Some(environment) = environment.filter(|info| info.trusted) {
                     let mut env = environment.variables;
+                    env.entry("PYTHONUNBUFFERED".into())
+                        .or_insert_with(|| "1".into());
                     env.insert("CAPSIO_RUN_DIR".into(), artifacts.display().to_string());
+                    env.insert("SCIENTIFY_RUN_DIR".into(), artifacts.display().to_string());
                     let result = crate::platform::local_process::run_logged(
                         &executable,
                         &config.args,

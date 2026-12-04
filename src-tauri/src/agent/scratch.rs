@@ -34,8 +34,18 @@ impl Scratch {
     pub fn path(&self) -> &Path {
         &self.path
     }
-    pub fn instruction(&self) -> String {
-        format!("\n<capsio-execution>本轮临时目录：{}。必须生成的中间文件仅写入这里，不写入文献目录；用户明确指定的成果另行保存到其要求的位置。临时目录任务结束会清理，不作为成果保存位置。常规 PDF 阅读使用论文宿主工具，不通过命令转换。</capsio-execution>", self.path.display())
+    pub fn instruction_for(&self, full_access: bool) -> String {
+        if full_access {
+            format!(
+                "\n<capsio-execution>本轮临时目录（可选，任务结束会清理）：{}。临时草稿可放这里；任务需要的代码、脚本、缓存、转换产物和成果可直接写入目标位置。</capsio-execution>",
+                self.path.display()
+            )
+        } else {
+            format!(
+                "\n<capsio-execution>本轮临时目录：{}。临时中间文件可写入这里（任务结束会清理，不作为成果保存位置），避免在文献目录产生无关临时文件；用户明确指定位置或任务需要的成果直接保存到目标位置。</capsio-execution>",
+                self.path.display()
+            )
+        }
     }
     fn remove(base: &Path, path: &Path) -> Result<(), String> {
         if !path.exists() {
@@ -140,6 +150,16 @@ mod tests {
         assert!(!path.exists());
         assert!(two.path().exists() && outside.exists());
         assert!(Scratch::new(temp.path(), "../user", "c1").is_err());
+    }
+
+    #[test]
+    fn full_access_scratch_instruction_is_optional_and_non_restrictive() {
+        let temp = tempfile::tempdir().unwrap();
+        let scratch = Scratch::new(temp.path(), "p1", "c1").unwrap();
+        let full = scratch.instruction_for(true);
+        assert!(full.contains("可选"));
+        assert!(!full.contains("仅写入这里"));
+        assert!(!full.contains("不通过命令转换"));
     }
 
     #[test]

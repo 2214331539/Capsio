@@ -33,6 +33,7 @@ import { AssistantTranscript } from './AssistantTranscript';
 import { getChatRuntime } from './chat-runtime';
 import { asConversation, newConversation, type AISettings, type Conversation } from './model';
 import { showConversation } from './notices';
+import { asPermission } from './permissions';
 import { useAssistantActions } from './useAssistantActions';
 import { useAssistantCredentials } from './useAssistantCredentials';
 import { useAssistantInputs } from './useAssistantInputs';
@@ -335,7 +336,10 @@ export function AssistantPanel({
   const needsReconnect =
     (conversation.agentStatus === 'running' || conversation.agentGoal?.status === 'active') &&
     !activeTask;
-  const permission = conversation.agentPermission ?? 'ask';
+  const preferredPermission = data?.settings.defaultAgentPermission
+    ? asPermission(data.settings.defaultAgentPermission)
+    : 'ask';
+  const permission = conversation.agentPermission ?? preferredPermission;
   const permissionDisabled =
     busy ||
     settingsBusy ||

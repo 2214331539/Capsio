@@ -122,6 +122,7 @@ export type Workspace = {
     shortcuts?: ShortcutSettings;
     translation?: TranslationSettings;
     network?: NetworkSettings;
+    defaultAgentPermission?: 'readonly' | 'ask' | 'auto' | 'full';
   };
   navigation: {
     [key: string]: unknown;

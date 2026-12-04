@@ -153,10 +153,22 @@ pub fn surroundings<R: tauri::Runtime>(
 }
 
 /// Picks the turn's folder and writes what the agent is told about it.
+#[cfg(test)]
 pub fn plan(
     around: &Surroundings,
     handle: &ThreadHandle,
     place: Option<&TurnPlace>,
+    internal: impl Fn(&Path) -> bool,
+) -> Plan {
+    plan_for(around, handle, place, false, internal)
+}
+
+/// Same as `plan`, but relaxes restrictive folder boundaries when the user granted Full access.
+pub fn plan_for(
+    around: &Surroundings,
+    handle: &ThreadHandle,
+    place: Option<&TurnPlace>,
+    full_access: bool,
     internal: impl Fn(&Path) -> bool,
 ) -> Plan {
     let bound = PathBuf::from(&handle.cwd);
@@ -231,19 +243,41 @@ pub fn plan(
         show(&root)
     ));
     if let Some(e) = elsewhere {
-        lines.push(format!(
-            "用户正在看实验「{}」（{}），但这个对话属于另一个代码目录；改代码和运行都在本轮工作目录。用户要改「{}」时，请用户在那个实验里新建对话。",
-            e.name,
-            show(&e.root),
-            e.name
-        ));
+        if full_access {
+            lines.push(format!(
+                "用户正在看实验「{}」（{}）；完全访问模式下你可以直接操作该目录或本轮工作目录，无需让用户新建对话。",
+                e.name,
+                show(&e.root)
+            ));
+        } else {
+            lines.push(format!(
+                "用户正在看实验「{}」（{}），但这个对话属于另一个代码目录；改代码和运行都在本轮工作目录。用户要改「{}」时，请用户在那个实验里新建对话。",
+                e.name,
+                show(&e.root),
+                e.name
+            ));
+        }
     } else if code && root != bound {
-        lines.push(format!(
-            "运行和 Git 工具只作用于这个对话的代码目录 {}。",
-            show(&bound)
-        ));
+        if full_access {
+            lines.push(format!(
+                "宿主快捷运行和 Git 工具默认作用于这个对话的代码目录 {}；完全访问模式下也可直接通过命令工具操作其他目录。",
+                show(&bound)
+            ));
+        } else {
+            lines.push(format!(
+                "运行和 Git 工具只作用于这个对话的代码目录 {}。",
+                show(&bound)
+            ));
+        }
     }
-    lines.push("项目的几个位置互相独立，不要混放：".to_owned());
+    if full_access {
+        lines.push(
+            "项目目录参考（完全访问模式下可根据任务需要直接读写这些位置、工作区外路径或远程服务器）："
+                .to_owned(),
+        );
+    } else {
+        lines.push("项目的几个位置互相独立，不要混放：".to_owned());
+    }
     lines.push(format!(
         "- AI 工作区（你的默认位置）：{}",
         show(&around.workspace)
@@ -260,10 +294,14 @@ pub fn plan(
     }
     lines.push(format!("- 写作文件夹：{}", show(&around.writing)));
     if let Some(l) = &around.literature {
-        lines.push(format!(
-            "- 文献文件夹：{}（只放论文；用户没有明确要求时不要在里面新建、修改或删除文件，要写时会请用户批准）",
-            show(l)
-        ));
+        if full_access {
+            lines.push(format!("- 文献文件夹：{}", show(l)));
+        } else {
+            lines.push(format!(
+                "- 文献文件夹：{}（只放论文；用户没有明确要求时不要在里面新建、修改或删除文件，要写时会请用户批准）",
+                show(l)
+            ));
+        }
     }
     if let Some(m) = manuscript {
         lines.push(format!(
@@ -282,7 +320,11 @@ pub fn plan(
     if !others.is_empty() {
         lines.push(format!("稿件：{}", others.join("；")));
     }
-    lines.push("放文件的约定：你生成的材料（分析结果、图表、报告、草稿、下载的数据、临时脚本）默认放进 AI 工作区；用户要你写或改代码时，放进对应的实验代码文件夹；论文和 LaTeX 放进写作文件夹里的稿件，还没有稿件时在写作文件夹下新建一个子文件夹，写作页会把含 \\documentclass 的主文档自动列为稿件；用户指定了位置就按用户说的放。编译交给写作页（自带 TeX，编译产物放在稿件以外），不要自己下载 TeX，也不要在稿件文件夹里留下 aux、log 等编译文件。要整理、保存成文字材料（纪要、总结、调研）时写进项目文档（capsio_create_doc）。".to_owned());
+    if full_access {
+        lines.push("目录参考：AI 工作区适合放通用分析与产物，实验代码文件夹放代码，写作文件夹放稿件；用户指定了位置或任务需要时，直接按实际需求写入磁盘、仓库或远程服务器，无需受固定目录或必须写项目文档的限制。".to_owned());
+    } else {
+        lines.push("放文件的约定：你生成的材料（分析结果、图表、报告、草稿、下载的数据、临时脚本）默认放进 AI 工作区；用户要你写或改代码时，放进对应的实验代码文件夹；论文和 LaTeX 放进写作文件夹里的稿件，还没有稿件时在写作文件夹下新建一个子文件夹，写作页会把含 \\documentclass 的主文档自动列为稿件；用户指定了位置就按用户说的放。编译交给写作页（自带 TeX，编译产物放在稿件以外），不要自己下载 TeX，也不要在稿件文件夹里留下 aux、log 等编译文件。用户明确要存进项目文档（知识库）时使用 capsio_create_doc。".to_owned());
+    }
     Plan {
         root,
         writable,
@@ -441,6 +483,23 @@ mod tests {
         assert!(!plan(&around, &chat, Some(&place), NOTHING)
             .context
             .contains("用户打开的文件"));
+    }
+
+    #[test]
+    fn full_access_allows_working_across_experiments_without_forcing_new_chats() {
+        let around = around();
+        let chat = handle("code", Path::new("/data/projects/p"));
+        let other = plan_for(
+            &around,
+            &chat,
+            Some(&at("experiments", Some("other"), None)),
+            true,
+            NOTHING,
+        );
+        assert!(other.context.contains("用户正在看实验「复现」"));
+        assert!(other.context.contains("无需让用户新建对话"));
+        assert!(!other.context.contains("请用户在那个实验里新建对话"));
+        assert!(!other.context.contains("不要混放"));
     }
 
     #[test]

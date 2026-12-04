@@ -18,7 +18,7 @@ export function PermissionMenu({
 }) {
   return (
     <>
-      <div className="sf-ai-permission-note">{t('只影响这个对话，从下一个任务起生效。')}</div>
+      <div className="sf-ai-permission-note">{t('从下一个任务起生效，并记住为新对话的默认权限。')}</div>
       {PERMISSIONS.map((item) => (
         <Button
           key={item.id}

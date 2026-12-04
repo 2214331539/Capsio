@@ -148,9 +148,9 @@
     "Edits files and runs commands in the project's folders on its own; asks only to go beyond them."
   ],
   "完全访问": ["完全访问", "Full access"],
-  "不用沙箱，可以访问工作区外的文件，不再询问。": [
-    "不用沙箱，可以访问工作区外的文件，不再询问。",
-    "No sandbox: can reach files outside the workspace and never asks."
+  "不用沙箱，可自由操作本机、工作区外文件及远程服务器，不再询问。": [
+    "不用沙箱，可自由操作本机、工作区外文件及远程服务器，不再询问。",
+    "No sandbox: can freely work across local files, paths outside the workspace, and remote servers without asking."
   ],
   "以后都允许": ["以后都允许", "Always allow"],
   "以后遇到 {pattern} 开头的命令都直接运行": [
@@ -2770,9 +2770,9 @@
     "这个连接不支持 Agent，请换用 OpenAI 兼容的连接。",
     "This connection does not support the agent. Use an OpenAI-compatible connection."
   ],
-  "只影响这个对话，从下一个任务起生效。": [
-    "只影响这个对话，从下一个任务起生效。",
-    "Applies to this chat from the next task."
+  "从下一个任务起生效，并记住为新对话的默认权限。": [
+    "从下一个任务起生效，并记住为新对话的默认权限。",
+    "Applies from the next task and becomes the default for new chats."
   ],
   "已选 {count} 字": ["已选 {count} 字", "{count} characters selected"],
   "本页没有可提取的文字": ["本页没有可提取的文字", "No extractable text on this page"],

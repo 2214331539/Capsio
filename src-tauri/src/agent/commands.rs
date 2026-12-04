@@ -229,7 +229,7 @@ pub async fn agent_start_thread(
         // A resumed thread keeps the instructions it started with in its history, along with
         // what it said because of them; tell it once what has changed since.
         if !fresh_thread
-            && domain == "code"
+            && matches!(domain, "code" | "literature")
             && earlier_instructions.is_some_and(|n| n < registry::INSTRUCTIONS)
         {
             let note = json!({"type": "message", "role": "developer",
@@ -326,16 +326,20 @@ pub async fn agent_start_turn(
         let mut input = turn_input(&text, images.unwrap_or_default())?;
         if entry.active_turn.is_some() { return Err("此会话已有任务正在运行。".into()); }
         let permission = permission.unwrap_or_default();
+        let full_access = permission == PermissionMode::Full;
         // The turn works where the person is; tools, skills and the lease stay with the chat's folder.
         let bound = std::path::Path::new(&entry.handle.cwd);
         let state = app.state::<AppState>();
         let plan = around.as_ref().filter(|_| entry.handle.domain != "inbox").map(|around| {
-            place::plan(around, &entry.handle, place.as_ref(), |path| crate::git::protect_internal_data(&state.storage, path).is_err())
+            place::plan_for(around, &entry.handle, place.as_ref(), full_access, |path| crate::git::protect_internal_data(&state.storage, path).is_err())
         });
         let root = plan.as_ref().map_or(bound, |plan| plan.root.as_path());
         let scratch = scratch::Scratch::new(&app.state::<crate::platform::data_location::DataLocation>().container, &project_id, &conversation_id)?;
         if let Some(plan) = &plan { input.push(json!({"type":"text","text":plan.context,"text_elements":[]})); }
-        input.push(json!({"type":"text","text":scratch.instruction(),"text_elements":[]}));
+        input.push(json!({"type":"text","text":scratch.instruction_for(full_access),"text_elements":[]}));
+        if full_access {
+            input.push(json!({"type":"text","text":tools::full_access_turn_note(),"text_elements":[]}));
+        }
         let input = skills::append(&mut entry.session, bound, input, skills.unwrap_or_default())?;
         if permission != PermissionMode::Full { execution::prepare(&mut entry.session, root)?; }
         entry.permission = permission;
