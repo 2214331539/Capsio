@@ -1,11 +1,14 @@
 node_modules/
 *.log
 dist/
+dist-mobile/
 .preview-data/
 .test-artifacts/
 target/
 .tauri-data/
 src-tauri/gen/
+apps/android/src-tauri/gen/
+apps/android/src-tauri/target/
 *.tsbuildinfo
 public/pdfjs/
 src-tauri/binaries/

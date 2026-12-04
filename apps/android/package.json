@@ -1,0 +1,8 @@
+{
+  "name": "capsio-mobile",
+  "private": true,
+  "version": "0.6.0-alpha.6",
+  "scripts": {
+    "tauri": "node ../../node_modules/@tauri-apps/cli/tauri.js"
+  }
+}
