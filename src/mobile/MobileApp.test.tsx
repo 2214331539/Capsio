@@ -256,6 +256,118 @@ function createMockBackend(authenticated = true): MobileBackend {
       revision: 1,
       syncState: 'synced',
     })),
+    experiments: vi.fn(async (projectId) => ({
+      projectId,
+      experiments: [
+        {
+          id: 'exp-1',
+          projectId,
+          name: '主干消融实验',
+          purpose: '验证稀疏注意力吞吐',
+          updatedAt: '2026-12-06T08:00:00Z',
+          runCount: 2,
+        },
+      ],
+      runs: [
+        {
+          id: 'run-1',
+          projectId,
+          experimentId: 'exp-1',
+          name: 'epoch-30-sparse',
+          status: 'completed',
+          model: 'Qwen2.5-VL-7B',
+          dataset: 'MementoBench',
+          branch: 'main',
+          gitCommit: '8abf357',
+          exitCode: 0,
+          metrics: [
+            { name: 'accuracy', value: '0.892' },
+            { name: 'fps', value: '24.5' },
+          ],
+          notes: '显存降低 31%',
+          startedAt: '2026-12-06T07:00:00Z',
+          endedAt: '2026-12-06T08:00:00Z',
+          updatedAt: '2026-12-06T08:00:00Z',
+        },
+        {
+          id: 'run-2',
+          projectId,
+          experimentId: 'exp-1',
+          name: 'ablation-no-cache',
+          status: 'running',
+          model: 'Qwen2.5-VL-7B',
+          dataset: 'MementoBench',
+          branch: 'feat/cache',
+          gitCommit: 'fcb13fa',
+          exitCode: null,
+          metrics: [],
+          notes: null,
+          startedAt: '2026-12-06T09:00:00Z',
+          endedAt: null,
+          updatedAt: '2026-12-06T09:00:00Z',
+        },
+      ],
+    })),
+    radarFeed: vi.fn(async (projectId, query) => ({
+      projectId,
+      query: query ?? 'streaming video memory',
+      refreshedAt: '2026-12-06T09:00:00Z',
+      items: [
+        {
+          id: 'arxiv:2602.01234',
+          title: 'Proactive Memory for Long-Horizon Video',
+          authors: ['Alice Zhang', 'Bob Li'],
+          abstractText: 'A memory-efficient framework for streaming video reasoning.',
+          published: '2026-02-10',
+          venue: 'ICLR 2026',
+          doi: '10.48550/arxiv.2602.01234',
+          arxivId: '2602.01234',
+          url: 'https://arxiv.org/abs/2602.01234',
+          pdfUrl: 'https://arxiv.org/pdf/2602.01234.pdf',
+          citations: 14,
+          topic: 'Multimodal Video',
+          saved: false,
+        },
+      ],
+    })),
+    dismissRadarPaper: vi.fn(async () => {}),
+    saveRadarPaper: vi.fn(async (projectId, _f, _id, _url, title) => ({
+      projectId,
+      path: `${title ?? 'paper'}.pdf`,
+      fingerprint: 'f'.repeat(64),
+      revision: 1,
+      syncState: 'synced',
+    })),
+    pinFolder: vi.fn(async () => ({
+      total: 1,
+      downloaded: 1,
+      alreadyCached: 0,
+      failed: 0,
+      totalBytes: 2_400_000,
+      errors: [],
+    })),
+    unpinFolder: vi.fn(async () => 1),
+    precacheRecent: vi.fn(async () => ({
+      total: 2,
+      downloaded: 1,
+      alreadyCached: 1,
+      failed: 0,
+      totalBytes: 1_200_000,
+      errors: [],
+    })),
+    checkUpdate: vi.fn(async () => ({
+      currentVersion: '0.6.0-alpha.6',
+      latestVersion: '0.6.0-alpha.6',
+      minimumVersion: null,
+      updateAvailable: false,
+      updateRequired: false,
+      downloadUrl: null,
+      releaseNotes: null,
+      publishedAt: null,
+      sha256: null,
+      checkedAt: '2026-12-06T09:00:00Z',
+    })),
+    openExternalUrl: vi.fn(async () => {}),
   };
 }
 
@@ -400,4 +512,75 @@ it('displays outbox sync conflicts and resolves them interactively', async () =>
 
   await user.click(screen.getByRole('button', { name: '保留双方副本' }));
   await waitFor(() => expect(backend.resolveConflict).toHaveBeenCalledWith(42, 'keep_both'));
+});
+
+it('browses daily radar recommendations, saves papers, and inspects read-only experiment runs', async () => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+  const backend = createMockBackend(true);
+  const user = userEvent.setup();
+  render(<MobileApp backend={backend} />);
+
+  expect(await screen.findByText('Attention Is All You Need')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '发现' }));
+
+  expect(await screen.findByText('Proactive Memory for Long-Horizon Video')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '收藏入库' }));
+  await waitFor(() =>
+    expect(backend.saveRadarPaper).toHaveBeenCalledWith(
+      'p1',
+      '',
+      'arxiv:2602.01234',
+      'https://arxiv.org/pdf/2602.01234.pdf',
+      'Proactive Memory for Long-Horizon Video',
+    ),
+  );
+
+  await user.click(screen.getByRole('tab', { name: /实验看板/ }));
+  expect(await screen.findByText('epoch-30-sparse')).toBeTruthy();
+  expect(screen.getByText('0.892')).toBeTruthy();
+  expect(screen.getByText('ablation-no-cache')).toBeTruthy();
+
+  await user.click(screen.getByRole('button', { name: '运行中' }));
+  expect(screen.getByText('ablation-no-cache')).toBeTruthy();
+  expect(screen.queryByText('epoch-30-sparse')).toBeNull();
+});
+
+it('caches entire folders offline, toggles Wi-Fi precache, and shows in-app APK update prompt', async () => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+  const backend = createMockBackend(true);
+  vi.mocked(backend.checkUpdate).mockResolvedValue({
+    currentVersion: '0.6.0-alpha.6',
+    latestVersion: '0.6.0-alpha.7',
+    minimumVersion: null,
+    updateAvailable: true,
+    updateRequired: false,
+    downloadUrl: 'https://capsio.cloud/downloads/Capsio_0.6.0-alpha.7_android_arm64_release.apk',
+    releaseNotes: '新增每日推荐流与正式签名 Release APK',
+    publishedAt: '2026-12-06T12:00:00Z',
+    sha256: 'a'.repeat(64),
+    checkedAt: '2026-12-06T12:05:00Z',
+  });
+  const user = userEvent.setup();
+  render(<MobileApp backend={backend} />);
+
+  expect(await screen.findByText(/发现 Capsio 新版本 0\.6\.0-alpha\.7/)).toBeTruthy();
+
+  // Select Core folder and batch-pin it offline
+  await user.click(await screen.findByRole('button', { name: 'Core' }));
+  await user.click(screen.getByRole('button', { name: '整文件夹离线缓存' }));
+  await waitFor(() => expect(backend.pinFolder).toHaveBeenCalledWith('p1', 'Core', true));
+
+  // Switch to Profile: toggle Wi-Fi precache, run precache, and tap APK download
+  await user.click(screen.getByRole('button', { name: '我的' }));
+  const wifiSwitch = await screen.findByRole('checkbox', { name: '仅在 Wi-Fi 下自动预缓存最近论文' });
+  await user.click(wifiSwitch);
+  expect((wifiSwitch as HTMLInputElement).checked).toBe(true);
+
+  await user.click(screen.getByRole('button', { name: '立即预缓存最近 10 篇论文' }));
+  await waitFor(() => expect(backend.precacheRecent).toHaveBeenCalledWith('p1', 10, 120));
+
+  await user.click(screen.getByRole('button', { name: '下载新版 APK' }));
+  expect(backend.openExternalUrl).toHaveBeenCalledWith(
+    'https://capsio.cloud/downloads/Capsio_0.6.0-alpha.7_android_arm64_release.apk',
+  );
 });

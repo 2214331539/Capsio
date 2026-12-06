@@ -4,18 +4,21 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import { errorMessage } from '../../domain/errors';
 import {
   nativeMobile,
+  type MobileAppUpdateInfo,
   type MobileAuthSession,
   type MobileBackend,
   type MobileCacheStats,
   type MobileCloudProject,
   type MobileConflictStrategy,
   type MobileDocSummary,
+  type MobileExperimentBoard,
   type MobileModelCatalog,
   type MobileOutboxItem,
   type MobilePaper,
@@ -25,12 +28,25 @@ import {
 import { readStorage, writeStorage } from '../../platform/storage';
 
 const LAST_PROJECT_KEY = 'capsio.mobile.lastProjectId';
+const WIFI_PRECACHE_KEY = 'capsio.mobile.wifiPrecache';
+
+type NetworkInfo = { type?: string; saveData?: boolean };
+
+/** Detects unmetered Wi-Fi / Ethernet when the Android WebView exposes Network Information API. */
+export function isUnmeteredWifi(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const conn = (navigator as Navigator & { connection?: NetworkInfo }).connection;
+  if (!conn) return false;
+  if (conn.saveData) return false;
+  return conn.type === 'wifi' || conn.type === 'ethernet';
+}
 
 export type MobileContextValue = {
   backend: MobileBackend;
   session: MobileAuthSession | null;
   loading: boolean;
   syncing: boolean;
+  precaching: boolean;
   error: string;
   notice: string;
   projects: MobileCloudProject[];
@@ -38,13 +54,17 @@ export type MobileContextValue = {
   activeProject: MobileCloudProject | null;
   papers: MobilePaper[];
   docs: MobileDocSummary[];
+  experiments: MobileExperimentBoard | null;
   cacheStats: MobileCacheStats | null;
   models: MobileModelCatalog | null;
   lastSync: MobileSyncSummary | null;
   outbox: MobileOutboxItem[];
   pendingShare: MobilePendingShare | null;
+  updateInfo: MobileAppUpdateInfo | null;
+  wifiPrecache: boolean;
   clearMessage(): void;
   setActiveProjectId(id: string): void;
+  setWifiPrecache(enabled: boolean): void;
   refreshSession(): Promise<void>;
   onSignedIn(session: MobileAuthSession): Promise<void>;
   signOut(): Promise<void>;
@@ -56,6 +76,8 @@ export type MobileContextValue = {
   resolveConflict(outboxId: number, strategy: MobileConflictStrategy): Promise<void>;
   checkPendingShare(): Promise<void>;
   dismissPendingShare(): Promise<void>;
+  runPrecache(force?: boolean): Promise<void>;
+  checkForUpdates(silent?: boolean): Promise<MobileAppUpdateInfo | null>;
   ensureModels(): Promise<MobileModelCatalog | null>;
 };
 
@@ -71,6 +93,7 @@ export function MobileProvider({
   const [session, setSession] = useState<MobileAuthSession | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [precaching, setPrecaching] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [projects, setProjects] = useState<MobileCloudProject[]>([]);
@@ -79,11 +102,17 @@ export function MobileProvider({
   );
   const [papers, setPapers] = useState<MobilePaper[]>([]);
   const [docs, setDocs] = useState<MobileDocSummary[]>([]);
+  const [experiments, setExperiments] = useState<MobileExperimentBoard | null>(null);
   const [cacheStats, setCacheStats] = useState<MobileCacheStats | null>(null);
   const [models, setModels] = useState<MobileModelCatalog | null>(null);
   const [lastSync, setLastSync] = useState<MobileSyncSummary | null>(null);
   const [outbox, setOutbox] = useState<MobileOutboxItem[]>([]);
   const [pendingShare, setPendingShare] = useState<MobilePendingShare | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<MobileAppUpdateInfo | null>(null);
+  const [wifiPrecache, setWifiPrecacheState] = useState<boolean>(
+    () => readStorage(WIFI_PRECACHE_KEY) === '1',
+  );
+  const autoPrecachedProjects = useRef<Set<string>>(new Set());
 
   const clearMessage = useCallback(() => {
     setError('');
@@ -93,6 +122,11 @@ export function MobileProvider({
   const setActiveProjectId = useCallback((id: string) => {
     setActiveProjectIdState(id);
     writeStorage(LAST_PROJECT_KEY, id);
+  }, []);
+
+  const setWifiPrecache = useCallback((enabled: boolean) => {
+    setWifiPrecacheState(enabled);
+    writeStorage(WIFI_PRECACHE_KEY, enabled ? '1' : '0');
   }, []);
 
   const refreshCacheStats = useCallback(async () => {
@@ -129,23 +163,78 @@ export function MobileProvider({
     }
   }, [backend]);
 
+  const checkForUpdates = useCallback(
+    async (silent = false) => {
+      try {
+        const info = await backend.checkUpdate();
+        setUpdateInfo(info);
+        if (!silent) {
+          if (info.updateAvailable && info.latestVersion) {
+            setNotice(`发现新版本 ${info.latestVersion}`);
+          } else {
+            setNotice(`当前已是最新版本（${info.currentVersion}）`);
+          }
+        }
+        return info;
+      } catch (reason) {
+        if (!silent) setError(errorMessage(reason));
+        return null;
+      }
+    },
+    [backend],
+  );
+
   const refreshProjectContent = useCallback(
     async (targetId?: string | null) => {
       const id = targetId ?? activeProjectId;
       if (!id) {
         setPapers([]);
         setDocs([]);
+        setExperiments(null);
         return;
       }
       try {
-        const [nextPapers, nextDocs] = await Promise.all([backend.papers(id), backend.docs(id)]);
+        const [nextPapers, nextDocs, nextExp] = await Promise.all([
+          backend.papers(id),
+          backend.docs(id),
+          backend.experiments(id).catch(() => ({ projectId: id, experiments: [], runs: [] })),
+        ]);
         setPapers(nextPapers);
         setDocs(nextDocs);
+        setExperiments(nextExp);
       } catch (reason) {
         setError(errorMessage(reason));
       }
     },
     [activeProjectId, backend],
+  );
+
+  const runPrecache = useCallback(
+    async (force = false) => {
+      if (!activeProjectId || precaching) return;
+      if (!force && !isUnmeteredWifi()) return;
+      setPrecaching(true);
+      if (force) setError('');
+      try {
+        const outcome = await backend.precacheRecent(activeProjectId, 10, 120);
+        await Promise.all([refreshProjectContent(activeProjectId), refreshCacheStats()]);
+        if (force) {
+          if (outcome.downloaded > 0) {
+            const mb = (outcome.totalBytes / (1024 * 1024)).toFixed(1);
+            setNotice(`已预缓存 ${outcome.downloaded} 篇最新论文（${mb} MB）`);
+          } else if (outcome.alreadyCached > 0) {
+            setNotice(`最近 ${outcome.alreadyCached} 篇论文均已缓存到本地`);
+          } else {
+            setNotice('当前项目暂无可预缓存的论文');
+          }
+        }
+      } catch (reason) {
+        if (force) setError(errorMessage(reason));
+      } finally {
+        setPrecaching(false);
+      }
+    },
+    [activeProjectId, backend, precaching, refreshCacheStats, refreshProjectContent],
   );
 
   const loadCachedProjects = useCallback(async () => {
@@ -192,6 +281,20 @@ export function MobileProvider({
             );
           }
         }
+        if (
+          wifiPrecache &&
+          target &&
+          isUnmeteredWifi() &&
+          !autoPrecachedProjects.current.has(target)
+        ) {
+          autoPrecachedProjects.current.add(target);
+          void backend
+            .precacheRecent(target, 8, 120)
+            .then(async () => {
+              await Promise.all([refreshProjectContent(target), refreshCacheStats()]);
+            })
+            .catch(() => {});
+        }
       } catch (reason) {
         setError(errorMessage(reason));
       } finally {
@@ -206,6 +309,7 @@ export function MobileProvider({
       refreshOutbox,
       refreshProjectContent,
       syncing,
+      wifiPrecache,
     ],
   );
 
@@ -251,6 +355,7 @@ export function MobileProvider({
       if (next.authenticated) {
         const list = await loadCachedProjects();
         await Promise.all([refreshCacheStats(), refreshOutbox(), checkPendingShare()]);
+        void checkForUpdates(true);
         if (list.length === 0) {
           void backend
             .syncAll()
@@ -270,6 +375,7 @@ export function MobileProvider({
     }
   }, [
     backend,
+    checkForUpdates,
     checkPendingShare,
     loadCachedProjects,
     refreshCacheStats,
@@ -287,15 +393,18 @@ export function MobileProvider({
     }
   }, [session?.authenticated, activeProjectId, refreshProjectContent]);
 
-  // Auto-retry pending Outbox entries when connectivity comes back online.
+  // Auto-retry pending Outbox entries and trigger Wi-Fi pre-cache when connectivity returns.
   useEffect(() => {
     if (!session?.authenticated) return;
     const handleOnline = () => {
       void flushOutboxNow();
+      if (wifiPrecache && isUnmeteredWifi()) {
+        void runPrecache(false);
+      }
     };
     window.addEventListener('online', handleOnline);
     return () => window.removeEventListener('online', handleOnline);
-  }, [flushOutboxNow, session?.authenticated]);
+  }, [flushOutboxNow, runPrecache, session?.authenticated, wifiPrecache]);
 
   // Detect incoming Android ACTION_SEND Share Intents immediately on event or resume.
   useEffect(() => {
@@ -319,8 +428,9 @@ export function MobileProvider({
       setNotice('登录成功，正在同步云端项目…');
       await syncNow(false);
       await checkPendingShare();
+      void checkForUpdates(true);
     },
-    [checkPendingShare, syncNow],
+    [checkForUpdates, checkPendingShare, syncNow],
   );
 
   const signOut = useCallback(async () => {
@@ -330,6 +440,7 @@ export function MobileProvider({
     setProjects([]);
     setPapers([]);
     setDocs([]);
+    setExperiments(null);
     setOutbox([]);
     setPendingShare(null);
     setModels(null);
@@ -360,6 +471,7 @@ export function MobileProvider({
       session,
       loading,
       syncing,
+      precaching,
       error,
       notice,
       projects,
@@ -367,13 +479,17 @@ export function MobileProvider({
       activeProject,
       papers,
       docs,
+      experiments,
       cacheStats,
       models,
       lastSync,
       outbox,
       pendingShare,
+      updateInfo,
+      wifiPrecache,
       clearMessage,
       setActiveProjectId,
+      setWifiPrecache,
       refreshSession,
       onSignedIn,
       signOut,
@@ -385,6 +501,8 @@ export function MobileProvider({
       resolveConflict,
       checkPendingShare,
       dismissPendingShare,
+      runPrecache,
+      checkForUpdates,
       ensureModels,
     }),
     [
@@ -392,6 +510,7 @@ export function MobileProvider({
       session,
       loading,
       syncing,
+      precaching,
       error,
       notice,
       projects,
@@ -399,13 +518,17 @@ export function MobileProvider({
       activeProject,
       papers,
       docs,
+      experiments,
       cacheStats,
       models,
       lastSync,
       outbox,
       pendingShare,
+      updateInfo,
+      wifiPrecache,
       clearMessage,
       setActiveProjectId,
+      setWifiPrecache,
       refreshSession,
       onSignedIn,
       signOut,
@@ -417,6 +540,8 @@ export function MobileProvider({
       resolveConflict,
       checkPendingShare,
       dismissPendingShare,
+      runPrecache,
+      checkForUpdates,
       ensureModels,
     ],
   );

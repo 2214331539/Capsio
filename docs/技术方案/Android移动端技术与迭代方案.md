@@ -110,7 +110,8 @@ flowchart TB
 - [x] PDF 可选文本层与长按划词底栏（PC/Zotero 兼容 5 色高亮与跨译文锚点同步 + 移动端轻量划词快译 + 划词直问 AI + 双指捏合缩放 + 笔记/高亮双标签抽屉）
 - [x] 离线 Outbox 自动重试队列（断网自动本地暂存、联网 `online` 自动重推、高亮自动按 ID 合并、笔记/文档冲突解决双栏预览与「保留双方副本 / 本机覆盖 / 采用云端」交互）
 
-### Phase 3 — 科研伴侣生态与分发（下一阶段）
-- [ ] 每日推荐流同步浏览与收藏入库、实验状态只读看板
-- [ ] 整文件夹离线打包缓存、Wi-Fi 预缓存
-- [ ] 正式签名 Release APK 自动构建脚本 + 应用内新版本检测更新提示
+### Phase 3 — 科研伴侣生态与分发（已完成）
+- [x] 每日推荐流同步浏览与收藏入库（接入 `capsio.cloud/v1/openalex/works` 代理与公共兜底、基于项目元数据/文献库自动推导主题关键词、本地 SQLite 日缓存、1 键收藏入库同步 PC 自动翻译与 AI 速读）
+- [x] 实验状态只读看板（消费 `experiment` / `run` 同步实体，统计总览、按实验/状态筛选、展示模型/数据集/Git 分支提交与多指标卡片）
+- [x] 整文件夹离线打包缓存（文献页支持整文件夹/整项目一键固定离线与取消固定）与 Wi-Fi 预缓存（支持仅 Wi-Fi 自动预缓存开关 + 手动预缓存最近论文）
+- [x] 正式签名 Release APK 自动构建脚本（`apps/android/native/build.gradle.kts` + `pnpm android:keygen` + `pnpm android:build`，支持 `keystore.properties` / 环境变量、`apksigner verify` 验签、自动输出 `.sha256` 与 `android-latest.json`）与应用内新版本检测更新提示（同时检查 `android-latest.json` 与 `/v1/client-policy`）

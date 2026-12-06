@@ -1,5 +1,15 @@
 import { useState } from 'react';
-import { AlertTriangle, Clock, HardDrive, LogOut, RefreshCw, Trash2, UserRound } from 'lucide-react';
+import {
+  AlertTriangle,
+  Clock,
+  Download,
+  HardDrive,
+  LogOut,
+  RefreshCw,
+  Trash2,
+  UserRound,
+  Wifi,
+} from 'lucide-react';
 import { t } from '../../i18n';
 import {
   setPreferences,
@@ -27,11 +37,18 @@ export function MobileProfile({ onOpenOutbox }: { onOpenOutbox?(): void }) {
     backend,
     session,
     projects,
+    activeProjectId,
     syncing,
+    precaching,
     syncNow,
     lastSync,
     cacheStats,
     outbox,
+    updateInfo,
+    wifiPrecache,
+    setWifiPrecache,
+    runPrecache,
+    checkForUpdates,
     flushOutboxNow,
     refreshCacheStats,
     refreshProjectContent,
@@ -40,6 +57,7 @@ export function MobileProfile({ onOpenOutbox }: { onOpenOutbox?(): void }) {
   const prefs = usePreferences();
   const [clearing, setClearing] = useState(false);
   const [flushing, setFlushing] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   const pendingCount = outbox.filter((item) => item.status !== 'conflict').length;
   const conflictCount = outbox.filter((item) => item.status === 'conflict').length;
@@ -61,6 +79,15 @@ export function MobileProfile({ onOpenOutbox }: { onOpenOutbox?(): void }) {
       await refreshProjectContent();
     } finally {
       setClearing(false);
+    }
+  }
+
+  async function handleCheckUpdate() {
+    setCheckingUpdate(true);
+    try {
+      await checkForUpdates(false);
+    } finally {
+      setCheckingUpdate(false);
     }
   }
 
@@ -103,7 +130,7 @@ export function MobileProfile({ onOpenOutbox }: { onOpenOutbox?(): void }) {
             </button>
           </div>
           <p className="cm-muted-line">
-            {t('已关联 {count} 个云端项目 · 仅同步文献、译文、高亮、笔记与文档元数据。', {
+            {t('已关联 {count} 个云端项目 · 仅同步文献、译文、高亮、笔记、实验与文档元数据。', {
               count: projects.length,
             })}
           </p>
@@ -163,7 +190,7 @@ export function MobileProfile({ onOpenOutbox }: { onOpenOutbox?(): void }) {
         <section className="cm-card">
           <div className="cm-card-head">
             <h3>
-              <HardDrive size={15} aria-hidden="true" /> {t('离线缓存（按需下载）')}
+              <HardDrive size={15} aria-hidden="true" /> {t('离线缓存与 Wi-Fi 预缓存')}
             </h3>
           </div>
           <p className="cm-muted-line">
@@ -171,6 +198,32 @@ export function MobileProfile({ onOpenOutbox }: { onOpenOutbox?(): void }) {
               ? `${formatBytes(cacheStats.totalBytes)} / ${formatBytes(cacheStats.limitBytes)} · ${cacheStats.itemCount} 项（已固定 ${formatBytes(cacheStats.pinnedBytes)}）`
               : t('PDF 仅在阅读或固定离线时下载，自动按最近使用管理空间。')}
           </p>
+
+          <label className="cm-toggle-row">
+            <span className="cm-toggle-label">
+              <Wifi size={15} aria-hidden="true" />
+              <span>{t('仅在 Wi-Fi 下自动预缓存最近论文')}</span>
+            </span>
+            <input
+              type="checkbox"
+              aria-label={t('仅在 Wi-Fi 下自动预缓存最近论文')}
+              checked={wifiPrecache}
+              onChange={(e) => setWifiPrecache(e.target.checked)}
+            />
+          </label>
+
+          {activeProjectId ? (
+            <button
+              type="button"
+              className="cm-btn-secondary"
+              disabled={precaching}
+              onClick={() => void runPrecache(true)}
+            >
+              <Wifi size={14} className={precaching ? 'cm-spin' : undefined} />
+              <span>{precaching ? t('正在预缓存最近论文…') : t('立即预缓存最近 10 篇论文')}</span>
+            </button>
+          ) : null}
+
           <div className="cm-button-pair">
             <button
               type="button"
@@ -222,6 +275,48 @@ export function MobileProfile({ onOpenOutbox }: { onOpenOutbox?(): void }) {
             <option value="zh-CN">简体中文</option>
             <option value="en">English</option>
           </select>
+        </section>
+
+        <section className="cm-card">
+          <div className="cm-card-head">
+            <h3>{t('版本与更新')}</h3>
+            <button
+              type="button"
+              className="cm-btn-secondary cm-btn-compact"
+              disabled={checkingUpdate}
+              onClick={() => void handleCheckUpdate()}
+            >
+              <RefreshCw size={14} className={checkingUpdate ? 'cm-spin' : undefined} />
+              <span>{checkingUpdate ? t('检查中…') : t('检查更新')}</span>
+            </button>
+          </div>
+          <p className="cm-muted-line">
+            {t('当前版本：Capsio Android {version}', {
+              version: updateInfo?.currentVersion ?? '0.6.0-alpha.6',
+            })}
+          </p>
+          {updateInfo?.updateAvailable ? (
+            <div className="cm-update-box">
+              <strong>
+                {t('发现新版本：{version}', {
+                  version: updateInfo.latestVersion ?? updateInfo.minimumVersion ?? '',
+                })}
+              </strong>
+              {updateInfo.releaseNotes ? <p>{updateInfo.releaseNotes}</p> : null}
+              {updateInfo.downloadUrl ? (
+                <button
+                  type="button"
+                  className="cm-btn-primary"
+                  onClick={() => void backend.openExternalUrl(updateInfo.downloadUrl!)}
+                >
+                  <Download size={15} />
+                  <span>{t('下载新版 APK')}</span>
+                </button>
+              ) : null}
+            </div>
+          ) : updateInfo ? (
+            <p className="cm-muted-line">{t('已是最新版本。')}</p>
+          ) : null}
         </section>
 
         <p className="cm-version-foot">Capsio Mobile · Android 0.6.0-alpha.6</p>

@@ -51,9 +51,49 @@ export function MobileLiterature({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [linkImportOpen, setLinkImportOpen] = useState(false);
   const [busyPath, setBusyPath] = useState<string | null>(null);
+  const [folderCaching, setFolderCaching] = useState(false);
+  const [folderStatus, setFolderStatus] = useState('');
   const [uploading, setUploading] = useState(false);
   const [actionError, setActionError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const folderPapers = useMemo(() => {
+    if (!selectedFolder) return papers;
+    return papers.filter(
+      (p) => p.folder === selectedFolder || p.folder.startsWith(`${selectedFolder}/`),
+    );
+  }, [papers, selectedFolder]);
+  const allFolderPinned =
+    folderPapers.length > 0 && folderPapers.every((paper) => paper.pinned);
+
+  async function toggleFolderOffline() {
+    if (!activeProjectId || folderCaching || folderPapers.length === 0) return;
+    setFolderCaching(true);
+    setActionError('');
+    setFolderStatus('');
+    try {
+      if (allFolderPinned) {
+        const count = await backend.unpinFolder(activeProjectId, selectedFolder);
+        setFolderStatus(t('已取消 {count} 篇论文的离线固定', { count }));
+      } else {
+        const result = await backend.pinFolder(activeProjectId, selectedFolder, true);
+        const mb = (result.totalBytes / (1024 * 1024)).toFixed(1);
+        setFolderStatus(
+          t('已离线缓存 {done}/{total} 篇（{size} MB）', {
+            done: result.downloaded + result.alreadyCached,
+            total: result.total,
+            size: mb,
+          }),
+        );
+        if (result.errors.length > 0) setActionError(result.errors.slice(0, 2).join('；'));
+      }
+      await Promise.all([refreshProjectContent(activeProjectId), refreshCacheStats()]);
+    } catch (reason) {
+      setActionError(errorMessage(reason));
+    } finally {
+      setFolderCaching(false);
+    }
+  }
 
   const folders = useMemo(() => {
     const set = new Set<string>();
@@ -223,12 +263,50 @@ export function MobileLiterature({
             key={folder}
             type="button"
             className={`cm-chip${selectedFolder === folder ? ' is-active' : ''}`}
-            onClick={() => setSelectedFolder(selectedFolder === folder ? '' : folder)}
+            onClick={() => {
+              setSelectedFolder(selectedFolder === folder ? '' : folder);
+              setFolderStatus('');
+            }}
           >
             {folder}
           </button>
         ))}
       </div>
+
+      {activeProjectId && folderPapers.length > 0 ? (
+        <div className="cm-folder-bar">
+          <span className="truncate">
+            {folderStatus ||
+              (selectedFolder
+                ? t('文件夹「{name}」· {count} 篇', {
+                    name: selectedFolder,
+                    count: folderPapers.length,
+                  })
+                : t('当前项目共 {count} 篇论文', { count: folderPapers.length }))}
+          </span>
+          <button
+            type="button"
+            className="cm-btn-secondary cm-btn-compact"
+            disabled={folderCaching}
+            onClick={() => void toggleFolderOffline()}
+          >
+            {folderCaching ? (
+              <RefreshCw size={13} className="cm-spin" />
+            ) : (
+              <CloudDownload size={13} />
+            )}
+            <span>
+              {folderCaching
+                ? t('缓存中…')
+                : allFolderPinned
+                  ? t('取消整组固定')
+                  : selectedFolder
+                    ? t('整文件夹离线缓存')
+                    : t('整项目离线缓存')}
+            </span>
+          </button>
+        </div>
+      ) : null}
 
       {actionError ? (
         <div className="cm-inline-alert" role="alert">

@@ -21,6 +21,8 @@
     "build": "tsc --noEmit && vite build",
     "build:mobile": "node scripts/prepare-pdf.mjs && tsc --noEmit && vite build --config vite.mobile.config.ts",
     "android:init": "node scripts/android-build.mjs init",
+    "android:keygen": "node scripts/android-build.mjs keygen",
+    "android:debug": "node scripts/android-build.mjs build --debug",
     "android:build": "node scripts/android-build.mjs build",
     "preview": "vite preview",
     "tauri": "tauri",

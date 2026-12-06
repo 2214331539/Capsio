@@ -1,14 +1,15 @@
 import type { ReactNode } from 'react';
-import { BookOpen, FileText, RefreshCw, Sparkles, UserRound } from 'lucide-react';
+import { BookOpen, Compass, FileText, RefreshCw, Sparkles, UserRound } from 'lucide-react';
 import { BrandMark } from '../../components/layout/BrandMark';
 import { t } from '../../i18n';
 import type { ViewportMode } from '../hooks/useViewportMode';
 import { useMobileApp } from '../state/MobileContext';
 
-export type MobileTabId = 'literature' | 'documents' | 'assistant' | 'profile';
+export type MobileTabId = 'literature' | 'discover' | 'documents' | 'assistant' | 'profile';
 
 const TABS: { id: MobileTabId; label: string; icon: typeof BookOpen }[] = [
   { id: 'literature', label: '文献', icon: BookOpen },
+  { id: 'discover', label: '发现', icon: Compass },
   { id: 'documents', label: '文档', icon: FileText },
   { id: 'assistant', label: 'AI 助手', icon: Sparkles },
   { id: 'profile', label: '我的', icon: UserRound },
@@ -31,10 +32,13 @@ export function MobileShell({
     setActiveProjectId,
     syncing,
     syncNow,
+    outbox,
+    updateInfo,
     error,
     notice,
     clearMessage,
   } = useMobileApp();
+  const profileBadge = outbox.length > 0 || !!updateInfo?.updateAvailable;
 
   const isSidebarLayout = viewport !== 'phone';
 
@@ -122,6 +126,7 @@ export function MobileShell({
                 onClick={() => onSelectTab(id)}
               >
                 <Icon size={20} strokeWidth={activeTab === id ? 2.1 : 1.7} aria-hidden="true" />
+                {id === 'profile' && profileBadge ? <span className="cm-tab-dot" aria-hidden="true" /> : null}
                 <span>{t(label)}</span>
               </button>
             ))}

@@ -175,6 +175,89 @@ export type MobileUploadOutcome = {
   syncState?: 'synced' | 'pending' | 'conflict' | string;
 };
 
+export type MobileMetricPoint = {
+  name: string;
+  value: string;
+};
+
+export type MobileExperiment = {
+  id: string;
+  projectId: string;
+  name: string;
+  purpose: string;
+  updatedAt: string | null;
+  runCount: number;
+};
+
+export type MobileRun = {
+  id: string;
+  projectId: string;
+  experimentId: string | null;
+  name: string;
+  status: string;
+  model: string | null;
+  dataset: string | null;
+  branch: string | null;
+  gitCommit: string | null;
+  exitCode: number | null;
+  metrics: MobileMetricPoint[];
+  notes: string | null;
+  startedAt: string | null;
+  endedAt: string | null;
+  updatedAt: string | null;
+};
+
+export type MobileExperimentBoard = {
+  projectId: string;
+  experiments: MobileExperiment[];
+  runs: MobileRun[];
+};
+
+export type MobileRadarPaper = {
+  id: string;
+  title: string;
+  authors: string[];
+  abstractText: string;
+  published: string | null;
+  venue: string | null;
+  doi: string | null;
+  arxivId: string | null;
+  url: string;
+  pdfUrl: string | null;
+  citations: number | null;
+  topic: string | null;
+  saved: boolean;
+};
+
+export type MobileRadarFeed = {
+  projectId: string;
+  query: string;
+  refreshedAt: string;
+  items: MobileRadarPaper[];
+};
+
+export type MobileBatchCacheOutcome = {
+  total: number;
+  downloaded: number;
+  alreadyCached: number;
+  failed: number;
+  totalBytes: number;
+  errors: string[];
+};
+
+export type MobileAppUpdateInfo = {
+  currentVersion: string;
+  latestVersion: string | null;
+  minimumVersion: string | null;
+  updateAvailable: boolean;
+  updateRequired: boolean;
+  downloadUrl: string | null;
+  releaseNotes: string | null;
+  publishedAt: string | null;
+  sha256: string | null;
+  checkedAt: string;
+};
+
 export interface MobileBackend {
   session(): Promise<MobileAuthSession>;
   setEndpoint(endpoint: string): Promise<MobileAuthSession>;
@@ -243,6 +326,29 @@ export interface MobileBackend {
     fileId: string,
     filename: string,
   ): Promise<MobileUploadOutcome>;
+  experiments(projectId: string): Promise<MobileExperimentBoard>;
+  radarFeed(projectId: string, query?: string, forceRefresh?: boolean): Promise<MobileRadarFeed>;
+  dismissRadarPaper(projectId: string, workId: string): Promise<void>;
+  saveRadarPaper(
+    projectId: string,
+    folder: string,
+    workId: string,
+    paperUrl: string,
+    titleHint?: string,
+  ): Promise<MobileUploadOutcome>;
+  pinFolder(
+    projectId: string,
+    folder: string,
+    includeTranslations?: boolean,
+  ): Promise<MobileBatchCacheOutcome>;
+  unpinFolder(projectId: string, folder: string): Promise<number>;
+  precacheRecent(
+    projectId: string,
+    maxPapers?: number,
+    maxMb?: number,
+  ): Promise<MobileBatchCacheOutcome>;
+  checkUpdate(manifestUrl?: string): Promise<MobileAppUpdateInfo>;
+  openExternalUrl(url: string): Promise<void>;
 }
 
 function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -312,4 +418,31 @@ export const nativeMobile: MobileBackend = {
   dismissPendingShare: () => call('mobile_dismiss_pending_share'),
   importSharedPdf: (projectId, folder, fileId, filename) =>
     call('mobile_import_shared_pdf', { projectId, folder, fileId, filename }),
+  experiments: (projectId) => call('mobile_experiments', { projectId }),
+  radarFeed: (projectId, query, forceRefresh = false) =>
+    call('mobile_radar_feed', { projectId, query: query ?? null, forceRefresh }),
+  dismissRadarPaper: (projectId, workId) =>
+    call('mobile_dismiss_radar_paper', { projectId, workId }),
+  saveRadarPaper: (projectId, folder, workId, paperUrl, titleHint) =>
+    call('mobile_save_radar_paper', {
+      projectId,
+      folder,
+      workId,
+      paperUrl,
+      titleHint: titleHint ?? null,
+    }),
+  pinFolder: (projectId, folder, includeTranslations = true) =>
+    call('mobile_pin_folder', { projectId, folder, includeTranslations }),
+  unpinFolder: (projectId, folder) => call('mobile_unpin_folder', { projectId, folder }),
+  precacheRecent: (projectId, maxPapers = 10, maxMb = 120) =>
+    call('mobile_precache_recent', { projectId, maxPapers, maxMb }),
+  checkUpdate: (manifestUrl) =>
+    call('mobile_check_update', { manifestUrl: manifestUrl ?? null }),
+  openExternalUrl: async (url) => {
+    if (isTauri()) {
+      await call('mobile_open_url', { url });
+    } else if (typeof window !== 'undefined') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  },
 };

@@ -241,3 +241,103 @@ pub struct UploadOutcome {
     #[serde(default = "default_sync_state")]
     pub sync_state: String,
 }
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MetricPoint {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MobileExperiment {
+    pub id: String,
+    pub project_id: String,
+    pub name: String,
+    pub purpose: String,
+    pub updated_at: Option<String>,
+    pub run_count: usize,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MobileRun {
+    pub id: String,
+    pub project_id: String,
+    pub experiment_id: Option<String>,
+    pub name: String,
+    pub status: String,
+    pub model: Option<String>,
+    pub dataset: Option<String>,
+    pub branch: Option<String>,
+    pub git_commit: Option<String>,
+    pub exit_code: Option<i32>,
+    pub metrics: Vec<MetricPoint>,
+    pub notes: Option<String>,
+    pub started_at: Option<String>,
+    pub ended_at: Option<String>,
+    pub updated_at: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MobileExperimentBoard {
+    pub project_id: String,
+    pub experiments: Vec<MobileExperiment>,
+    pub runs: Vec<MobileRun>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RadarPaper {
+    pub id: String,
+    pub title: String,
+    pub authors: Vec<String>,
+    pub abstract_text: String,
+    pub published: Option<String>,
+    pub venue: Option<String>,
+    pub doi: Option<String>,
+    pub arxiv_id: Option<String>,
+    pub url: String,
+    pub pdf_url: Option<String>,
+    pub citations: Option<u64>,
+    pub topic: Option<String>,
+    #[serde(default)]
+    pub saved: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RadarFeed {
+    pub project_id: String,
+    pub query: String,
+    pub refreshed_at: String,
+    pub items: Vec<RadarPaper>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchCacheOutcome {
+    pub total: usize,
+    pub downloaded: usize,
+    pub already_cached: usize,
+    pub failed: usize,
+    pub total_bytes: u64,
+    pub errors: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AppUpdateInfo {
+    pub current_version: String,
+    pub latest_version: Option<String>,
+    pub minimum_version: Option<String>,
+    pub update_available: bool,
+    pub update_required: bool,
+    pub download_url: Option<String>,
+    pub release_notes: Option<String>,
+    pub published_at: Option<String>,
+    pub sha256: Option<String>,
+    pub checked_at: String,
+}

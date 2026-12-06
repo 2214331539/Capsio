@@ -4,15 +4,18 @@
 
 pub mod client;
 pub mod import;
+pub mod radar;
 pub mod store;
 pub mod types;
+pub mod updater;
 
 use crate::client::{sha256_hex, CloudClient};
 use crate::store::{OutboxRow, SyncStore};
 use crate::types::{
-    AuthSession, CacheStats, ChatMessage, ChatReply, CloudProject, MobileDocSummary,
-    MobileDocument, MobileNote, MobilePaper, OfficialModelCatalog, OutboxFlushSummary, OutboxItem,
-    SyncEntity, SyncSummary, UploadOutcome, UserProfile, MOBILE_DOMAINS,
+    AppUpdateInfo, AuthSession, BatchCacheOutcome, CacheStats, ChatMessage, ChatReply,
+    CloudProject, MobileDocSummary, MobileDocument, MobileExperimentBoard, MobileNote, MobilePaper,
+    OfficialModelCatalog, OutboxFlushSummary, OutboxItem, RadarFeed, SyncEntity, SyncSummary,
+    UploadOutcome, UserProfile, MOBILE_DOMAINS,
 };
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -238,6 +241,270 @@ impl MobileSyncEngine {
 
     pub fn list_docs(&self, project_id: &str) -> Result<Vec<MobileDocSummary>, String> {
         self.store.list_docs(project_id)
+    }
+
+    /// Read-only dashboard of synced experiments and recorded/managed runs for a project.
+    pub fn list_experiments(&self, project_id: &str) -> Result<MobileExperimentBoard, String> {
+        self.store.list_experiments_and_runs(project_id)
+    }
+
+    /// Loads or refreshes the project's daily recommended papers stream (cached locally in SQLite).
+    pub async fn get_radar_feed(
+        &self,
+        project_id: &str,
+        query_override: Option<&str>,
+        force_refresh: bool,
+    ) -> Result<RadarFeed, String> {
+        let custom = query_override
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let actions = self.store.list_radar_actions(project_id)?;
+
+        if !force_refresh && custom.is_none() {
+            if let Some(mut cached) = self.store.get_radar_cache(project_id)? {
+                let fresh_today = cached
+                    .refreshed_at
+                    .get(..10)
+                    .is_some_and(|day| day == Utc::now().format("%Y-%m-%d").to_string());
+                if fresh_today && !cached.items.is_empty() {
+                    apply_radar_actions(&mut cached, &actions);
+                    return Ok(cached);
+                }
+            }
+        }
+
+        let papers = self.store.list_papers(project_id)?;
+        let query = if let Some(q) = custom {
+            q
+        } else {
+            let (name, question, field) = self.store.project_research_meta(project_id)?;
+            let titles: Vec<String> = papers.iter().map(|p| p.title.clone()).collect();
+            radar::derive_project_query(&name, question.as_deref(), field.as_deref(), &titles)
+        };
+
+        let raw = match self.client.fetch_openalex_works(&query, 20).await {
+            Ok(data) => data,
+            Err(err) => {
+                // Offline fallback: serve stale cache if available rather than failing blank.
+                if let Some(mut cached) = self.store.get_radar_cache(project_id)? {
+                    apply_radar_actions(&mut cached, &actions);
+                    return Ok(cached);
+                }
+                return Err(err);
+            }
+        };
+
+        let existing_dois: HashSet<String> = papers
+            .iter()
+            .filter_map(|p| p.doi.as_ref().map(|d| d.to_ascii_lowercase()))
+            .collect();
+        let existing_titles: HashSet<String> = papers
+            .iter()
+            .map(|p| p.title.trim().to_ascii_lowercase())
+            .collect();
+
+        let mut items: Vec<_> = radar::parse_openalex_works(&raw)
+            .into_iter()
+            .filter(|item| {
+                let dup_doi = item
+                    .doi
+                    .as_ref()
+                    .is_some_and(|d| existing_dois.contains(&d.to_ascii_lowercase()));
+                let dup_title = existing_titles.contains(&item.title.trim().to_ascii_lowercase());
+                !dup_doi && !dup_title
+            })
+            .collect();
+        items.truncate(15);
+
+        let mut feed = RadarFeed {
+            project_id: project_id.to_string(),
+            query,
+            refreshed_at: Utc::now().to_rfc3339(),
+            items,
+        };
+        let _ = self.store.put_radar_cache(&feed);
+        apply_radar_actions(&mut feed, &actions);
+        Ok(feed)
+    }
+
+    pub fn dismiss_radar_paper(&self, project_id: &str, work_id: &str) -> Result<(), String> {
+        self.store.set_radar_action(project_id, work_id, "dismissed")
+    }
+
+    /// Imports a recommended paper (PDF or landing page) straight into the cloud project library
+    /// and marks it saved in the local recommendation history.
+    pub async fn save_radar_paper(
+        &self,
+        project_id: &str,
+        folder: &str,
+        work_id: &str,
+        paper_url: &str,
+        title_hint: Option<&str>,
+    ) -> Result<UploadOutcome, String> {
+        let outcome = self
+            .import_paper_from_url(project_id, folder, paper_url, title_hint)
+            .await?;
+        let _ = self.store.set_radar_action(project_id, work_id, "saved");
+        Ok(outcome)
+    }
+
+    /// Batch-pins and downloads every paper (and PC translation if present) in a folder
+    /// (or the entire project when `folder` is empty) for offline reading.
+    pub async fn pin_folder(
+        &self,
+        project_id: &str,
+        folder: &str,
+        include_translations: bool,
+    ) -> Result<BatchCacheOutcome, String> {
+        let target_folder = folder.trim().replace('\\', "/");
+        let papers: Vec<MobilePaper> = self
+            .store
+            .list_papers(project_id)?
+            .into_iter()
+            .filter(|p| {
+                if target_folder.is_empty() {
+                    true
+                } else {
+                    p.folder == target_folder
+                        || p.folder.starts_with(&format!("{target_folder}/"))
+                }
+            })
+            .collect();
+
+        let mut downloaded = 0usize;
+        let mut already_cached = 0usize;
+        let mut failed = 0usize;
+        let mut total_bytes = 0u64;
+        let mut errors = Vec::new();
+
+        for paper in &papers {
+            let was_orig_cached = paper.cached_original;
+            match self.get_pdf_bytes(project_id, &paper.path, false, true).await {
+                Ok(bytes) => {
+                    total_bytes += bytes.len() as u64;
+                    if was_orig_cached {
+                        already_cached += 1;
+                    } else {
+                        downloaded += 1;
+                    }
+                }
+                Err(err) => {
+                    failed += 1;
+                    errors.push(format!("{}：{err}", paper.filename));
+                    continue;
+                }
+            }
+            if include_translations && paper.has_translation {
+                if let Ok(bytes) = self.get_pdf_bytes(project_id, &paper.path, true, true).await {
+                    total_bytes += bytes.len() as u64;
+                }
+            }
+        }
+
+        Ok(BatchCacheOutcome {
+            total: papers.len(),
+            downloaded,
+            already_cached,
+            failed,
+            total_bytes,
+            errors,
+        })
+    }
+
+    pub fn unpin_folder(&self, project_id: &str, folder: &str) -> Result<usize, String> {
+        let target_folder = folder.trim().replace('\\', "/");
+        let papers: Vec<MobilePaper> = self
+            .store
+            .list_papers(project_id)?
+            .into_iter()
+            .filter(|p| {
+                p.pinned
+                    && (target_folder.is_empty()
+                        || p.folder == target_folder
+                        || p.folder.starts_with(&format!("{target_folder}/")))
+            })
+            .collect();
+        let mut count = 0usize;
+        for paper in &papers {
+            if paper.fingerprint.len() == 64 {
+                let _ = self.store.set_blob_pinned(&paper.fingerprint, false);
+                let trans_path = format!(".scientify/translations/{}.pdf", paper.fingerprint);
+                if let Ok(Some(tr)) = self.store.get_entity(project_id, "library", &trans_path) {
+                    if let Some(sha) = tr.hash.as_deref() {
+                        let _ = self.store.set_blob_pinned(sha, false);
+                    }
+                }
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
+    /// Wi-Fi pre-cache: warms the non-pinned LRU cache with recent papers (and their translations)
+    /// up to `max_papers` and `max_bytes`.
+    pub async fn precache_recent(
+        &self,
+        project_id: &str,
+        max_papers: usize,
+        max_bytes: u64,
+    ) -> Result<BatchCacheOutcome, String> {
+        let limit_papers = max_papers.clamp(1, 30);
+        let limit_bytes = max_bytes.clamp(10 * 1024 * 1024, 512 * 1024 * 1024);
+        let papers = self.store.list_papers(project_id)?;
+        let mut downloaded = 0usize;
+        let mut already_cached = 0usize;
+        let mut failed = 0usize;
+        let mut total_bytes = 0u64;
+        let mut errors = Vec::new();
+        let mut examined = 0usize;
+
+        for paper in papers.iter().take(limit_papers) {
+            if total_bytes >= limit_bytes {
+                break;
+            }
+            examined += 1;
+            let orig_cached = paper.cached_original;
+            match self.get_pdf_bytes(project_id, &paper.path, false, false).await {
+                Ok(bytes) => {
+                    if orig_cached {
+                        already_cached += 1;
+                    } else {
+                        downloaded += 1;
+                        total_bytes += bytes.len() as u64;
+                    }
+                }
+                Err(err) => {
+                    failed += 1;
+                    errors.push(format!("{}：{err}", paper.filename));
+                    continue;
+                }
+            }
+            if paper.has_translation && !paper.cached_translation && total_bytes < limit_bytes {
+                if let Ok(bytes) = self.get_pdf_bytes(project_id, &paper.path, true, false).await {
+                    total_bytes += bytes.len() as u64;
+                }
+            }
+        }
+
+        Ok(BatchCacheOutcome {
+            total: examined,
+            downloaded,
+            already_cached,
+            failed,
+            total_bytes,
+            errors,
+        })
+    }
+
+    /// Checks whether a newer Android APK release is published or required by the sync server.
+    pub async fn check_update(
+        &self,
+        current_version: &str,
+        manifest_url: Option<&str>,
+    ) -> Result<AppUpdateInfo, String> {
+        let endpoint = self.store.endpoint()?;
+        updater::check_app_update(current_version, &endpoint, manifest_url).await
     }
 
     /// Streams or loads from local LRU cache the PDF bytes for either the original paper or its
@@ -1229,6 +1496,16 @@ fn truncate_chars(text: &str, max: usize) -> String {
         format!("{taken}…")
     } else {
         taken
+    }
+}
+
+fn apply_radar_actions(feed: &mut RadarFeed, actions: &std::collections::HashMap<String, String>) {
+    feed.items
+        .retain(|item| actions.get(&item.id).map(String::as_str) != Some("dismissed"));
+    for item in &mut feed.items {
+        if actions.get(&item.id).map(String::as_str) == Some("saved") {
+            item.saved = true;
+        }
     }
 }
 

@@ -9,6 +9,9 @@ target/
 src-tauri/gen/
 apps/android/src-tauri/gen/
 apps/android/src-tauri/target/
+apps/android/keystore.properties
+apps/android/*.jks
+apps/android/*.keystore
 *.tsbuildinfo
 public/pdfjs/
 src-tauri/binaries/

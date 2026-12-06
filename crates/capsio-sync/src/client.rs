@@ -523,6 +523,42 @@ impl CloudClient {
             content,
         })
     }
+
+    /// Queries OpenAlex works via the signed-in user's `capsio.cloud/v1/openalex/works` proxy,
+    /// falling back to the public OpenAlex API when the proxy is unconfigured.
+    pub async fn fetch_openalex_works(&self, query: &str, per_page: usize) -> Result<Value, String> {
+        let mut params = reqwest::Url::parse("https://api.openalex.org/works")
+            .map_err(|e| e.to_string())?;
+        {
+            let mut pairs = params.query_pairs_mut();
+            pairs.append_pair("search", query);
+            pairs.append_pair("per-page", &per_page.clamp(5, 25).to_string());
+            pairs.append_pair("sort", "publication_date:desc");
+            pairs.append_pair("filter", "type:article|preprint");
+        }
+        let qs = params.query().unwrap_or_default();
+        match self
+            .auth_json(&format!("/openalex/works?{qs}"), Method::GET, None)
+            .await
+        {
+            Ok(data) => Ok(data),
+            Err(_) => {
+                let resp = self
+                    .blob_http
+                    .get(params)
+                    .header("user-agent", "CapsioMobile/0.6 (+https://capsio.cloud)")
+                    .send()
+                    .await
+                    .map_err(|e| format!("拉取推荐论文失败：{e}"))?;
+                if !resp.status().is_success() {
+                    return Err(format!("推荐服务返回 HTTP {}。", resp.status()));
+                }
+                resp.json::<Value>()
+                    .await
+                    .map_err(|e| format!("解析推荐论文列表失败：{e}"))
+            }
+        }
+    }
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {

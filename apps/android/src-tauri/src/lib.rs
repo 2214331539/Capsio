@@ -2,9 +2,10 @@
 //! Exposes strongly typed IPC commands with zero desktop-only runtime dependencies.
 
 use capsio_sync::types::{
-    AuthSession, CacheStats, ChatMessage, ChatReply, CloudProject, MobileDocSummary,
-    MobileDocument, MobileNote, MobilePaper, OfficialModelCatalog, OutboxFlushSummary, OutboxItem,
-    SyncSummary, UploadOutcome, UserProfile,
+    AppUpdateInfo, AuthSession, BatchCacheOutcome, CacheStats, ChatMessage, ChatReply,
+    CloudProject, MobileDocSummary, MobileDocument, MobileExperimentBoard, MobileNote, MobilePaper,
+    OfficialModelCatalog, OutboxFlushSummary, OutboxItem, RadarFeed, SyncSummary, UploadOutcome,
+    UserProfile,
 };
 use capsio_sync::MobileSyncEngine;
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::{Manager, State};
+use tauri_plugin_opener::OpenerExt;
 
 struct MobileState {
     engine: Arc<MobileSyncEngine>,
@@ -406,6 +408,115 @@ async fn mobile_import_shared_pdf(
     Ok(outcome)
 }
 
+#[tauri::command]
+fn mobile_experiments(
+    state: State<'_, MobileState>,
+    project_id: String,
+) -> Result<MobileExperimentBoard, String> {
+    state.engine.list_experiments(&project_id)
+}
+
+#[tauri::command]
+async fn mobile_radar_feed(
+    state: State<'_, MobileState>,
+    project_id: String,
+    query: Option<String>,
+    force_refresh: bool,
+) -> Result<RadarFeed, String> {
+    state
+        .engine
+        .get_radar_feed(&project_id, query.as_deref(), force_refresh)
+        .await
+}
+
+#[tauri::command]
+fn mobile_dismiss_radar_paper(
+    state: State<'_, MobileState>,
+    project_id: String,
+    work_id: String,
+) -> Result<(), String> {
+    state.engine.dismiss_radar_paper(&project_id, &work_id)
+}
+
+#[tauri::command]
+async fn mobile_save_radar_paper(
+    state: State<'_, MobileState>,
+    project_id: String,
+    folder: String,
+    work_id: String,
+    paper_url: String,
+    title_hint: Option<String>,
+) -> Result<UploadOutcome, String> {
+    state
+        .engine
+        .save_radar_paper(
+            &project_id,
+            &folder,
+            &work_id,
+            &paper_url,
+            title_hint.as_deref(),
+        )
+        .await
+}
+
+#[tauri::command]
+async fn mobile_pin_folder(
+    state: State<'_, MobileState>,
+    project_id: String,
+    folder: String,
+    include_translations: bool,
+) -> Result<BatchCacheOutcome, String> {
+    state
+        .engine
+        .pin_folder(&project_id, &folder, include_translations)
+        .await
+}
+
+#[tauri::command]
+fn mobile_unpin_folder(
+    state: State<'_, MobileState>,
+    project_id: String,
+    folder: String,
+) -> Result<usize, String> {
+    state.engine.unpin_folder(&project_id, &folder)
+}
+
+#[tauri::command]
+async fn mobile_precache_recent(
+    state: State<'_, MobileState>,
+    project_id: String,
+    max_papers: Option<usize>,
+    max_mb: Option<u64>,
+) -> Result<BatchCacheOutcome, String> {
+    let bytes = max_mb.unwrap_or(120).saturating_mul(1024 * 1024);
+    state
+        .engine
+        .precache_recent(&project_id, max_papers.unwrap_or(10), bytes)
+        .await
+}
+
+#[tauri::command]
+async fn mobile_check_update(
+    state: State<'_, MobileState>,
+    manifest_url: Option<String>,
+) -> Result<AppUpdateInfo, String> {
+    state
+        .engine
+        .check_update(env!("CARGO_PKG_VERSION"), manifest_url.as_deref())
+        .await
+}
+
+#[tauri::command]
+fn mobile_open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+        return Err("仅允许打开 http 或 https 外部链接。".into());
+    }
+    app.opener()
+        .open_url(trimmed, None::<&str>)
+        .map_err(|e| format!("无法打开外部链接：{e}"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -459,6 +570,15 @@ pub fn run() {
             mobile_take_pending_share,
             mobile_dismiss_pending_share,
             mobile_import_shared_pdf,
+            mobile_experiments,
+            mobile_radar_feed,
+            mobile_dismiss_radar_paper,
+            mobile_save_radar_paper,
+            mobile_pin_folder,
+            mobile_unpin_folder,
+            mobile_precache_recent,
+            mobile_check_update,
+            mobile_open_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Capsio mobile");

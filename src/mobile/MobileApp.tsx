@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Download, RefreshCw } from 'lucide-react';
 import { t } from '../i18n';
 import { usePreferences } from '../i18n/preferences';
 import { applyAppearance } from '../platform/appearance';
@@ -10,6 +10,7 @@ import { useViewportMode } from './hooks/useViewportMode';
 import { MobileShell, type MobileTabId } from './shell/MobileShell';
 import { MobileProvider, useMobileApp } from './state/MobileContext';
 import { MobileAssistant } from './views/MobileAssistant';
+import { MobileDiscover } from './views/MobileDiscover';
 import { MobileDocuments } from './views/MobileDocuments';
 import { MobileLiterature } from './views/MobileLiterature';
 import { MobileProfile } from './views/MobileProfile';
@@ -27,15 +28,18 @@ function MobileRouter() {
     return () => media?.removeEventListener?.('change', sync);
   }, [prefs]);
   const viewport = useViewportMode();
-  const { session, loading, pendingShare, outbox } = useMobileApp();
+  const { backend, session, loading, pendingShare, outbox, updateInfo } = useMobileApp();
   const [activeTab, setActiveTab] = useState<MobileTabId>('literature');
   const [outboxOpen, setOutboxOpen] = useState(false);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
   const [openedPaper, setOpenedPaper] = useState<{
     paper: MobilePaper;
     mode: 'original' | 'translation';
   } | null>(null);
 
   const conflictCount = outbox.filter((item) => item.status === 'conflict').length;
+  const showUpdateBanner =
+    !!updateInfo?.updateAvailable && (!updateDismissed || updateInfo.updateRequired);
 
   if (loading) {
     return (
@@ -60,6 +64,43 @@ function MobileRouter() {
         />
       ) : (
         <MobileShell viewport={viewport} activeTab={activeTab} onSelectTab={setActiveTab}>
+          {showUpdateBanner && updateInfo ? (
+            <div className="cm-update-banner" role="status">
+              <button
+                type="button"
+                className="cm-update-banner-main"
+                onClick={() => {
+                  if (updateInfo.downloadUrl) {
+                    void backend.openExternalUrl(updateInfo.downloadUrl);
+                  } else {
+                    setActiveTab('profile');
+                  }
+                }}
+              >
+                <Download size={14} />
+                <span>
+                  {updateInfo.updateRequired
+                    ? t('当前版本过旧，请升级至 {version}', {
+                        version: updateInfo.latestVersion ?? updateInfo.minimumVersion ?? '',
+                      })
+                    : t('发现 Capsio 新版本 {version}，点击下载更新', {
+                        version: updateInfo.latestVersion ?? '',
+                      })}
+                </span>
+              </button>
+              {!updateInfo.updateRequired ? (
+                <button
+                  type="button"
+                  className="cm-update-banner-close"
+                  aria-label={t('稍后提醒')}
+                  onClick={() => setUpdateDismissed(true)}
+                >
+                  ×
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
           {conflictCount > 0 ? (
             <button
               type="button"
@@ -72,10 +113,13 @@ function MobileRouter() {
               </span>
             </button>
           ) : null}
+
           {activeTab === 'literature' ? (
             <MobileLiterature
               onOpenPaper={(paper, mode = 'original') => setOpenedPaper({ paper, mode })}
             />
+          ) : activeTab === 'discover' ? (
+            <MobileDiscover />
           ) : activeTab === 'documents' ? (
             <MobileDocuments />
           ) : activeTab === 'assistant' ? (
