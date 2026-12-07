@@ -396,7 +396,7 @@ dependencies = [
 
 [[package]]
 name = "capsio-core"
-version = "0.6.0-alpha.6"
+version = "0.6.0-alpha.7"
 dependencies = [
  "atomicwrites",
  "chrono",
@@ -425,7 +425,7 @@ dependencies = [
 
 [[package]]
 name = "capsio-sync"
-version = "0.6.0-alpha.6"
+version = "0.6.0-alpha.7"
 dependencies = [
  "capsio-core",
  "chrono",
