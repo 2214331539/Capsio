@@ -25,6 +25,11 @@ const BUCKET = process.env.DOWNLOAD_BUCKET ?? 'soundingx-download-package';
 const REGION = process.env.DOWNLOAD_REGION ?? 'cn-beijing';
 const PREFIX = process.env.DOWNLOAD_PREFIX ?? 'capsio';
 const HOST = `${BUCKET}.oss-${REGION}.aliyuncs.com`;
+// Aliyun OSS blocks direct public downloads of .apk on default *.aliyuncs.com hosts
+// (ApkDownloadForbidden); serve APKs via capsio.cloud/downloads (or a custom OSS CNAME).
+const ANDROID_PUBLIC_BASE = (
+  process.env.ANDROID_DOWNLOAD_BASE ?? 'https://capsio.cloud/downloads'
+).replace(/\/+$/, '');
 // The address built into release builds (src-tauri/tauri.updater.conf.json).
 const MANIFEST = `${PREFIX}/updates/preview/latest.json`;
 // Capsio was called Scientify; copies installed under that name still check this one, so
@@ -34,12 +39,15 @@ const RENAMED_MANIFEST = 'scientify/updates/preview/latest.json';
 const LATEST = {
   windows_x64: 'Capsio_windows_x64_setup.exe',
   macos_arm64: 'Capsio_macos_arm64.dmg',
+  android_arm64: 'Capsio_android_arm64.apk',
 };
 // The updater's names for the platforms.
 const TARGETS = { windows_x64: 'windows-x86_64', macos_arm64: 'darwin-aarch64' };
+const ANDROID_MANIFEST = `${PREFIX}/updates/preview/android-latest.json`;
 const TYPES = {
   '.exe': 'application/octet-stream',
   '.dmg': 'application/x-apple-diskimage',
+  '.apk': 'application/vnd.android.package-archive',
   '.gz': 'application/gzip',
   '.json': 'application/json; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
@@ -108,7 +116,7 @@ function signedPut(key, contentType, { id, secret }) {
   };
 }
 
-async function upload(file, key, keys, body = readFileSync(file)) {
+async function upload(file, key, keys, body = readFileSync(file), { verifyPublic = true } = {}) {
   const type = TYPES[file.slice(file.lastIndexOf('.'))] ?? 'application/octet-stream';
   const { url, headers } = signedPut(key, type, keys);
   const response = await fetch(url, { method: 'PUT', headers, body });
@@ -116,17 +124,19 @@ async function upload(file, key, keys, body = readFileSync(file)) {
     throw new Error(
       `Upload of ${key} failed: HTTP ${response.status} ${(await response.text()).slice(0, 300)}`,
     );
-  // Anyone must be able to download it, as the website's buttons do.
-  // Uncompressed, or OSS answers text types without a length.
-  const check = await fetch(`https://${HOST}/${encodedPath(key)}`, {
-    method: 'HEAD',
-    headers: { 'accept-encoding': 'identity' },
-  });
-  const size = Number(check.headers.get('content-length'));
-  if (!check.ok || size !== body.length)
-    throw new Error(
-      `${key} is not publicly readable at the uploaded size (HTTP ${check.status}, ${size} bytes).`,
-    );
+  if (verifyPublic) {
+    // Anyone must be able to download it, as the website's buttons do.
+    // Uncompressed, or OSS answers text types without a length.
+    const check = await fetch(`https://${HOST}/${encodedPath(key)}`, {
+      method: 'HEAD',
+      headers: { 'accept-encoding': 'identity' },
+    });
+    const size = Number(check.headers.get('content-length'));
+    if (!check.ok || size !== body.length)
+      throw new Error(
+        `${key} is not publicly readable at the uploaded size (HTTP ${check.status}, ${size} bytes).`,
+      );
+  }
   console.log(`  ${key}  ${(body.length / 1024 / 1024).toFixed(1)} MB`);
 }
 
@@ -189,25 +199,70 @@ if (process.argv.includes('--manifest-only')) {
 }
 const staged = readdirSync(directory).filter(
   (name) =>
-    /\.(exe|dmg)$/.test(name) &&
+    /\.(exe|dmg|apk)$/.test(name) &&
+    !name.includes('unsigned') &&
+    !name.includes('debug') &&
     name.includes(version) &&
     (!only.length || only.some((label) => name.includes(label))),
 );
 if (!staged.length)
-  throw new Error(`No ${version} installer in ${directory}; run scripts/stage-release.mjs first.`);
+  throw new Error(`No ${version} installer in ${directory}; run scripts/stage-release.mjs or pnpm android:build first.`);
 const updates = {};
 for (const name of staged) {
   const label = Object.keys(LATEST).find((item) => name.includes(item));
   if (!label) throw new Error(`Unknown platform in ${name}.`);
   const file = join(directory, name);
   console.log(`${name} (${(statSync(file).size / 1024 / 1024).toFixed(1)} MB):`);
-  await upload(file, `${PREFIX}/${version}/${name}`, keys);
-  await upload(
-    join(directory, `SHA256SUMS_${label}.txt`),
-    `${PREFIX}/${version}/SHA256SUMS_${label}.txt`,
-    keys,
-  );
-  await upload(file, `${PREFIX}/latest/${LATEST[label]}`, keys);
+  const isApk = label === 'android_arm64';
+  const verifyApkOnOss = !isApk || !HOST.endsWith('.aliyuncs.com');
+  await upload(file, `${PREFIX}/${version}/${name}`, keys, readFileSync(file), {
+    verifyPublic: verifyApkOnOss,
+  });
+  const checksumPath = join(directory, `SHA256SUMS_${label}.txt`);
+  const altChecksumPath = join(directory, `${name}.sha256`);
+  if (existsSync(checksumPath)) {
+    await upload(checksumPath, `${PREFIX}/${version}/SHA256SUMS_${label}.txt`, keys);
+  } else if (existsSync(altChecksumPath)) {
+    await upload(
+      'SHA256SUMS.txt',
+      `${PREFIX}/${version}/SHA256SUMS_${label}.txt`,
+      keys,
+      readFileSync(altChecksumPath),
+    );
+  }
+  await upload(file, `${PREFIX}/latest/${LATEST[label]}`, keys, readFileSync(file), {
+    verifyPublic: verifyApkOnOss,
+  });
+  if (isApk) {
+    const manifestPath = join(directory, 'android-latest.json');
+    const existing = existsSync(manifestPath)
+      ? JSON.parse(readFileSync(manifestPath, 'utf8'))
+      : {};
+    const sha256Line = existsSync(altChecksumPath)
+      ? readFileSync(altChecksumPath, 'utf8').trim().split(/\s+/)[0]
+      : existing.sha256 ?? '';
+    const apkUrl = `${ANDROID_PUBLIC_BASE}/${encode(name)}`;
+    const androidManifest = {
+      version,
+      apkUrl,
+      sha256: sha256Line,
+      sizeBytes: statSync(file).size,
+      publishedAt: new Date().toISOString(),
+      notes:
+        existing.notes ||
+        `Capsio Android ${version}：支持云端文献/译文同步、划词高亮与快译、系统分享入库、每日推荐流与实验看板。`,
+      platforms: {
+        'android-aarch64': {
+          url: apkUrl,
+          sha256: sha256Line,
+        },
+      },
+    };
+    const body = Buffer.from(`${JSON.stringify(androidManifest, null, 2)}\n`);
+    console.log(`Android update manifest (${version} -> ${apkUrl}):`);
+    await upload('android-latest.json', ANDROID_MANIFEST, keys, body);
+    continue;
+  }
   // Windows updates with the installer itself; macOS with the app as a .tar.gz.
   const update = label === 'macos_arm64' ? `Capsio_${version}_${label}.app.tar.gz` : name;
   if (!existsSync(join(directory, `${update}.sig`))) {

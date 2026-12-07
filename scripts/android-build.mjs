@@ -265,8 +265,7 @@ if (mode === 'build') {
         run(apksigner, ['verify', '--print-certs', dst], releaseDir);
       }
       const baseUrl = (
-        process.env.CAPSIO_ANDROID_DOWNLOAD_BASE ||
-        'https://soundingx-download-package.oss-cn-beijing.aliyuncs.com/capsio/updates/preview'
+        process.env.CAPSIO_ANDROID_DOWNLOAD_BASE || 'https://capsio.cloud/downloads'
       ).replace(/\/+$/, '');
       const manifest = {
         version,

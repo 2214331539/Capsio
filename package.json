@@ -24,6 +24,7 @@
     "android:keygen": "node scripts/android-build.mjs keygen",
     "android:debug": "node scripts/android-build.mjs build --debug",
     "android:build": "node scripts/android-build.mjs build",
+    "android:publish": "node scripts/publish-installer.mjs android_arm64",
     "preview": "vite preview",
     "tauri": "tauri",
     "check": "tsc --noEmit",
