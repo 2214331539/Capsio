@@ -39,7 +39,8 @@
     "format": "prettier --write \"src/**/*.{ts,tsx,css,json}\" \"scripts/*.mjs\" \"server/src/**/*.mjs\" \"server/tests/*.mjs\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css,json}\" \"scripts/*.mjs\" \"server/src/**/*.mjs\" \"server/tests/*.mjs\"",
     "prepare:translation": "node scripts/prepare-translation.mjs",
-    "dev:data": "node scripts/dev-data.mjs"
+    "dev:data": "node scripts/dev-data.mjs",
+    "autobug:worker": "node scripts/autobug-worker.mjs"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.3",

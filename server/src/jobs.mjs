@@ -3,6 +3,7 @@
 
 import { expireGrants } from './billing/ledger.mjs';
 import { deleteObject } from './oss.mjs';
+import { runAutoBugMaintenance } from './autobug/store.mjs';
 
 /** Uncompleted uploads older than this (well past the max 1 h presign TTL) are reaped. */
 export const PENDING_BLOB_TTL_MS = 6 * 3600_000;
@@ -59,6 +60,11 @@ export async function runJobs(db, configOrNow = new Date(), maybeNow) {
   await expireGrants(db, now);
   await db.query('DELETE FROM admin_sessions WHERE expires_at <= $1', [now]);
   await reapPendingBlobs(db, config, now);
+  try {
+    await runAutoBugMaintenance(db, now);
+  } catch (error) {
+    console.error('jobs autobug', error?.message ?? error);
+  }
 }
 
 /** Runs the jobs at start and then every hour; returns a function that stops them. */

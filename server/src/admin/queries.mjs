@@ -208,6 +208,36 @@ async function alerts(db, now) {
       detail: `已兑换 ${n(row.used)} / ${n(row.count)}`,
       action: { label: '查看', view: 'codes' },
     });
+  try {
+    const pendingBugs = await db.query(
+      `SELECT COUNT(*) FILTER (WHERE status = 'pending_review') AS pending,
+              COUNT(*) FILTER (WHERE status = 'pending_review' AND severity = 'critical') AS critical,
+              COUNT(*) FILTER (WHERE status = 'approved') AS approved
+         FROM bug_issues`,
+    );
+    const pending = n(pendingBugs.rows[0]?.pending);
+    const critical = n(pendingBugs.rows[0]?.critical);
+    const approved = n(pendingBugs.rows[0]?.approved);
+    if (pending > 0 || approved > 0) {
+      out.push({
+        level: critical > 0 ? 'bad' : pending > 0 ? 'warn' : 'info',
+        title:
+          pending > 0
+            ? `有 ${pending} 条待审 Bug（晚 20:00 统一审批）`
+            : `有 ${approved} 条已批准 Bug 等待派发修复`,
+        detail:
+          [
+            critical > 0 ? `严重 ${critical} 条` : '',
+            approved > 0 ? `已批准待派发 ${approved} 条` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ') || '进入 Bug 中心批量审核并派发修复任务',
+        action: { label: '去审批', view: 'bugs' },
+      });
+    }
+  } catch {
+    /* Ignore if bug_issues table is absent in partial test fixtures. */
+  }
   return out;
 }
 

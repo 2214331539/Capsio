@@ -508,6 +508,7 @@ pub fn run() {
             collaboration::collaboration_configure,
             collaboration::collaboration_health,
             collaboration::collaboration_report_error,
+            collaboration::collaboration_submit_feedback,
             collaboration::collaboration_send_code,
             collaboration::collaboration_login,
             collaboration::collaboration_sign_in,

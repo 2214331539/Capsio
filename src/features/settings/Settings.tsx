@@ -32,6 +32,7 @@ import type { ResearchBackend } from '../../platform/research';
 import { RenamedAppRow, UpdatePanel } from '../update';
 import { AssistantInstructions } from './AssistantInstructions';
 import { McpServers } from './McpServers';
+import { FeedbackModal } from './FeedbackModal';
 import { errorReportsOn, setErrorReports } from '../../platform/error-reports';
 import { radar } from '../../platform/radar';
 import { useProfile } from '../../stores/profile';
@@ -83,7 +84,7 @@ function BrowserConnectorRow() {
   );
 }
 
-function ErrorReportsRow() {
+function ErrorReportsRow({ onOpenFeedback }: { onOpenFeedback(): void }) {
   const [on, setOn] = useState(errorReportsOn);
   return (
     <section className="setting-row">
@@ -91,15 +92,20 @@ function ErrorReportsRow() {
         <h3>{t('发送错误报告')}</h3>
         <p>{t('出错时把错误信息发给我们，用来修复问题。不含文件内容。')}</p>
       </div>
-      <input
-        type="checkbox"
-        aria-label={t('发送错误报告')}
-        checked={on}
-        onChange={(event) => {
-          setErrorReports(event.target.checked);
-          setOn(event.target.checked);
-        }}
-      />
+      <div className="button-row">
+        <Button size="sm" onClick={onOpenFeedback}>
+          {t('反馈问题')}
+        </Button>
+        <input
+          type="checkbox"
+          aria-label={t('发送错误报告')}
+          checked={on}
+          onChange={(event) => {
+            setErrorReports(event.target.checked);
+            setOn(event.target.checked);
+          }}
+        />
+      </div>
     </section>
   );
 }
@@ -146,7 +152,7 @@ function RecommendationsRow() {
   );
 }
 
-function DataPreferences() {
+function DataPreferences({ onOpenFeedback }: { onOpenFeedback(): void }) {
   const store = useWorkspaceStore();
   const state = useStore(store);
   const blocked = state.busy || state.dirty || !!Object.keys(state.agentTasks).length;
@@ -219,7 +225,7 @@ function DataPreferences() {
           {t('恢复备份')}
         </Button>
       </section>
-      <ErrorReportsRow />
+      <ErrorReportsRow onOpenFeedback={onOpenFeedback} />
       <RecommendationsRow />
       {state.dirty ? (
         <p className="muted">{t('请先保存或清空未保存的内容，再进行数据导入、导出与恢复。')}</p>
@@ -256,6 +262,7 @@ export function SettingsDialog({
   const store = useWorkspaceStore();
   const data = useStore(store, (s) => s.data);
   const [section, setSection] = useState(initialSection);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const account = useProfile();
   const [version, setVersion] = useState('');
   useEffect(() => {
@@ -393,7 +400,7 @@ export function SettingsDialog({
           <NetworkPreferences />
         </section>
         <section hidden={section !== 'data'} aria-label={t('数据与备份')}>
-          <DataPreferences />
+          <DataPreferences onOpenFeedback={() => setFeedbackOpen(true)} />
         </section>
         <section hidden={section !== 'about'} aria-label={t('关于 Capsio')}>
           <div className="settings-about">
@@ -401,11 +408,15 @@ export function SettingsDialog({
             <h3>Capsio</h3>
             <p>{t('文献、笔记、实验和写作，在一个本地工作区里。')}</p>
             {version ? <span className="settings-version">{version}</span> : null}
+            <div className="button-row" style={{ marginTop: 6 }}>
+              <Button onClick={() => setFeedbackOpen(true)}>{t('反馈问题 / 报 Bug')}</Button>
+            </div>
             <UpdatePanel />
             <RenamedAppRow onData={() => setSection('data')} />
           </div>
         </section>
       </div>
+      {feedbackOpen ? <FeedbackModal onClose={() => setFeedbackOpen(false)} /> : null}
     </Modal>
   );
 }

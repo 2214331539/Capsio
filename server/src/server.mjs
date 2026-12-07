@@ -11,6 +11,8 @@ import { handleAdmin } from './admin/routes.mjs';
 import { startJobs } from './jobs.mjs';
 import { clientPolicy, requireSupportedClient } from './client-policy.mjs';
 import { recordError } from './errors.mjs';
+import { recordBugFeedback, recordServerError } from './autobug/store.mjs';
+import { handleBugWorker } from './autobug/worker-routes.mjs';
 import { handleAccount, handlePublicAuth } from './routes/auth.mjs';
 import { handleProjects } from './routes/projects.mjs';
 import { handleBlobs } from './routes/blobs.mjs';
@@ -43,12 +45,24 @@ async function handle(request, response, context) {
     }
     if (request.method === 'GET' && path === '/v1/client-policy')
       return send(response, 200, clientPolicy(config));
-    // Before the version check: an outdated app's errors still help.
+    // Before the version check: an outdated app's errors and feedback still help.
     if (request.method === 'POST' && path === '/v1/errors') {
-      const input = await body(request, 32_768);
+      const input = await body(request, 128_000);
       await recordError(db, config, request, clientAddress(request, config), input);
       return send(response, 202, { accepted: true });
     }
+    if (request.method === 'POST' && path === '/v1/feedback') {
+      const input = await body(request, 3 * 1024 * 1024);
+      const saved = await recordBugFeedback(
+        db,
+        config,
+        request,
+        clientAddress(request, config),
+        input,
+      );
+      return send(response, 201, { accepted: true, ...saved });
+    }
+    if (await handleBugWorker(request, response, context, path)) return;
     requireSupportedClient(request, config);
     if (await handlePublicAuth(request, response, context, path)) return;
     if (await handleBilling(request, response, context, path, url)) return;
@@ -60,6 +74,8 @@ async function handle(request, response, context) {
     if (await handleBlobs(request, response, context, path, user)) return;
     return send(response, 404, { error: 'not_found' });
   } catch (error) {
+    const status = Number(error?.status) || (error?.code === '23505' ? 409 : 500);
+    if (status >= 500) void recordServerError(db, error, { method: request.method, path });
     return sendError(response, error);
   }
 }

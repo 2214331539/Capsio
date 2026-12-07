@@ -158,6 +158,7 @@ fn main() {
             "collaboration_configure",
             "collaboration_health",
             "collaboration_report_error",
+            "collaboration_submit_feedback",
             "collaboration_send_code",
             "collaboration_login",
             "collaboration_sign_in",

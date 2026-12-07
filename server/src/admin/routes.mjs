@@ -13,6 +13,7 @@ import { auditView, maskPhone, overview, usageReport } from './queries.mjs';
 import { audit } from './helpers.mjs';
 import { handleUserAdmin } from './user-routes.mjs';
 import { handleModelAdmin } from './model-routes.mjs';
+import { handleBugAdmin } from './bug-routes.mjs';
 
 export { readModelList, uniqueModelId } from './model-routes.mjs';
 
@@ -178,6 +179,7 @@ async function route(request, response, { config, db }, path, url) {
 
   if (await handleUserAdmin(request, response, ctx, path, url)) return;
   if (await handleModelAdmin(request, response, ctx, path)) return;
+  if (await handleBugAdmin(request, response, ctx, path, url)) return;
 
   if (method === 'GET' && path === '/audit') {
     const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 200));

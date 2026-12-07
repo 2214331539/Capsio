@@ -34,3 +34,5 @@ src-tauri/release-resources/
 vendor/yita/**/bin/
 vendor/yita/**/obj/
 vendor/yita/**/TestResults/
+.autobug-worker.json
+.autobug-worktrees/

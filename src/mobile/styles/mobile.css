@@ -319,7 +319,9 @@
   border-radius: 13px;
   font-size: 15.5px;
   font-weight: 620;
-  transition: transform 120ms ease, opacity 120ms ease;
+  transition:
+    transform 120ms ease,
+    opacity 120ms ease;
 }
 
 .cm-signin-submit:active:not(:disabled) {
@@ -704,7 +706,9 @@
   width: 46px;
   height: 28px;
   border-radius: 999px;
-  transition: background 160ms ease, transform 120ms ease;
+  transition:
+    background 160ms ease,
+    transform 120ms ease;
 }
 
 .cm-bottom-tab:active .cm-bottom-tab-pill {
@@ -863,7 +867,9 @@
   color: var(--sf-text-primary);
   font-size: 14px;
   outline: none;
-  transition: background 140ms ease, border-color 140ms ease;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease;
 }
 
 .cm-search-bar input:focus {
@@ -950,7 +956,9 @@
   font-size: 12px;
   color: var(--sf-text-muted);
   overflow: hidden;
-  transition: height 120ms ease, opacity 120ms ease;
+  transition:
+    height 120ms ease,
+    opacity 120ms ease;
 }
 
 /* ── Inset Grouped Paper List (Phone) -> Card Grid (Tablet) ── */
@@ -2967,4 +2975,56 @@
   line-height: 1.55;
   color: var(--sf-text-secondary);
   white-space: pre-wrap;
+}
+
+.cm-feedback-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cm-feedback-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cm-feedback-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--sf-text-secondary);
+}
+
+.cm-feedback-field input,
+.cm-feedback-field textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--sf-border-subtle);
+  background: var(--sf-surface-sunken);
+  color: var(--sf-text-primary);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+
+.cm-feedback-field input:focus,
+.cm-feedback-field textarea:focus {
+  border-color: var(--sf-border-control);
+  background: var(--sf-surface-canvas);
+}
+
+.cm-feedback-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 16px 8px;
+}
+
+.cm-feedback-done svg {
+  color: var(--sf-status-success);
 }

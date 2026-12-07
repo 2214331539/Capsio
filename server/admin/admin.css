@@ -1488,3 +1488,108 @@ td .muted,
 .pick-row .grow {
   flex: 1;
 }
+
+/* ---------- Bug Center ---------- */
+.bug-tiles {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.bug-batch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--canvas);
+  font-size: 12.5px;
+}
+.bug-batch.has-selection {
+  border-color: var(--link);
+  background: var(--info-bg);
+}
+.bug-batch .spacer {
+  flex: 1;
+}
+.bug-chk {
+  width: 34px;
+  text-align: center;
+}
+.bug-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+.bug-title-cell {
+  min-width: 260px;
+  max-width: 480px;
+}
+.bug-title-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--text);
+  font-weight: 550;
+  text-align: left;
+  line-height: 1.4;
+}
+.bug-title-link:hover {
+  color: var(--link);
+  text-decoration: underline;
+}
+.bug-meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 11.5px;
+}
+.bug-pr-link {
+  color: var(--link);
+  text-decoration: none;
+  font-weight: 500;
+}
+.bug-pr-link:hover {
+  text-decoration: underline;
+}
+.bug-row-acts {
+  display: inline-flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.bug-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.bug-inline-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bug-shot {
+  display: block;
+  max-width: 100%;
+  max-height: 300px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  object-fit: contain;
+  background: var(--sunken);
+}
+.bug-run-mini {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bug-run-mini-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--sunken);
+  font-size: 12px;
+}

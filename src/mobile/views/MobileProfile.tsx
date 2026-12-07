@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   AlertTriangle,
+  Bug,
   Clock,
   Cloud,
   Download,
@@ -20,6 +21,7 @@ import {
   type Palette,
 } from '../../i18n/preferences';
 import { useMobileApp } from '../state/MobileContext';
+import { mobileErrorReportsOn, setMobileErrorReports } from '../utils/errorReporter';
 
 const PALETTES = [
   { id: 'system', label: '跟随系统' },
@@ -34,7 +36,13 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
 }
 
-export function MobileProfile({ onOpenOutbox }: { onOpenOutbox?(): void }) {
+export function MobileProfile({
+  onOpenOutbox,
+  onOpenFeedback,
+}: {
+  onOpenOutbox?(): void;
+  onOpenFeedback?(): void;
+}) {
   const {
     backend,
     session,
@@ -60,6 +68,7 @@ export function MobileProfile({ onOpenOutbox }: { onOpenOutbox?(): void }) {
   const [clearing, setClearing] = useState(false);
   const [flushing, setFlushing] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [autoReport, setAutoReport] = useState(mobileErrorReportsOn);
 
   const pendingCount = outbox.filter((item) => item.status !== 'conflict').length;
   const conflictCount = outbox.filter((item) => item.status === 'conflict').length;
@@ -229,9 +238,15 @@ export function MobileProfile({ onOpenOutbox }: { onOpenOutbox?(): void }) {
             {cacheStats ? (
               <>
                 <div className="cm-storage-bar" aria-hidden="true">
-                  <span className="cm-storage-used" style={{ width: `${Math.max(usedRatio, cacheStats.totalBytes > 0 ? 3 : 0)}%` }} />
+                  <span
+                    className="cm-storage-used"
+                    style={{ width: `${Math.max(usedRatio, cacheStats.totalBytes > 0 ? 3 : 0)}%` }}
+                  />
                   {pinnedRatio > 0 ? (
-                    <span className="cm-storage-pinned" style={{ width: `${Math.max(pinnedRatio, 2)}%` }} />
+                    <span
+                      className="cm-storage-pinned"
+                      style={{ width: `${Math.max(pinnedRatio, 2)}%` }}
+                    />
                   ) : null}
                 </div>
                 <p className="cm-muted-line">
@@ -352,7 +367,7 @@ export function MobileProfile({ onOpenOutbox }: { onOpenOutbox?(): void }) {
             </div>
             <p className="cm-muted-line">
               {t('当前版本：Capsio Android {version}', {
-                version: updateInfo?.currentVersion ?? '0.6.0-alpha.6',
+                version: updateInfo?.currentVersion ?? '0.6.0-alpha.7',
               })}
             </p>
             {updateInfo?.updateAvailable ? (
@@ -378,6 +393,41 @@ export function MobileProfile({ onOpenOutbox }: { onOpenOutbox?(): void }) {
               <p className="cm-muted-line">{t('已是最新版本。')}</p>
             ) : null}
           </div>
+
+          <div className="cm-settings-block">
+            <div className="cm-card-head">
+              <h3>
+                <Bug size={15} aria-hidden="true" />
+                <span>{t('问题反馈与错误报告')}</span>
+              </h3>
+              {onOpenFeedback ? (
+                <button
+                  type="button"
+                  className="cm-btn-secondary cm-btn-compact"
+                  onClick={onOpenFeedback}
+                >
+                  <span>{t('反馈问题')}</span>
+                </button>
+              ) : null}
+            </div>
+            <label className="cm-toggle-row">
+              <span className="cm-toggle-label">
+                <span>{t('自动发送脱敏错误报告（不含任何论文内容）')}</span>
+              </span>
+              <span className={`cm-switch${autoReport ? ' is-checked' : ''}`}>
+                <input
+                  type="checkbox"
+                  aria-label={t('自动发送脱敏错误报告')}
+                  checked={autoReport}
+                  onChange={(event) => {
+                    setMobileErrorReports(event.target.checked);
+                    setAutoReport(event.target.checked);
+                  }}
+                />
+                <span className="cm-switch-thumb" aria-hidden="true" />
+              </span>
+            </label>
+          </div>
         </section>
 
         <p className="cm-version-foot">
@@ -389,7 +439,7 @@ export function MobileProfile({ onOpenOutbox }: { onOpenOutbox?(): void }) {
             className="cm-foot-logo"
             draggable={false}
           />
-          <span>Capsio Mobile · Android 0.6.0-alpha.6</span>
+          <span>Capsio Mobile · Android 0.6.0-alpha.7</span>
         </p>
       </div>
     </div>

@@ -1,14 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Download, RefreshCw } from 'lucide-react';
 import { t } from '../i18n';
 import { usePreferences } from '../i18n/preferences';
 import { applyAppearance } from '../platform/appearance';
 import type { MobileBackend, MobilePaper } from '../platform/mobile';
+import { FeedbackSheet } from './components/FeedbackSheet';
 import { OutboxSheet } from './components/OutboxSheet';
 import { ShareImportSheet } from './components/ShareImportSheet';
 import { useViewportMode } from './hooks/useViewportMode';
 import { MobileShell, type MobileTabId } from './shell/MobileShell';
 import { MobileProvider, useMobileApp } from './state/MobileContext';
+import { installMobileErrorReporter, recordMobileBreadcrumb } from './utils/errorReporter';
 import { MobileAssistant } from './views/MobileAssistant';
 import { MobileDiscover } from './views/MobileDiscover';
 import { MobileDocuments } from './views/MobileDocuments';
@@ -31,11 +33,41 @@ function MobileRouter() {
   const { backend, session, loading, pendingShare, outbox, updateInfo } = useMobileApp();
   const [activeTab, setActiveTab] = useState<MobileTabId>('literature');
   const [outboxOpen, setOutboxOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const [openedPaper, setOpenedPaper] = useState<{
     paper: MobilePaper;
     mode: 'original' | 'translation';
   } | null>(null);
+
+  const reportContextRef = useRef({
+    endpoint: session?.endpoint || 'https://capsio.cloud',
+    version: updateInfo?.currentVersion || '0.6.0-alpha.7',
+    clientId: session?.clientId || '',
+    route: `mobile:${activeTab}`,
+  });
+  reportContextRef.current = {
+    endpoint: session?.endpoint || 'https://capsio.cloud',
+    version: updateInfo?.currentVersion || '0.6.0-alpha.7',
+    clientId: session?.clientId || '',
+    route: openedPaper ? `mobile:reader:${openedPaper.mode}` : `mobile:${activeTab}`,
+  };
+
+  useEffect(() => {
+    return installMobileErrorReporter({
+      getEndpoint: () => reportContextRef.current.endpoint,
+      getVersion: () => reportContextRef.current.version,
+      getClientId: () => reportContextRef.current.clientId,
+      getRoute: () => reportContextRef.current.route,
+    });
+  }, []);
+
+  useEffect(() => {
+    recordMobileBreadcrumb(
+      'navigation',
+      openedPaper ? `reader:${openedPaper.mode}` : `tab:${activeTab}`,
+    );
+  }, [activeTab, openedPaper]);
 
   const conflictCount = outbox.filter((item) => item.status === 'conflict').length;
   const showUpdateBanner =
@@ -117,9 +149,7 @@ function MobileRouter() {
               onClick={() => setOutboxOpen(true)}
             >
               <AlertTriangle size={15} />
-              <span>
-                {t('有 {count} 项同步冲突等待处理，点此查看', { count: conflictCount })}
-              </span>
+              <span>{t('有 {count} 项同步冲突等待处理，点此查看', { count: conflictCount })}</span>
             </button>
           ) : null}
 
@@ -134,13 +164,21 @@ function MobileRouter() {
           ) : activeTab === 'assistant' ? (
             <MobileAssistant />
           ) : (
-            <MobileProfile onOpenOutbox={() => setOutboxOpen(true)} />
+            <MobileProfile
+              onOpenOutbox={() => setOutboxOpen(true)}
+              onOpenFeedback={() => setFeedbackOpen(true)}
+            />
           )}
         </MobileShell>
       )}
 
       <ShareImportSheet open={!!pendingShare} share={pendingShare} onClose={() => {}} />
       <OutboxSheet open={outboxOpen} onClose={() => setOutboxOpen(false)} />
+      <FeedbackSheet
+        open={feedbackOpen}
+        route={openedPaper ? `mobile:reader:${openedPaper.mode}` : `mobile:${activeTab}`}
+        onClose={() => setFeedbackOpen(false)}
+      />
     </>
   );
 }

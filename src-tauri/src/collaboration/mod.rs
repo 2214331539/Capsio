@@ -129,6 +129,10 @@ pub async fn collaboration_report_error<R: tauri::Runtime>(
         "stack": text("stack", 8000),
         "source": text("source", 120),
         "page": text("page", 80),
+        "route": text("route", 120),
+        "errorType": text("errorType", 80),
+        "breadcrumbs": report.get("breadcrumbs").cloned().unwrap_or_else(|| json!([])),
+        "context": report.get("context").cloned().unwrap_or_else(|| json!({})),
         "version": env!("CARGO_PKG_VERSION"),
         "platform": format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
         "device": current.client_id,
@@ -143,6 +147,51 @@ pub async fn collaboration_report_error<R: tauri::Runtime>(
     )
     .await;
     Ok(())
+}
+
+/// Submits explicit user feedback or a bug report (with optional scrubbed diagnostics
+/// and screenshot) to the Capsio server's `/v1/feedback` endpoint.
+#[tauri::command]
+pub async fn collaboration_submit_feedback<R: tauri::Runtime>(
+    view: Webview<R>,
+    state: State<'_, AppState>,
+    feedback: Value,
+) -> Result<Value, String> {
+    trusted(&view)?;
+    let current = snapshot(&state)?;
+    let text = |key: &str, limit: usize| -> String {
+        feedback[key]
+            .as_str()
+            .unwrap_or_default()
+            .chars()
+            .take(limit)
+            .collect()
+    };
+    let payload = json!({
+        "feedbackType": text("feedbackType", 24),
+        "title": text("title", 180),
+        "description": text("description", 6000),
+        "route": text("route", 120),
+        "page": text("page", 120),
+        "contact": text("contact", 120),
+        "screenshotDataUrl": feedback.get("screenshotDataUrl").and_then(|v| v.as_str()).unwrap_or_default(),
+        "breadcrumbs": feedback.get("breadcrumbs").cloned().unwrap_or_else(|| json!([])),
+        "recentErrors": feedback.get("recentErrors").cloned().unwrap_or_else(|| json!([])),
+        "context": feedback.get("context").cloned().unwrap_or_else(|| json!({})),
+        "version": env!("CARGO_PKG_VERSION"),
+        "platform": format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
+        "device": current.client_id,
+    });
+    let token = read_auth(&state)?.map(|auth| auth.access_token);
+    request_json(
+        &current.endpoint,
+        "/feedback",
+        reqwest::Method::POST,
+        token.as_deref(),
+        Some(payload),
+    )
+    .await
+    .map_err(Into::into)
 }
 
 #[tauri::command]

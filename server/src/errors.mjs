@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { bearer, fail } from './http.mjs';
 import { verifyToken } from './jwt.mjs';
 import { createRateLimiter } from './rate-limit.mjs';
+import { recordBugError } from './autobug/store.mjs';
 
 const LIMITS = { message: 1000, stack: 8000, source: 120, page: 80, version: 40, platform: 40 };
 const PER_WINDOW = 30;
@@ -66,6 +67,7 @@ export async function recordError(db, config, request, address, input) {
     .update(String(input?.device || address))
     .digest('hex')
     .slice(0, 24);
+  const userId = reporter(request, config);
   await db.query(
     `INSERT INTO client_errors(fingerprint, message, stack, source, page, version, platform, last_user_id)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -82,12 +84,22 @@ export async function recordError(db, config, request, address, input) {
       report.page,
       report.version,
       report.platform,
-      reporter(request, config),
+      userId,
     ],
   );
   await db.query(
     'INSERT INTO client_error_devices(fingerprint, device) VALUES ($1, $2) ON CONFLICT DO NOTHING',
     [id, device],
   );
+  await recordBugError(db, {
+    fingerprint: id,
+    ...report,
+    route: input?.route,
+    breadcrumbs: input?.breadcrumbs,
+    context: input?.context,
+    errorType: input?.errorType,
+    device,
+    userId,
+  });
   return true;
 }

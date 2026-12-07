@@ -4198,5 +4198,87 @@
   "已从浏览器导入论文：{name}": [
     "已从浏览器导入论文：{name}",
     "Imported paper from browser: {name}"
-  ]
+  ],
+  "反馈问题": ["反馈问题", "Report issue"],
+  "反馈问题 / 报 Bug": ["反馈问题 / 报 Bug", "Report issue / Bug"],
+  "反馈问题与建议": ["反馈问题与建议", "Report issue or suggestion"],
+  "功能缺陷": ["功能缺陷", "Bug"],
+  "崩溃 / 卡死": ["崩溃 / 卡死", "Crash / Freeze"],
+  "体验问题": ["体验问题", "UX issue"],
+  "功能建议": ["功能建议", "Feature request"],
+  "缺陷 Bug": ["缺陷 Bug", "Bug"],
+  "闪退 / 卡顿": ["闪退 / 卡顿", "Crash / Lag"],
+  "问题类型": ["问题类型", "Issue type"],
+  "简要标题（选填）": ["简要标题（选填）", "Short title (optional)"],
+  "例如：打开某篇 PDF 译文时空白": [
+    "例如：打开某篇 PDF 译文时空白",
+    "e.g. Blank screen when opening a translated PDF"
+  ],
+  "例如：阅读双语译文时滚动卡顿": [
+    "例如：阅读双语译文时滚动卡顿",
+    "e.g. Scroll lag when reading bilingual translation"
+  ],
+  "详细描述与复现步骤": ["详细描述与复现步骤", "Details & reproduction steps"],
+  "详细描述": ["详细描述", "Details"],
+  "发生了什么、预期行为是什么？支持直接 Ctrl+V 粘贴截图": [
+    "发生了什么、预期行为是什么？支持直接 Ctrl+V 粘贴截图",
+    "What happened and what did you expect? You can paste a screenshot with Ctrl+V."
+  ],
+  "请说明操作步骤与预期表现": [
+    "请说明操作步骤与预期表现",
+    "Describe the steps to reproduce and expected behavior"
+  ],
+  "添加截图（≤ 2 MB，或直接 Ctrl+V 粘贴）": [
+    "添加截图（≤ 2 MB，或直接 Ctrl+V 粘贴）",
+    "Add screenshot (<= 2 MB, or press Ctrl+V to paste)"
+  ],
+  "反馈截图预览": ["反馈截图预览", "Feedback screenshot preview"],
+  "移除截图": ["移除截图", "Remove screenshot"],
+  "截图仅支持 PNG、JPG 或 WebP 格式。": [
+    "截图仅支持 PNG、JPG 或 WebP 格式。",
+    "Screenshots must be PNG, JPG, or WebP images."
+  ],
+  "截图大小不能超过 2 MB。": ["截图大小不能超过 2 MB。", "Screenshot size must not exceed 2 MB."],
+  "请先描述你遇到的问题或复现步骤。": [
+    "请先描述你遇到的问题或复现步骤。",
+    "Please describe the issue or reproduction steps first."
+  ],
+  "请描述你遇到的问题或复现步骤。": [
+    "请描述你遇到的问题或复现步骤。",
+    "Please describe the issue or reproduction steps."
+  ],
+  "联系方式（选填，用于回访）": ["联系方式（选填，用于回访）", "Contact (optional, for follow-up)"],
+  "联系方式（选填）": ["联系方式（选填）", "Contact (optional)"],
+  "微信 / 邮箱 / 备注": ["微信 / 邮箱 / 备注", "WeChat / Email / Note"],
+  "微信号或邮箱": ["微信号或邮箱", "WeChat ID or email"],
+  "附带脱敏诊断信息（最近操作轨迹与报错堆栈，不含任何文档或论文内容）": [
+    "附带脱敏诊断信息（最近操作轨迹与报错堆栈，不含任何文档或论文内容）",
+    "Include scrubbed diagnostics (recent trail and error stack; no paper or document contents)"
+  ],
+  "附带脱敏诊断轨迹（不含任何论文或笔记内容）": [
+    "附带脱敏诊断轨迹（不含任何论文或笔记内容）",
+    "Include scrubbed diagnostics trail (no paper or note contents)"
+  ],
+  "提交中…": ["提交中…", "Submitting…"],
+  "提交反馈": ["提交反馈", "Submit feedback"],
+  "已收到你的反馈": ["已收到你的反馈", "Feedback received"],
+  "该问题已自动录入 Capsio Bug 中心并进入每日审批修复队列。": [
+    "该问题已自动录入 Capsio Bug 中心并进入每日审批修复队列。",
+    "Recorded in the Capsio Bug Center for daily review and repair."
+  ],
+  "将进入 Capsio Bug 中心每日审批与自动修复队列": [
+    "将进入 Capsio Bug 中心每日审批与自动修复队列",
+    "Sent to the Capsio Bug Center daily review queue"
+  ],
+  "已提交，感谢反馈": ["已提交，感谢反馈", "Submitted, thank you"],
+  "我们会在每日审批队列中查看并跟进修复。": [
+    "我们会在每日审批队列中查看并跟进修复。",
+    "We will review and follow up in the daily triage queue."
+  ],
+  "问题反馈与错误报告": ["问题反馈与错误报告", "Feedback & error reports"],
+  "自动发送脱敏错误报告（不含任何论文内容）": [
+    "自动发送脱敏错误报告（不含任何论文内容）",
+    "Send scrubbed error reports automatically (no paper contents)"
+  ],
+  "自动发送脱敏错误报告": ["自动发送脱敏错误报告", "Send scrubbed error reports automatically"]
 }

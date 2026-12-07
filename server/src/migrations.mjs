@@ -309,4 +309,156 @@ CREATE TABLE app_settings (
 );
 `,
   },
+  {
+    id: 5,
+    name: 'autobug control plane',
+    sql: `
+-- Unified Bug Center: automatic client/server errors, in-app user feedback,
+-- evening batch approval workflow, pull-worker repair runs, and source maps.
+CREATE TABLE bug_issues (
+  id TEXT PRIMARY KEY,
+  fingerprint TEXT UNIQUE NOT NULL,
+  source TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'error',
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  message TEXT NOT NULL DEFAULT '',
+  stack TEXT NOT NULL DEFAULT '',
+  symbolicated_stack TEXT NOT NULL DEFAULT '',
+  page TEXT NOT NULL DEFAULT '',
+  route TEXT NOT NULL DEFAULT '',
+  version TEXT NOT NULL DEFAULT '',
+  platform TEXT NOT NULL DEFAULT '',
+  severity TEXT NOT NULL DEFAULT 'medium',
+  injection_risk TEXT NOT NULL DEFAULT 'none',
+  injection_score INTEGER NOT NULL DEFAULT 0,
+  injection_reasons JSONB NOT NULL DEFAULT '[]',
+  triage_notes TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending_review',
+  occurrence_count INTEGER NOT NULL DEFAULT 1,
+  regression_count INTEGER NOT NULL DEFAULT 0,
+  last_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  approved_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  approved_at TIMESTAMPTZ,
+  approved_snapshot_hash TEXT NOT NULL DEFAULT '',
+  repair_instructions TEXT NOT NULL DEFAULT '',
+  preferred_runner TEXT NOT NULL DEFAULT '',
+  dry_run BOOLEAN NOT NULL DEFAULT FALSE,
+  pr_url TEXT NOT NULL DEFAULT '',
+  pr_branch TEXT NOT NULL DEFAULT '',
+  first_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  resolved_at TIMESTAMPTZ
+);
+CREATE INDEX bug_issues_status_last ON bug_issues(status, last_at DESC);
+CREATE INDEX bug_issues_last ON bug_issues(last_at DESC);
+
+CREATE TABLE bug_issue_devices (
+  issue_id TEXT NOT NULL REFERENCES bug_issues(id) ON DELETE CASCADE,
+  device TEXT NOT NULL,
+  PRIMARY KEY (issue_id, device)
+);
+
+CREATE TABLE bug_events (
+  id TEXT PRIMARY KEY,
+  issue_id TEXT NOT NULL REFERENCES bug_issues(id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'error',
+  message TEXT NOT NULL DEFAULT '',
+  stack TEXT NOT NULL DEFAULT '',
+  symbolicated_stack TEXT NOT NULL DEFAULT '',
+  breadcrumbs JSONB NOT NULL DEFAULT '[]',
+  recent_errors JSONB NOT NULL DEFAULT '[]',
+  context JSONB NOT NULL DEFAULT '{}',
+  screenshot_data TEXT NOT NULL DEFAULT '',
+  contact TEXT NOT NULL DEFAULT '',
+  version TEXT NOT NULL DEFAULT '',
+  platform TEXT NOT NULL DEFAULT '',
+  route TEXT NOT NULL DEFAULT '',
+  user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX bug_events_issue_time ON bug_events(issue_id, created_at DESC);
+
+CREATE TABLE bug_repair_runs (
+  id TEXT PRIMARY KEY,
+  issue_id TEXT NOT NULL REFERENCES bug_issues(id) ON DELETE CASCADE,
+  worker_id TEXT NOT NULL DEFAULT '',
+  worker_name TEXT NOT NULL DEFAULT '',
+  runner TEXT NOT NULL DEFAULT 'codex',
+  dry_run BOOLEAN NOT NULL DEFAULT FALSE,
+  status TEXT NOT NULL DEFAULT 'queued',
+  instructions TEXT NOT NULL DEFAULT '',
+  snapshot_hash TEXT NOT NULL DEFAULT '',
+  branch_name TEXT NOT NULL DEFAULT '',
+  pr_url TEXT NOT NULL DEFAULT '',
+  summary TEXT NOT NULL DEFAULT '',
+  diff_stat TEXT NOT NULL DEFAULT '',
+  diff_preview TEXT NOT NULL DEFAULT '',
+  red_check_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  tests_passed BOOLEAN NOT NULL DEFAULT FALSE,
+  logs JSONB NOT NULL DEFAULT '[]',
+  error_message TEXT NOT NULL DEFAULT '',
+  triggered_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  started_at TIMESTAMPTZ,
+  finished_at TIMESTAMPTZ
+);
+CREATE INDEX bug_repair_runs_status_time ON bug_repair_runs(status, created_at ASC);
+CREATE INDEX bug_repair_runs_issue ON bug_repair_runs(issue_id, created_at DESC);
+
+CREATE TABLE bug_workers (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  token_hash TEXT UNIQUE NOT NULL,
+  hostname TEXT NOT NULL DEFAULT '',
+  runners JSONB NOT NULL DEFAULT '[]',
+  status_note TEXT NOT NULL DEFAULT '',
+  last_seen_at TIMESTAMPTZ,
+  revoked_at TIMESTAMPTZ,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE bug_sourcemaps (
+  release TEXT NOT NULL,
+  file_name TEXT NOT NULL,
+  map_content TEXT NOT NULL,
+  uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (release, file_name)
+);
+
+-- Migrate existing unresolved/recent client_errors into bug_issues once.
+INSERT INTO bug_issues(
+  id, fingerprint, source, kind, title, message, stack, page, version, platform,
+  severity, status, occurrence_count, last_user_id, first_at, last_at, resolved_at
+)
+SELECT
+  'bug_' || substr(fingerprint, 1, 16),
+  fingerprint,
+  CASE WHEN lower(platform) LIKE '%android%' OR lower(platform) LIKE '%ios%' THEN 'mobile_error' ELSE 'desktop_error' END,
+  'error',
+  left(message, 180),
+  message,
+  stack,
+  page,
+  version,
+  platform,
+  'medium',
+  CASE WHEN resolved_at IS NULL THEN 'pending_review' ELSE 'resolved' END,
+  count,
+  last_user_id,
+  first_at,
+  last_at,
+  resolved_at
+FROM client_errors
+ON CONFLICT (fingerprint) DO NOTHING;
+
+INSERT INTO bug_issue_devices(issue_id, device)
+SELECT 'bug_' || substr(d.fingerprint, 1, 16), d.device
+FROM client_error_devices d
+JOIN bug_issues b ON b.fingerprint = d.fingerprint
+ON CONFLICT DO NOTHING;
+`,
+  },
 ];
