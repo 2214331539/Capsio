@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, Check, FileText, RefreshCw, Save } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, FileText, RefreshCw, Save } from 'lucide-react';
 import { errorMessage } from '../../domain/errors';
 import { t } from '../../i18n';
 import type { MobileDocSummary, MobileDocument } from '../../platform/mobile';
@@ -86,6 +86,13 @@ export function plainTextToTiptap(
   };
 }
 
+function formatDocDate(raw: string | null | undefined, revision: number): string {
+  if (!raw) return `v${revision}`;
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return `v${revision}`;
+  return `${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · ${date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
+}
+
 export function MobileDocuments() {
   const { backend, activeProject, docs, syncing, syncNow, refreshProjectContent, refreshOutbox } =
     useMobileApp();
@@ -137,36 +144,38 @@ export function MobileDocuments() {
   if (opened) {
     return (
       <div className="cm-page">
-        <header className="cm-topbar">
-          <button
-            type="button"
-            className="cm-icon-btn"
-            aria-label={t('返回文档列表')}
-            onClick={() => setOpened(null)}
-          >
-            <ArrowLeft size={19} />
-          </button>
-          <span className="cm-topbar-title truncate">{titleDraft || t('文档')}</span>
-          <button
-            type="button"
-            className="cm-btn-primary cm-btn-compact"
-            disabled={saving}
-            onClick={() => void saveDoc()}
-          >
-            {savedFlag ? <Check size={15} /> : <Save size={15} />}
-            <span>
-              {saving
-                ? t('保存中…')
-                : savedFlag
-                  ? syncState === 'pending'
-                    ? t('已暂存')
-                    : syncState === 'conflict'
-                      ? t('有冲突')
-                      : t('已同步')
-                  : t('保存')}
-            </span>
-          </button>
-        </header>
+        <div className="cm-header-zone">
+          <header className="cm-topbar">
+            <button
+              type="button"
+              className="cm-icon-btn"
+              aria-label={t('返回文档列表')}
+              onClick={() => setOpened(null)}
+            >
+              <ArrowLeft size={19} />
+            </button>
+            <span className="cm-topbar-title truncate">{titleDraft || t('文档')}</span>
+            <button
+              type="button"
+              className="cm-btn-primary cm-btn-compact"
+              disabled={saving}
+              onClick={() => void saveDoc()}
+            >
+              {savedFlag ? <Check size={15} /> : <Save size={15} />}
+              <span>
+                {saving
+                  ? t('保存中…')
+                  : savedFlag
+                    ? syncState === 'pending'
+                      ? t('已暂存')
+                      : syncState === 'conflict'
+                        ? t('有冲突')
+                        : t('已同步')
+                    : t('保存')}
+              </span>
+            </button>
+          </header>
+        </div>
 
         {error ? (
           <div className="cm-inline-alert" role="alert">
@@ -201,21 +210,26 @@ export function MobileDocuments() {
   }
 
   return (
-    <div className="cm-page">
-      <header className="cm-topbar">
-        <span className="cm-topbar-title truncate">
-          {activeProject ? `${activeProject.name} · ${t('文档')}` : t('文档')}
-        </span>
-        <button
-          type="button"
-          className="cm-icon-btn"
-          aria-label={t('同步文档')}
-          disabled={syncing}
-          onClick={() => void syncNow(true)}
-        >
-          <RefreshCw size={18} className={syncing ? 'cm-spin' : undefined} />
-        </button>
-      </header>
+    <div className="cm-page cm-page-tinted">
+      <div className="cm-header-zone">
+        <header className="cm-topbar">
+          <div className="cm-topbar-heading">
+            <span className="cm-topbar-title">{t('文档')}</span>
+            {activeProject ? (
+              <span className="cm-topbar-sub truncate">{activeProject.name}</span>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            className="cm-icon-btn"
+            aria-label={t('同步文档')}
+            disabled={syncing}
+            onClick={() => void syncNow(true)}
+          >
+            <RefreshCw size={18} className={syncing ? 'cm-spin' : undefined} />
+          </button>
+        </header>
+      </div>
 
       {error ? (
         <div className="cm-inline-alert" role="alert">
@@ -231,7 +245,9 @@ export function MobileDocuments() {
           </div>
         ) : docs.length === 0 ? (
           <div className="cm-empty">
-            <FileText size={28} strokeWidth={1.5} />
+            <div className="cm-empty-icon">
+              <FileText size={24} strokeWidth={1.6} />
+            </div>
             <h3>{t('暂无云端文档')}</h3>
             <p>{t('在 PC 端创建并同步的文档页面会显示在这里，支持随身阅读与轻编辑。')}</p>
           </div>
@@ -244,13 +260,14 @@ export function MobileDocuments() {
                 className="cm-doc-card"
                 onClick={() => void openDoc(doc)}
               >
-                <FileText size={18} className="cm-doc-icon" aria-hidden="true" />
+                <span className="cm-doc-badge" aria-hidden="true">
+                  <FileText size={17} />
+                </span>
                 <div className="cm-doc-card-body">
-                  <strong>{doc.title}</strong>
-                  <small>
-                    {doc.updatedAt ? new Date(doc.updatedAt).toLocaleString() : `v${doc.revision}`}
-                  </small>
+                  <strong className="truncate">{doc.title}</strong>
+                  <small>{formatDocDate(doc.updatedAt, doc.revision)}</small>
                 </div>
+                <ChevronRight size={16} className="cm-row-chevron" aria-hidden="true" />
               </button>
             ))}
           </div>

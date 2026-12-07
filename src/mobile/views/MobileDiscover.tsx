@@ -74,13 +74,11 @@ export function MobileDiscover() {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  // Quick AI digest sheet for a recommended paper
   const [digestPaper, setDigestPaper] = useState<MobileRadarPaper | null>(null);
   const [digestText, setDigestText] = useState('');
   const [digestLoading, setDigestLoading] = useState(false);
   const [digestError, setDigestError] = useState('');
 
-  // Experiments board filters
   const [selectedExpId, setSelectedExpId] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'running' | 'ok' | 'fail'>('all');
 
@@ -217,65 +215,68 @@ export function MobileDiscover() {
   }, [runs, selectedExpId, statusFilter]);
 
   return (
-    <div className="cm-page">
-      <header className="cm-topbar">
-        <span className="cm-topbar-title truncate">
-          {activeProject ? `${activeProject.name} · ${t('发现')}` : t('发现')}
-        </span>
-        <button
-          type="button"
-          className="cm-icon-btn"
-          aria-label={tab === 'radar' ? t('刷新每日推荐') : t('同步实验状态')}
-          disabled={tab === 'radar' ? loadingFeed : syncing}
-          onClick={() => {
-            if (tab === 'radar') void loadRadar(true, queryInput.trim() || undefined);
-            else void syncNow(true);
-          }}
-        >
-          <RefreshCw
-            size={18}
-            className={(tab === 'radar' ? loadingFeed : syncing) ? 'cm-spin' : undefined}
-          />
-        </button>
-      </header>
+    <div className="cm-page cm-page-tinted">
+      <div className="cm-header-zone">
+        <header className="cm-topbar">
+          <div className="cm-topbar-heading">
+            <span className="cm-topbar-title">{t('发现')}</span>
+            {activeProject ? (
+              <span className="cm-topbar-sub truncate">{activeProject.name}</span>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            className="cm-icon-btn"
+            aria-label={tab === 'radar' ? t('刷新每日推荐') : t('同步实验状态')}
+            disabled={tab === 'radar' ? loadingFeed : syncing}
+            onClick={() => {
+              if (tab === 'radar') void loadRadar(true, queryInput.trim() || undefined);
+              else void syncNow(true);
+            }}
+          >
+            <RefreshCw
+              size={18}
+              className={(tab === 'radar' ? loadingFeed : syncing) ? 'cm-spin' : undefined}
+            />
+          </button>
+        </header>
 
-      <div className="cm-discover-switcher">
-        <div className="cm-segment-tabs" role="tablist" aria-label={t('发现视图')}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'radar'}
-            className={tab === 'radar' ? 'is-active' : undefined}
-            onClick={() => setTab('radar')}
-          >
-            <Compass size={14} />
-            <span>{t('每日推荐')}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'experiments'}
-            className={tab === 'experiments' ? 'is-active' : undefined}
-            onClick={() => setTab('experiments')}
-          >
-            <FlaskConical size={14} />
-            <span>
-              {t('实验看板')} ({runStats.total})
-            </span>
-          </button>
+        <div className="cm-discover-switcher">
+          <div className="cm-segment-tabs" role="tablist" aria-label={t('发现视图')}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'radar'}
+              className={tab === 'radar' ? 'is-active' : undefined}
+              onClick={() => setTab('radar')}
+            >
+              <Compass size={14} />
+              <span>{t('每日推荐')}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'experiments'}
+              className={tab === 'experiments' ? 'is-active' : undefined}
+              onClick={() => setTab('experiments')}
+            >
+              <FlaskConical size={14} />
+              <span>
+                {t('实验看板')} ({runStats.total})
+              </span>
+            </button>
+          </div>
         </div>
-      </div>
 
-      {tab === 'radar' ? (
-        <>
+        {tab === 'radar' ? (
           <form
-            className="cm-search-bar"
+            className="cm-search-bar cm-search-bar-padded"
             onSubmit={(e) => {
               e.preventDefault();
               void loadRadar(true, queryInput.trim() || undefined);
             }}
           >
-            <Search size={16} className="cm-search-icon" aria-hidden="true" />
+            <Search size={15} className="cm-search-icon" aria-hidden="true" />
             <input
               type="search"
               aria-label={t('自定义推荐主题关键词')}
@@ -288,7 +289,11 @@ export function MobileDiscover() {
               onChange={(e) => setQueryInput(e.target.value)}
             />
           </form>
+        ) : null}
+      </div>
 
+      {tab === 'radar' ? (
+        <>
           {feedError ? (
             <div className="cm-inline-alert" role="alert">
               {feedError}
@@ -298,7 +303,9 @@ export function MobileDiscover() {
           <div className="cm-scroll-list">
             {!activeProjectId ? (
               <div className="cm-empty">
-                <Compass size={28} strokeWidth={1.5} />
+                <div className="cm-empty-icon">
+                  <Compass size={24} strokeWidth={1.6} />
+                </div>
                 <h3>{t('请先同步或选择云端项目')}</h3>
                 <p>{t('Capsio 会根据你的项目方向与文献库自动推送最新相关论文。')}</p>
               </div>
@@ -309,14 +316,16 @@ export function MobileDiscover() {
               </div>
             ) : !feed || feed.items.length === 0 ? (
               <div className="cm-empty">
-                <Compass size={28} strokeWidth={1.5} />
+                <div className="cm-empty-icon">
+                  <Compass size={24} strokeWidth={1.6} />
+                </div>
                 <h3>{t('暂无新的推荐论文')}</h3>
                 <p>{t('试试上方输入自定义英文主题关键词，或点击右上角重新刷新。')}</p>
               </div>
             ) : (
               <div className="cm-radar-list">
                 <div className="cm-radar-caption">
-                  <span>{t('主题：{query}', { query: feed.query })}</span>
+                  <span className="truncate">{t('主题：{query}', { query: feed.query })}</span>
                   <small>{formatShortTime(feed.refreshedAt)}</small>
                 </div>
                 {feed.items.map((paper) => {
@@ -374,24 +383,26 @@ export function MobileDiscover() {
                           <Sparkles size={14} />
                           <span>{t('AI 速读')}</span>
                         </button>
-                        {paper.url ? (
+                        <div className="cm-radar-actions-end">
+                          {paper.url ? (
+                            <button
+                              type="button"
+                              className="cm-icon-btn cm-icon-sm"
+                              aria-label={t('在浏览器中打开原文')}
+                              onClick={() => void backend.openExternalUrl(paper.url)}
+                            >
+                              <ExternalLink size={15} />
+                            </button>
+                          ) : null}
                           <button
                             type="button"
                             className="cm-icon-btn cm-icon-sm"
-                            aria-label={t('在浏览器中打开原文')}
-                            onClick={() => void backend.openExternalUrl(paper.url)}
+                            aria-label={t('不感兴趣')}
+                            onClick={() => void handleDismiss(paper)}
                           >
-                            <ExternalLink size={15} />
+                            <EyeOff size={15} />
                           </button>
-                        ) : null}
-                        <button
-                          type="button"
-                          className="cm-icon-btn cm-icon-sm"
-                          aria-label={t('不感兴趣')}
-                          onClick={() => void handleDismiss(paper)}
-                        >
-                          <EyeOff size={15} />
-                        </button>
+                        </div>
                       </div>
                     </article>
                   );
@@ -422,7 +433,7 @@ export function MobileDiscover() {
           </div>
 
           {expList.length > 0 ? (
-            <div className="cm-chip-strip" role="toolbar" aria-label={t('按实验筛选')}>
+            <div className="cm-chip-strip cm-chip-strip-flush" role="toolbar" aria-label={t('按实验筛选')}>
               <button
                 type="button"
                 className={`cm-chip${selectedExpId === '' ? ' is-active' : ''}`}
@@ -443,7 +454,7 @@ export function MobileDiscover() {
             </div>
           ) : null}
 
-          <div className="cm-chip-strip" role="toolbar" aria-label={t('按状态筛选')}>
+          <div className="cm-chip-strip cm-chip-strip-flush" role="toolbar" aria-label={t('按状态筛选')}>
             {(
               [
                 ['all', t('全部状态')],
@@ -465,7 +476,9 @@ export function MobileDiscover() {
 
           {filteredRuns.length === 0 ? (
             <div className="cm-empty">
-              <FlaskConical size={28} strokeWidth={1.5} />
+              <div className="cm-empty-icon">
+                <FlaskConical size={24} strokeWidth={1.6} />
+              </div>
               <h3>{t('暂无云端实验记录')}</h3>
               <p>
                 {t(

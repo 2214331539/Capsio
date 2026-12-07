@@ -1,10 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -103,8 +105,16 @@ function syncNativeTemplates() {
   if (existsSync(gradleSrc)) {
     copyFileSync(gradleSrc, join(androidAppGradleDir, 'build.gradle.kts'));
   }
+  const resSrc = join(nativeTemplateDir, 'res');
+  const resDst = join(androidMain, 'res');
+  if (existsSync(resSrc) && existsSync(resDst)) {
+    // Remove stale default Android robot drawables from `tauri android init`
+    rmSync(join(resDst, 'drawable', 'ic_launcher_background.xml'), { force: true });
+    rmSync(join(resDst, 'drawable-v24', 'ic_launcher_foreground.xml'), { force: true });
+    cpSync(resSrc, resDst, { recursive: true, force: true });
+  }
   console.log(
-    'Synced native Android templates (AndroidManifest.xml, MainActivity.kt, build.gradle.kts).',
+    'Synced native Android templates (AndroidManifest.xml, MainActivity.kt, build.gradle.kts, launcher icons).',
   );
 }
 

@@ -1,27 +1,49 @@
 package com.capsio.mobile
 
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.webkit.WebView
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
+import kotlin.math.ceil
 
 class MainActivity : TauriActivity() {
   private var webViewRef: WebView? = null
+  private var safeTopDp: Int = 0
+  private var safeBottomDp: Int = 0
 
   companion object {
     private const val MAX_SHARED_PDF_BYTES = 150L * 1024L * 1024L
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
-    enableEdgeToEdge()
+    val isNight =
+      (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    enableEdgeToEdge(
+      statusBarStyle = if (isNight) {
+        SystemBarStyle.dark(Color.TRANSPARENT)
+      } else {
+        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+      },
+      navigationBarStyle = if (isNight) {
+        SystemBarStyle.dark(Color.TRANSPARENT)
+      } else {
+        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+      }
+    )
     super.onCreate(savedInstanceState)
+    observeSystemInsets()
     handleIncomingIntent(intent)
   }
 
@@ -34,6 +56,51 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     webViewRef = webView
+    refreshSafeInsets()
+    // Re-apply across cold-start ticks so DOM receives exact insets on first paint.
+    webView.postDelayed({ refreshSafeInsets() }, 50)
+    webView.postDelayed({ refreshSafeInsets() }, 300)
+    webView.postDelayed({ refreshSafeInsets() }, 1000)
+    webView.postDelayed({ refreshSafeInsets() }, 2000)
+  }
+
+  private fun observeSystemInsets() {
+    val contentView = findViewById<android.view.View>(android.R.id.content) ?: window.decorView
+    ViewCompat.setOnApplyWindowInsetsListener(contentView) { _, insets ->
+      updateInsetsFrom(insets)
+      insets
+    }
+    ViewCompat.requestApplyInsets(contentView)
+  }
+
+  private fun refreshSafeInsets() {
+    val rootInsets = ViewCompat.getRootWindowInsets(window.decorView)
+    if (rootInsets != null) {
+      updateInsetsFrom(rootInsets)
+    } else {
+      applySafeInsetsToWebView()
+    }
+  }
+
+  private fun updateInsetsFrom(insets: WindowInsetsCompat) {
+    val bars = insets.getInsets(
+      WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+    )
+    val density = resources.displayMetrics.density.coerceAtLeast(1f)
+    safeTopDp = ceil(bars.top / density).toInt()
+    safeBottomDp = ceil(bars.bottom / density).toInt()
+    applySafeInsetsToWebView()
+  }
+
+  private fun applySafeInsetsToWebView() {
+    val top = safeTopDp
+    val bottom = safeBottomDp
+    runOnUiThread {
+      webViewRef?.evaluateJavascript(
+        "(function(){var r=document.documentElement;if(r){r.style.setProperty('--cm-safe-top','${top}px');r.style.setProperty('--cm-safe-bottom','${bottom}px');}})();",
+        null
+      )
+    }
   }
 
   private fun notifyWebView() {

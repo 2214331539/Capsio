@@ -44,7 +44,16 @@ function MobileRouter() {
   if (loading) {
     return (
       <div className="cm-splash">
-        <RefreshCw size={24} className="cm-spin" />
+        <img
+          src="/brand/capsio-icon.png"
+          alt="Capsio"
+          width={60}
+          height={60}
+          className="cm-splash-logo"
+          draggable={false}
+        />
+        <span className="cm-splash-name">Capsio</span>
+        <RefreshCw size={18} className="cm-spin cm-splash-spinner" aria-hidden="true" />
       </div>
     );
   }

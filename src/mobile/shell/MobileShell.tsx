@@ -1,18 +1,32 @@
 import type { ReactNode } from 'react';
-import { BookOpen, Compass, FileText, RefreshCw, Sparkles, UserRound } from 'lucide-react';
-import { BrandMark } from '../../components/layout/BrandMark';
+import {
+  AlertCircle,
+  BookOpen,
+  CheckCircle2,
+  Compass,
+  FileText,
+  RefreshCw,
+  Sparkles,
+  UserRound,
+  X,
+} from 'lucide-react';
 import { t } from '../../i18n';
 import type { ViewportMode } from '../hooks/useViewportMode';
 import { useMobileApp } from '../state/MobileContext';
 
 export type MobileTabId = 'literature' | 'discover' | 'documents' | 'assistant' | 'profile';
 
-const TABS: { id: MobileTabId; label: string; icon: typeof BookOpen }[] = [
-  { id: 'literature', label: '文献', icon: BookOpen },
-  { id: 'discover', label: '发现', icon: Compass },
-  { id: 'documents', label: '文档', icon: FileText },
-  { id: 'assistant', label: 'AI 助手', icon: Sparkles },
-  { id: 'profile', label: '我的', icon: UserRound },
+const TABS: {
+  id: MobileTabId;
+  label: string;
+  shortLabel: string;
+  icon: typeof BookOpen;
+}[] = [
+  { id: 'literature', label: '文献', shortLabel: '文献', icon: BookOpen },
+  { id: 'discover', label: '发现', shortLabel: '发现', icon: Compass },
+  { id: 'documents', label: '文档', shortLabel: '文档', icon: FileText },
+  { id: 'assistant', label: 'AI 助手', shortLabel: '助手', icon: Sparkles },
+  { id: 'profile', label: '我的', shortLabel: '我的', icon: UserRound },
 ];
 
 export function MobileShell({
@@ -47,7 +61,14 @@ export function MobileShell({
       {isSidebarLayout ? (
         <aside className="cm-rail" aria-label={t('主导航')}>
           <div className="cm-rail-brand">
-            <BrandMark />
+            <img
+              src="/brand/capsio-icon.png"
+              alt=""
+              width={28}
+              height={28}
+              className="cm-rail-logo"
+              draggable={false}
+            />
             {viewport === 'tablet' ? <strong>Capsio</strong> : null}
           </div>
           <nav className="cm-rail-nav">
@@ -60,7 +81,12 @@ export function MobileShell({
                 title={t(label)}
                 onClick={() => onSelectTab(id)}
               >
-                <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
+                <span className="cm-rail-icon-wrap">
+                  <Icon size={20} strokeWidth={activeTab === id ? 2.1 : 1.75} aria-hidden="true" />
+                  {id === 'profile' && profileBadge ? (
+                    <span className="cm-tab-dot" aria-hidden="true" />
+                  ) : null}
+                </span>
                 {viewport === 'tablet' ? <span>{t(label)}</span> : null}
               </button>
             ))}
@@ -103,33 +129,48 @@ export function MobileShell({
       ) : null}
 
       <div className="cm-main-column">
+        <main className="cm-content">{children}</main>
+
         {error || notice ? (
-          <div
-            className={`cm-banner ${error ? 'is-error' : 'is-notice'}`}
-            role={error ? 'alert' : 'status'}
-            onClick={clearMessage}
-          >
-            <span>{error || notice}</span>
+          <div className="cm-toast-wrap" aria-live="polite">
+            <button
+              type="button"
+              className={`cm-toast-pill ${error ? 'is-error' : 'is-notice'}`}
+              role={error ? 'alert' : 'status'}
+              onClick={clearMessage}
+            >
+              {error ? (
+                <AlertCircle size={15} aria-hidden="true" />
+              ) : (
+                <CheckCircle2 size={15} aria-hidden="true" />
+              )}
+              <span className="cm-toast-text">{error || notice}</span>
+              {error ? <X size={14} className="cm-toast-close" aria-hidden="true" /> : null}
+            </button>
           </div>
         ) : null}
 
-        <main className="cm-content">{children}</main>
-
         {!isSidebarLayout ? (
           <nav className="cm-bottom-nav" aria-label={t('底部导航')}>
-            {TABS.map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                type="button"
-                className={`cm-bottom-tab${activeTab === id ? ' is-active' : ''}`}
-                aria-current={activeTab === id ? 'page' : undefined}
-                onClick={() => onSelectTab(id)}
-              >
-                <Icon size={20} strokeWidth={activeTab === id ? 2.1 : 1.7} aria-hidden="true" />
-                {id === 'profile' && profileBadge ? <span className="cm-tab-dot" aria-hidden="true" /> : null}
-                <span>{t(label)}</span>
-              </button>
-            ))}
+            {TABS.map(({ id, label, shortLabel, icon: Icon }) => {
+              const active = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={`cm-bottom-tab${active ? ' is-active' : ''}`}
+                  aria-current={active ? 'page' : undefined}
+                  title={t(label)}
+                  onClick={() => onSelectTab(id)}
+                >
+                  <span className="cm-bottom-tab-pill" aria-hidden="true">
+                    <Icon size={20} strokeWidth={active ? 2.15 : 1.7} />
+                    {id === 'profile' && profileBadge ? <span className="cm-tab-dot" /> : null}
+                  </span>
+                  <span className="cm-bottom-tab-label">{t(shortLabel)}</span>
+                </button>
+              );
+            })}
           </nav>
         ) : null}
       </div>

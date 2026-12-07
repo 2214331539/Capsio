@@ -119,6 +119,12 @@ export function MobileProvider({
     setNotice('');
   }, []);
 
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 2800);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
   const setActiveProjectId = useCallback((id: string) => {
     setActiveProjectIdState(id);
     writeStorage(LAST_PROJECT_KEY, id);

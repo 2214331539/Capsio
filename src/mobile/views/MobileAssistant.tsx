@@ -3,7 +3,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
-import { BookmarkPlus, Check, Send, Sparkles } from 'lucide-react';
+import { ArrowUpRight, BookmarkPlus, Check, Send, Sparkles } from 'lucide-react';
 import { errorMessage } from '../../domain/errors';
 import { t } from '../../i18n';
 import type { MobileChatMessage, MobilePaper } from '../../platform/mobile';
@@ -140,25 +140,32 @@ export function MobileAssistant({
   const availableModels = (models?.models ?? []).filter((m) => m.available);
 
   return (
-    <div className={embedded ? 'cm-chat-embedded' : 'cm-page'}>
+    <div className={embedded ? 'cm-chat-embedded' : 'cm-page cm-page-tinted'}>
       {!embedded ? (
-        <header className="cm-topbar">
-          <span className="cm-topbar-title">{t('AI 伴读助手')}</span>
-          {availableModels.length > 0 ? (
-            <select
-              className="cm-model-select"
-              aria-label={t('选择模型')}
-              value={selectedModel}
-              onChange={(e) => setSelectedModel(e.target.value)}
-            >
-              {availableModels.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          ) : null}
-        </header>
+        <div className="cm-header-zone">
+          <header className="cm-topbar">
+            <div className="cm-topbar-heading">
+              <span className="cm-topbar-title">{t('AI 伴读助手')}</span>
+              {activeProject ? (
+                <span className="cm-topbar-sub truncate">{activeProject.name}</span>
+              ) : null}
+            </div>
+            {availableModels.length > 0 ? (
+              <select
+                className="cm-model-select"
+                aria-label={t('选择模型')}
+                value={selectedModel}
+                onChange={(e) => setSelectedModel(e.target.value)}
+              >
+                {availableModels.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+          </header>
+        </div>
       ) : availableModels.length > 0 ? (
         <div className="cm-chat-model-bar">
           <select
@@ -179,9 +186,21 @@ export function MobileAssistant({
       <div className="cm-chat-messages">
         {turns.length === 0 ? (
           <div className="cm-chat-empty">
-            <Sparkles size={24} strokeWidth={1.6} />
+            <div className="cm-empty-icon cm-empty-icon-accent">
+              <Sparkles size={22} strokeWidth={1.7} />
+            </div>
             <h3>{paper ? t('正在伴读当前论文') : t('随时提问科研问题')}</h3>
-            {paper ? <p className="cm-chat-context-title">{paper.title}</p> : null}
+            {paper ? (
+              <p className="cm-chat-context-title">{paper.title}</p>
+            ) : (
+              <p className="cm-chat-context-title">
+                {activeProject
+                  ? t('已关联项目「{name}」，可直接讨论论文、公式与实验思路', {
+                      name: activeProject.name,
+                    })
+                  : t('输入论文段落、公式或科研问题，获得简洁清晰的中文解答')}
+              </p>
+            )}
             <div className="cm-quick-prompts">
               {QUICK_PROMPTS.map((prompt) => (
                 <button
@@ -190,7 +209,8 @@ export function MobileAssistant({
                   className="cm-quick-prompt"
                   onClick={() => void sendPrompt(prompt)}
                 >
-                  {t(prompt)}
+                  <span>{t(prompt)}</span>
+                  <ArrowUpRight size={15} className="cm-quick-prompt-arrow" aria-hidden="true" />
                 </button>
               ))}
             </div>
@@ -239,7 +259,7 @@ export function MobileAssistant({
       ) : null}
 
       <form
-        className="cm-chat-composer"
+        className={`cm-chat-composer${embedded ? ' is-embedded' : ''}`}
         onSubmit={(e) => {
           e.preventDefault();
           void sendPrompt(draft);
@@ -258,7 +278,7 @@ export function MobileAssistant({
           aria-label={t('发送')}
           disabled={sending || !draft.trim()}
         >
-          <Send size={17} />
+          <Send size={16} />
         </button>
       </form>
     </div>
