@@ -21,9 +21,9 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { signatureV4 } from '../server/src/oss.mjs';
 
-const BUCKET = process.env.DOWNLOAD_BUCKET ?? 'soundingx-download-package';
-const REGION = process.env.DOWNLOAD_REGION ?? 'cn-beijing';
-const PREFIX = process.env.DOWNLOAD_PREFIX ?? 'capsio';
+const BUCKET = process.env.DOWNLOAD_BUCKET || 'soundingx-download-package';
+const REGION = process.env.DOWNLOAD_REGION || 'cn-beijing';
+const PREFIX = process.env.DOWNLOAD_PREFIX || 'capsio';
 const HOST = `${BUCKET}.oss-${REGION}.aliyuncs.com`;
 // Aliyun OSS blocks direct public downloads of .apk on default *.aliyuncs.com hosts
 // (ApkDownloadForbidden); serve APKs via capsio.cloud/downloads (or a custom OSS CNAME).
@@ -206,7 +206,9 @@ const staged = readdirSync(directory).filter(
     (!only.length || only.some((label) => name.includes(label))),
 );
 if (!staged.length)
-  throw new Error(`No ${version} installer in ${directory}; run scripts/stage-release.mjs or pnpm android:build first.`);
+  throw new Error(
+    `No ${version} installer in ${directory}; run scripts/stage-release.mjs or pnpm android:build first.`,
+  );
 const updates = {};
 for (const name of staged) {
   const label = Object.keys(LATEST).find((item) => name.includes(item));
@@ -235,12 +237,10 @@ for (const name of staged) {
   });
   if (isApk) {
     const manifestPath = join(directory, 'android-latest.json');
-    const existing = existsSync(manifestPath)
-      ? JSON.parse(readFileSync(manifestPath, 'utf8'))
-      : {};
+    const existing = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : {};
     const sha256Line = existsSync(altChecksumPath)
       ? readFileSync(altChecksumPath, 'utf8').trim().split(/\s+/)[0]
-      : existing.sha256 ?? '';
+      : (existing.sha256 ?? '');
     const apkUrl = `${ANDROID_PUBLIC_BASE}/${encode(name)}`;
     const androidManifest = {
       version,

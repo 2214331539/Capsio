@@ -10,7 +10,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -57,7 +57,9 @@ const env = {
   ANDROID_SDK_ROOT: ANDROID_HOME,
   NDK_HOME,
   JAVA_HOME,
-  PATH: `${join(JAVA_HOME, 'bin')};${join(ANDROID_HOME, 'platform-tools')};${process.env.PATH ?? ''}`,
+  PATH: [join(JAVA_HOME, 'bin'), join(ANDROID_HOME, 'platform-tools'), process.env.PATH ?? '']
+    .filter(Boolean)
+    .join(delimiter),
 };
 
 const pnpmCmd = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';

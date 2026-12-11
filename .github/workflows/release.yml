@@ -98,7 +98,19 @@ jobs:
       - name: Rust lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Build NSIS installer
-        run: node node_modules/@tauri-apps/cli/tauri.js build --bundles nsis --ci -- --locked
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $tauriArgs = @('node_modules/@tauri-apps/cli/tauri.js', 'build', '--bundles', 'nsis', '--ci')
+          if ($env:TAURI_SIGNING_PRIVATE_KEY) {
+            $tauriArgs += @('--config', 'src-tauri/tauri.updater.conf.json')
+          } else {
+            Write-Host '::notice::TAURI_SIGNING_PRIVATE_KEY is not set; building without updater signature.'
+          }
+          $tauriArgs += @('--', '--locked')
+          & node @tauriArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Prepare release assets
         run: node scripts/stage-release.mjs
       - name: Verify install, reinstall and data-preserving uninstall
@@ -129,13 +141,19 @@ jobs:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
       PRERELEASE: ${{ needs.build.outputs.prerelease }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
       - uses: actions/download-artifact@v4
         with:
           pattern: '*-release'
           merge-multiple: true
-          path: release
-      - name: Verify checksums and publish
-        working-directory: release
+          path: .release
+      - name: Verify checksums and publish GitHub Release
+        working-directory: .release
         shell: bash
         run: |
           set -euo pipefail
@@ -153,7 +171,24 @@ jobs:
             gh release create "$RELEASE_TAG" --verify-tag --draft "${flags[@]}" \
               --title "Capsio $RELEASE_TAG" --notes-file RELEASE_NOTES.md
           fi
-          gh release upload "$RELEASE_TAG" ./*.exe SHA256SUMS.txt THIRD_PARTY_LICENSES_*.txt --clobber
+          shopt -s nullglob
+          assets=(./*.exe ./*.exe.sig SHA256SUMS.txt THIRD_PARTY_LICENSES_*.txt)
+          gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
           gh release edit "$RELEASE_TAG" --draft=false --prerelease="$PRERELEASE" --latest=false \
             --notes-file RELEASE_NOTES.md
           gh release view "$RELEASE_TAG" --json url,assets
+      - name: Publish installer and updater manifest to Aliyun OSS
+        shell: bash
+        env:
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+          DOWNLOAD_BUCKET: ${{ vars.DOWNLOAD_BUCKET }}
+          DOWNLOAD_REGION: ${{ vars.DOWNLOAD_REGION }}
+          DOWNLOAD_PREFIX: ${{ vars.DOWNLOAD_PREFIX }}
+        run: |
+          set -euo pipefail
+          if [ -z "${OSS_ACCESS_KEY_ID:-}" ] || [ -z "${OSS_ACCESS_KEY_SECRET:-}" ]; then
+            echo '::notice::OSS_ACCESS_KEY_ID or OSS_ACCESS_KEY_SECRET is not set; skipping OSS publish.'
+            exit 0
+          fi
+          node scripts/publish-installer.mjs windows_x64
