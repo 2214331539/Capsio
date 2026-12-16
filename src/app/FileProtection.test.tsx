@@ -77,10 +77,14 @@ vi.mock('../editor/CodeEditor', () => ({
     );
   },
 }));
-beforeAll(() => {
+beforeAll(async () => {
   window.matchMedia = vi
     .fn()
     .mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  await Promise.all([
+    import('../features/experiments/ExperimentWorkspace'),
+    import('../features/docs/DocsWorkspace'),
+  ]);
 });
 afterEach(() => {
   cleanup();

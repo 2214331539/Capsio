@@ -51,10 +51,15 @@ vi.mock('../platform/browser-pane', () => ({
   browserLayout: async () => {},
 }));
 
-beforeAll(() => {
+beforeAll(async () => {
   window.matchMedia = vi
     .fn()
     .mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  await Promise.all([
+    import('../features/literature/LocalLiterature'),
+    import('../features/docs/DocsWorkspace'),
+    import('../features/writing/WritingWorkspace'),
+  ]);
 });
 
 afterEach(() => {

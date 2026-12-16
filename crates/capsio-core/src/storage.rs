@@ -171,10 +171,17 @@ impl Storage {
         reject_link_ancestors(&self.directory)?;
         fs::create_dir_all(&self.directory).map_err(io_error)?;
         if let Some(old) = current {
-            atomic_bytes(
-                &self.directory.join("workspace.backup.json"),
-                &encoded(old)?,
-            )?;
+            if let Some(cached) = cache.as_ref() {
+                atomic_bytes(
+                    &self.directory.join("workspace.backup.json"),
+                    &cached.bytes,
+                )?;
+            } else {
+                atomic_bytes(
+                    &self.directory.join("workspace.backup.json"),
+                    &encoded(old)?,
+                )?;
+            }
         }
         atomic_bytes(&self.directory.join("workspace.json"), &bytes)?;
         *cache = Some(CachedWorkspace {
@@ -184,7 +191,18 @@ impl Storage {
         Ok(())
     }
 
-    pub fn save(&self, value: Value, expected_revision: u64) -> Result<Value, String> {
+    /// Validates `value`, verifies `expected_revision` under `self.gate`, runs caller
+    /// guard checks against the authoritative current snapshot without re-reading disk,
+    /// and commits atomically while reusing cached backup bytes.
+    pub fn save_with<F>(
+        &self,
+        value: Value,
+        expected_revision: u64,
+        guard: F,
+    ) -> Result<(Option<Value>, Value), String>
+    where
+        F: FnOnce(Option<&Value>, &Value) -> Result<(), String>,
+    {
         let next = workspace::validate(value)?;
         let mut cache = self.gate.lock().map_err(io_error)?;
         // Never overwrite an unreadable main file with an empty client snapshot.
@@ -199,8 +217,14 @@ impl Storage {
         if revision >= MAX_REVISION || next["revision"].as_u64() != Some(revision + 1) {
             return Err("提交的工作区版本必须递增一次。".into());
         }
+        guard(current.as_ref(), &next)?;
         self.commit(&next, current.as_ref(), &mut cache)?;
-        Ok(next)
+        Ok((current, next))
+    }
+
+    pub fn save(&self, value: Value, expected_revision: u64) -> Result<Value, String> {
+        self.save_with(value, expected_revision, |_, _| Ok(()))
+            .map(|(_, next)| next)
     }
 
     pub fn restore(&self) -> Result<Value, String> {

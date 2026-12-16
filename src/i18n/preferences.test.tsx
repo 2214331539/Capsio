@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '../app/App';
 import { emptyWorkspace } from '../domain/workspace';
 import { createWorkspaceStore } from '../stores/workspace';
@@ -11,6 +11,13 @@ import { resetDocsRuntimes } from '../features/docs/runtime';
 import { preferenceKey, getPreferences, setPreferences } from './preferences';
 import { t, translateError } from './index';
 import catalog from './messages.json';
+
+beforeAll(async () => {
+  await Promise.all([
+    import('../features/docs/DocsWorkspace'),
+    import('../features/literature/LocalLiterature'),
+  ]);
+});
 
 let systemChanged: (() => void) | undefined;
 let systemDark = false;

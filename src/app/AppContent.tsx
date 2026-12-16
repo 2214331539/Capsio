@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from 'react';
+import { lazy, Suspense, type Dispatch, type SetStateAction } from 'react';
 import { BrandMark } from '../components/layout/BrandMark';
 import { ResizeHandle } from '../components/layout/ResizeHandle';
 import { Button } from '../components/primitives';
@@ -9,16 +9,37 @@ import type { CollaborationProject } from '../platform/collaboration';
 import type { ResearchBackend } from '../platform/research';
 import type { Execution } from '../stores/executions';
 import type { WorkspaceStore } from '../stores/workspace';
-import { DocsWorkspace } from '../features/docs/DocsWorkspace';
-import { ExperimentWorkspace } from '../features/experiments/ExperimentWorkspace';
-import { LocalLiterature } from '../features/literature/LocalLiterature';
 import { ProjectLibrary } from '../features/projects/ProjectLibrary';
 import { TeamProjects } from '../features/projects/TeamProjects';
 import type { CenterPage } from '../features/projects/model';
-import { RemoteWorkspace } from '../features/remote/RemoteWorkspace';
-import { WritingWorkspace } from '../features/writing/WritingWorkspace';
 import { locationDefault, type Location, type UISession } from './session';
 import type { AppDialog } from './AppDialogs';
+
+const DocsWorkspace = lazy(() =>
+  import('../features/docs/DocsWorkspace').then((m) => ({ default: m.DocsWorkspace })),
+);
+const ExperimentWorkspace = lazy(() =>
+  import('../features/experiments/ExperimentWorkspace').then((m) => ({
+    default: m.ExperimentWorkspace,
+  })),
+);
+const LocalLiterature = lazy(() =>
+  import('../features/literature/LocalLiterature').then((m) => ({ default: m.LocalLiterature })),
+);
+const RemoteWorkspace = lazy(() =>
+  import('../features/remote/RemoteWorkspace').then((m) => ({ default: m.RemoteWorkspace })),
+);
+const WritingWorkspace = lazy(() =>
+  import('../features/writing/WritingWorkspace').then((m) => ({ default: m.WritingWorkspace })),
+);
+
+function WorkspaceLoadingFallback() {
+  return (
+    <div className="empty-state full">
+      <p>{t('正在打开工作区…')}</p>
+    </div>
+  );
+}
 
 export function AppContent({
   store,
@@ -114,107 +135,121 @@ export function AppContent({
   }
   if (workspace === 'literature') {
     return (
-      <LocalLiterature
-        key={project.id}
-        project={project}
-        backend={backend}
-        requestedPaper={location.paperId}
-        requestedBrowser={location.browserId}
-        requestedNewBrowser={browserRequest === project.id}
-        onNewBrowserHandled={() => setBrowserRequest(null)}
-        requestedRecommendations={recommendationsRequest?.projectId === project.id}
-        recommendationFocus={
-          recommendationsRequest?.projectId === project.id ? recommendationsRequest.item : undefined
-        }
-        onRecommendationsHandled={() => setRecommendationsRequest(null)}
-        width={resourceWidth}
-        resize={
-          <ResizeHandle
-            value={resourceWidth}
-            min={180}
-            max={maxResourceWidth}
-            side="left"
-            label={t('调整资源宽度')}
-            onChange={(leftWidth) => setUI((s) => ({ ...s, leftWidth }))}
-          />
-        }
-        onContext={receiveContext}
-      />
+      <Suspense fallback={<WorkspaceLoadingFallback />}>
+        <LocalLiterature
+          key={project.id}
+          project={project}
+          backend={backend}
+          requestedPaper={location.paperId}
+          requestedBrowser={location.browserId}
+          requestedNewBrowser={browserRequest === project.id}
+          onNewBrowserHandled={() => setBrowserRequest(null)}
+          requestedRecommendations={recommendationsRequest?.projectId === project.id}
+          recommendationFocus={
+            recommendationsRequest?.projectId === project.id
+              ? recommendationsRequest.item
+              : undefined
+          }
+          onRecommendationsHandled={() => setRecommendationsRequest(null)}
+          width={resourceWidth}
+          resize={
+            <ResizeHandle
+              value={resourceWidth}
+              min={180}
+              max={maxResourceWidth}
+              side="left"
+              label={t('调整资源宽度')}
+              onChange={(leftWidth) => setUI((s) => ({ ...s, leftWidth }))}
+            />
+          }
+          onContext={receiveContext}
+        />
+      </Suspense>
     );
   }
   if (workspace === 'notes') {
     return (
-      <DocsWorkspace
-        key={project.id}
-        project={project}
-        backend={backend}
-        activePage={location.paths?.notes}
-        onOpenPage={openFile}
-        onContext={receiveContext}
-        onTool={openTool}
-      />
+      <Suspense fallback={<WorkspaceLoadingFallback />}>
+        <DocsWorkspace
+          key={project.id}
+          project={project}
+          backend={backend}
+          activePage={location.paths?.notes}
+          onOpenPage={openFile}
+          onContext={receiveContext}
+          onTool={openTool}
+        />
+      </Suspense>
     );
   }
   if (workspace === 'experiments') {
     return (
-      <ExperimentWorkspace
-        key={project.id}
-        project={project}
-        backend={backend}
-        executions={experiments.runs}
-        runtimeError={experiments.error}
-        view={view}
-        onView={(nextView) => patchLocation({ view: nextView })}
-        activePath={location.paths?.experiments}
-        onOpen={openFile}
-        selectedRunId={location.runId}
-        onSelect={(runId) => patchLocation({ runId })}
-        onContext={receiveContext}
-        sidebarOpen={sidebarExpanded}
-        onProjectRun={(projectId, runId) =>
-          setUI((s) => ({
-            ...s,
-            projectId,
-            space: data.projects.find((p) => p.id === projectId)?.space ?? s.space,
-            locations: {
-              ...s.locations,
-              [projectId]: {
-                ...(s.locations[projectId] ?? locationDefault),
-                workspace: 'experiments',
-                view: 'runs',
-                runId,
+      <Suspense fallback={<WorkspaceLoadingFallback />}>
+        <ExperimentWorkspace
+          key={project.id}
+          project={project}
+          backend={backend}
+          executions={experiments.runs}
+          runtimeError={experiments.error}
+          view={view}
+          onView={(nextView) => patchLocation({ view: nextView })}
+          activePath={location.paths?.experiments}
+          onOpen={openFile}
+          selectedRunId={location.runId}
+          onSelect={(runId) => patchLocation({ runId })}
+          onContext={receiveContext}
+          sidebarOpen={sidebarExpanded}
+          onProjectRun={(projectId, runId) =>
+            setUI((s) => ({
+              ...s,
+              projectId,
+              space: data.projects.find((p) => p.id === projectId)?.space ?? s.space,
+              locations: {
+                ...s.locations,
+                [projectId]: {
+                  ...(s.locations[projectId] ?? locationDefault),
+                  workspace: 'experiments',
+                  view: 'runs',
+                  runId,
+                },
               },
-            },
-          }))
-        }
-        onSidebarToggle={() => setSidebarExpanded((v) => !v)}
-        width={resourceWidth}
-        resize={
-          <ResizeHandle
-            value={resourceWidth}
-            min={180}
-            max={maxResourceWidth}
-            side="left"
-            label={t('调整资源宽度')}
-            onChange={(leftWidth) => setUI((s) => ({ ...s, leftWidth }))}
-          />
-        }
-      />
+            }))
+          }
+          onSidebarToggle={() => setSidebarExpanded((v) => !v)}
+          width={resourceWidth}
+          resize={
+            <ResizeHandle
+              value={resourceWidth}
+              min={180}
+              max={maxResourceWidth}
+              side="left"
+              label={t('调整资源宽度')}
+              onChange={(leftWidth) => setUI((s) => ({ ...s, leftWidth }))}
+            />
+          }
+        />
+      </Suspense>
     );
   }
   if (workspace === 'remote') {
-    return <RemoteWorkspace key={project.id} project={project} onContext={receiveContext} />;
+    return (
+      <Suspense fallback={<WorkspaceLoadingFallback />}>
+        <RemoteWorkspace key={project.id} project={project} onContext={receiveContext} />
+      </Suspense>
+    );
   }
   return (
-    <WritingWorkspace
-      key={project.id}
-      project={project}
-      backend={backend}
-      view={view}
-      onView={(next) => patchLocation({ view: next })}
-      activePath={location.paths?.writing}
-      onOpen={openFile}
-      onContext={receiveContext}
-    />
+    <Suspense fallback={<WorkspaceLoadingFallback />}>
+      <WritingWorkspace
+        key={project.id}
+        project={project}
+        backend={backend}
+        view={view}
+        onView={(next) => patchLocation({ view: next })}
+        activePath={location.paths?.writing}
+        onOpen={openFile}
+        onContext={receiveContext}
+      />
+    </Suspense>
   );
 }

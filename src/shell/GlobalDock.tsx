@@ -1,5 +1,7 @@
 import { t } from '../i18n';
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -10,12 +12,17 @@ import {
 import { FileText, X } from 'lucide-react';
 import { Mascot } from '../components/ai/Mascot';
 import { useStore } from 'zustand';
-import { DocsWorkspace } from '../features/docs/DocsWorkspace';
 import { Button, segmentThumb } from '../components/primitives';
 import type { WorkContext } from '../domain/context';
 import type { ResearchBackend } from '../platform/research';
 import { AssistantPanel } from '../features/assistant/AssistantPanel';
-import { NotesPanel } from '../features/notes/NotesPanel';
+
+const DocsWorkspace = lazy(() =>
+  import('../features/docs/DocsWorkspace').then((m) => ({ default: m.DocsWorkspace })),
+);
+const NotesPanel = lazy(() =>
+  import('../features/notes/NotesPanel').then((m) => ({ default: m.NotesPanel })),
+);
 import { scopeFor } from '../stores/notes';
 import {
   translationConversation,
@@ -78,21 +85,25 @@ function AuxiliarySession({
       {tool === 'assistant' ? (
         <AssistantPanel backend={backend} scope={scope} context={context} onDirtyChange={dirty} />
       ) : project ? (
-        <DocsWorkspace
-          mode="dock"
-          project={project}
-          backend={backend}
-          onContext={() => {}}
-          onTool={onTool}
-        />
+        <Suspense fallback={null}>
+          <DocsWorkspace
+            mode="dock"
+            project={project}
+            backend={backend}
+            onContext={() => {}}
+            onTool={onTool}
+          />
+        </Suspense>
       ) : (
-        <NotesPanel
-          scope={scope}
-          context={context}
-          split={split}
-          onDirtyChange={dirty}
-          onContext={active ? onNoteContext : undefined}
-        />
+        <Suspense fallback={null}>
+          <NotesPanel
+            scope={scope}
+            context={context}
+            split={split}
+            onDirtyChange={dirty}
+            onContext={active ? onNoteContext : undefined}
+          />
+        </Suspense>
       )}
     </div>
   );

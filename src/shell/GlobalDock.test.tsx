@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useStore } from 'zustand';
@@ -10,6 +10,13 @@ import { createWorkspaceStore } from '../stores/workspace';
 import { GlobalDock } from './GlobalDock';
 import { createNote } from '../stores/notes';
 import { useWorkspaceStore, WorkspaceStoreProvider } from '../stores/context';
+
+beforeAll(async () => {
+  await Promise.all([
+    import('../features/notes/NotesPanel'),
+    import('../features/docs/DocsWorkspace'),
+  ]);
+});
 
 afterEach(cleanup);
 
