@@ -14,6 +14,42 @@ import { targetInfo } from './platform.mjs';
 const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
 const { platform, label } = targetInfo();
 const mac = platform === 'darwin';
+const lean = process.argv.includes('--lean');
+const directory = '.release';
+mkdirSync(directory, { recursive: true });
+
+if (lean) {
+  const sourceFile = mac
+    ? 'target/release/bundle/macos/Capsio.app.tar.gz'
+    : (() => {
+        const dir = 'target/release/bundle/nsis';
+        const files = readdirSync(dir).filter(
+          (file) => file.endsWith('.exe') && file.includes(version),
+        );
+        if (files.length !== 1)
+          throw new Error(
+            `Expected one ${version} ${label} lean installer, found ${files.length}.`,
+          );
+        return join(dir, files[0]);
+      })();
+  const updateName = mac
+    ? `Capsio_${version}_${label}_update.app.tar.gz`
+    : `Capsio_${version}_${label}_update.exe`;
+  cpSync(sourceFile, join(directory, updateName));
+  if (!existsSync(`${sourceFile}.sig`)) {
+    throw new Error(`Missing updater signature: ${sourceFile}.sig`);
+  }
+  cpSync(`${sourceFile}.sig`, join(directory, `${updateName}.sig`));
+  const digest = createHash('sha256')
+    .update(readFileSync(join(directory, updateName)))
+    .digest('hex');
+  writeFileSync(join(directory, `SHA256SUMS_${label}_update.txt`), `${digest}  ${updateName}\n`);
+  console.log(
+    `Lean update package staged: ${updateName} (${(statSync(join(directory, updateName)).size / 1024 / 1024).toFixed(1)} MB)`,
+  );
+  process.exit(0);
+}
+
 const source = mac ? 'target/release/bundle/dmg' : 'target/release/bundle/nsis';
 const extension = mac ? '.dmg' : '.exe';
 const installers = readdirSync(source).filter(
@@ -21,8 +57,6 @@ const installers = readdirSync(source).filter(
 );
 if (installers.length !== 1)
   throw new Error(`Expected one ${version} ${label} installer, found ${installers.length}.`);
-const directory = '.release';
-mkdirSync(directory, { recursive: true });
 const name = `Capsio_${version}_${label}${mac ? '' : '_setup'}${extension}`;
 cpSync(join(source, installers[0]), join(directory, name));
 const digest = createHash('sha256')

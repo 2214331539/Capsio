@@ -62,20 +62,25 @@ pub fn engine_path() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| format!("无法定位应用目录：{e}"))?;
     let directory = exe.parent().ok_or("应用目录不可用。")?;
     let name = format!("codex{}", std::env::consts::EXE_SUFFIX);
-    let packaged = [
-        directory.join("codex").join("bin").join(&name),
-        directory
-            .join("..")
-            .join("Resources")
-            .join("codex")
-            .join("bin")
-            .join(&name),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("release-resources")
-            .join("codex")
-            .join("bin")
-            .join(&name),
-    ];
+    let bundled = [
+        directory.join("codex"),
+        directory.join("..").join("Resources").join("codex"),
+    ]
+    .into_iter()
+    .find(|dir| dir.join("bin").join(&name).is_file());
+    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("release-resources")
+        .join("codex");
+    if let Some(dir) = crate::platform::runtimes::resolve_dir(
+        crate::platform::runtimes::RuntimeId::Codex,
+        bundled.as_deref(),
+        Some(dev.as_path()),
+    ) {
+        let candidate = dir.join("bin").join(&name);
+        if candidate.is_file() {
+            return Ok(candidate);
+        }
+    }
     let legacy = [
         directory.join(&name),
         directory.join(format!("codex-{TRIPLE}{}", std::env::consts::EXE_SUFFIX)),
@@ -83,12 +88,11 @@ pub fn engine_path() -> Result<PathBuf, String> {
             .join("binaries")
             .join(format!("codex-{TRIPLE}{}", std::env::consts::EXE_SUFFIX)),
     ];
-    packaged
+    legacy
         .into_iter()
-        .chain(legacy)
         .find(|candidate| candidate.is_file())
         .ok_or_else(|| {
-            "未找到内置 Agent 引擎，请先运行 pnpm install 或 pnpm run prepare:agent。".into()
+            "未找到内置 Agent 引擎，请在「设置 → 关于 Capsio」中同步组件，或运行 pnpm run prepare:agent。".into()
         })
 }
 

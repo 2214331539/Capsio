@@ -35,22 +35,19 @@ fn executable<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, S
     } else {
         "Yita.Desktop"
     };
-    let bundled = app
-        .path()
-        .resource_dir()
-        .map_err(|e| e.to_string())?
-        .join("yita")
-        .join(name);
-    if bundled.is_file() {
-        return Ok(bundled);
+    let bundled = app.path().resource_dir().ok().map(|dir| dir.join("yita"));
+    let development = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("release-resources/yita");
+    if let Some(dir) = crate::platform::runtimes::resolve_dir(
+        crate::platform::runtimes::RuntimeId::Yita,
+        bundled.as_deref(),
+        Some(development.as_path()),
+    ) {
+        let candidate = dir.join(name);
+        if candidate.is_file() {
+            return Ok(candidate);
+        }
     }
-    let development = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("release-resources/yita")
-        .join(name);
-    if development.is_file() {
-        return Ok(development);
-    }
-    Err("翻译组件未打包，请运行 pnpm prepare:translation 后重新构建。".into())
+    Err("翻译组件未安装，请在「设置 → 关于 Capsio」中同步组件，或运行 pnpm prepare:translation 后重新构建。".into())
 }
 
 /// The component as it can be started: on macOS a download-quarantined one runs from an

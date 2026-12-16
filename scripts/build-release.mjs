@@ -3,7 +3,9 @@
 // update key, so installed copies can update themselves. Then stages it in
 // .release/ for scripts/publish-installer.mjs.
 //
-//   node scripts/build-release.mjs
+//   node scripts/build-release.mjs          # full offline installer (+ signed updater)
+//   node scripts/build-release.mjs --lean   # ~20 MB lean updater package (no bundled runtimes)
+//   node scripts/build-release.mjs --both   # builds full installer first, then lean updater package
 //
 // The key is ~/.tauri/capsio-updater.key (machines set up before the rename
 // keep it as scientify-updater.key); its public half is in tauri.conf.json.
@@ -23,6 +25,8 @@ const keyName =
 const key = join(homedir(), '.tauri', `${keyName}-updater.key`);
 const passwordFile = join(homedir(), '.tauri', `${keyName}-updater.password.dpapi`);
 const mac = process.platform === 'darwin';
+const leanOnly = process.argv.includes('--lean');
+const buildBoth = process.argv.includes('--both');
 
 if (!existsSync(key)) throw new Error(`No update signing key at ${key}.`);
 
@@ -46,20 +50,30 @@ const env = {
   TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password(),
 };
 const tauri = join('node_modules', '@tauri-apps', 'cli', 'tauri.js');
-const build = spawnSync(
-  process.execPath,
-  [
+
+function runBuild(lean) {
+  const args = [
     tauri,
     'build',
     '--bundles',
-    mac ? 'app,dmg' : 'nsis',
+    mac ? (lean ? 'app' : 'app,dmg') : 'nsis',
     '--config',
     'src-tauri/tauri.updater.conf.json',
-    '--',
-    '--locked',
-  ],
-  { stdio: 'inherit', env },
-);
-if (build.status !== 0) process.exit(build.status ?? 1);
-const stage = spawnSync(process.execPath, ['scripts/stage-release.mjs'], { stdio: 'inherit' });
-process.exit(stage.status ?? 1);
+  ];
+  if (lean) args.push('--config', 'src-tauri/tauri.lean.conf.json');
+  args.push('--', '--locked');
+  console.log(`\nBuilding Capsio (${lean ? 'lean updater' : 'full installer'})...`);
+  const build = spawnSync(process.execPath, args, { stdio: 'inherit', env });
+  if (build.status !== 0) process.exit(build.status ?? 1);
+  const stageArgs = ['scripts/stage-release.mjs'];
+  if (lean) stageArgs.push('--lean');
+  const stage = spawnSync(process.execPath, stageArgs, { stdio: 'inherit' });
+  if (stage.status !== 0) process.exit(stage.status ?? 1);
+}
+
+if (buildBoth) {
+  runBuild(false);
+  runBuild(true);
+} else {
+  runBuild(leanOnly);
+}

@@ -21,10 +21,18 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { signatureV4 } from '../server/src/oss.mjs';
 
-const BUCKET = process.env.DOWNLOAD_BUCKET || 'soundingx-download-package';
-const REGION = process.env.DOWNLOAD_REGION || 'cn-beijing';
+const BUCKET = process.env.DOWNLOAD_BUCKET || 'capsio-download';
+const REGION = process.env.DOWNLOAD_REGION || 'cn-hangzhou';
 const PREFIX = process.env.DOWNLOAD_PREFIX || 'capsio';
 const HOST = `${BUCKET}.oss-${REGION}.aliyuncs.com`;
+// Optional custom public host (e.g. downloads.capsio.cloud once ICP filing approves).
+const PUBLIC_HOST = (process.env.DOWNLOAD_PUBLIC_HOST || HOST)
+  .replace(/^https?:\/\//i, '')
+  .replace(/\/+$/, '');
+// Optional legacy bucket bridge: while existing installed clients still poll the previous
+// bucket, mirror updated manifests (pointing to the new bucket's artifacts) there as well.
+const LEGACY_BUCKET = process.env.LEGACY_DOWNLOAD_BUCKET || 'soundingx-download-package';
+const LEGACY_REGION = process.env.LEGACY_DOWNLOAD_REGION || 'cn-beijing';
 // Aliyun OSS blocks direct public downloads of .apk on default *.aliyuncs.com hosts
 // (ApkDownloadForbidden); serve APKs via capsio.cloud/downloads (or a custom OSS CNAME).
 const ANDROID_PUBLIC_BASE = (
@@ -73,6 +81,19 @@ function credentials() {
   return { id, secret };
 }
 
+function legacyCredentials() {
+  if (process.env.LEGACY_OSS_ACCESS_KEY_ID && process.env.LEGACY_OSS_ACCESS_KEY_SECRET) {
+    return {
+      id: process.env.LEGACY_OSS_ACCESS_KEY_ID,
+      secret: process.env.LEGACY_OSS_ACCESS_KEY_SECRET,
+      bucket: LEGACY_BUCKET,
+      region: LEGACY_REGION,
+      host: `${LEGACY_BUCKET}.oss-${LEGACY_REGION}.aliyuncs.com`,
+    };
+  }
+  return null;
+}
+
 const encode = (value) =>
   encodeURIComponent(value).replace(
     /[!'()*]/g,
@@ -81,13 +102,17 @@ const encode = (value) =>
 const encodedPath = (key) => key.split('/').map(encode).join('/');
 
 /** A presigned PUT that also signs the public-read ACL, so the object is downloadable. */
-function signedPut(key, contentType, { id, secret }) {
+function signedPut(
+  key,
+  contentType,
+  { id, secret, bucket = BUCKET, region = REGION, host = HOST },
+) {
   const timestamp = new Date()
     .toISOString()
     .replace(/[-:]/g, '')
     .replace(/\.\d{3}/, '');
   const query = {
-    'x-oss-credential': `${id}/${timestamp.slice(0, 8)}/${REGION}/oss/aliyun_v4_request`,
+    'x-oss-credential': `${id}/${timestamp.slice(0, 8)}/${region}/oss/aliyun_v4_request`,
     'x-oss-date': timestamp,
     'x-oss-expires': '3600',
     'x-oss-signature-version': 'OSS4-HMAC-SHA256',
@@ -103,20 +128,21 @@ function signedPut(key, contentType, { id, secret }) {
     .join('');
   const canonicalRequest = [
     'PUT',
-    `/${BUCKET}/${encodedPath(key)}`,
+    `/${bucket}/${encodedPath(key)}`,
     canonicalQuery,
     canonicalHeaders,
     '',
     'UNSIGNED-PAYLOAD',
   ].join('\n');
-  const signature = signatureV4({ secret, timestamp, region: REGION, canonicalRequest });
+  const signature = signatureV4({ secret, timestamp, region, canonicalRequest });
   return {
-    url: `https://${HOST}/${encodedPath(key)}?${canonicalQuery}&x-oss-signature=${signature}`,
+    url: `https://${host}/${encodedPath(key)}?${canonicalQuery}&x-oss-signature=${signature}`,
     headers,
   };
 }
 
 async function upload(file, key, keys, body = readFileSync(file), { verifyPublic = true } = {}) {
+  const host = keys.host ?? HOST;
   const type = TYPES[file.slice(file.lastIndexOf('.'))] ?? 'application/octet-stream';
   const { url, headers } = signedPut(key, type, keys);
   const response = await fetch(url, { method: 'PUT', headers, body });
@@ -127,7 +153,7 @@ async function upload(file, key, keys, body = readFileSync(file), { verifyPublic
   if (verifyPublic) {
     // Anyone must be able to download it, as the website's buttons do.
     // Uncompressed, or OSS answers text types without a length.
-    const check = await fetch(`https://${HOST}/${encodedPath(key)}`, {
+    const check = await fetch(`https://${host}/${encodedPath(key)}`, {
       method: 'HEAD',
       headers: { 'accept-encoding': 'identity' },
     });
@@ -137,7 +163,7 @@ async function upload(file, key, keys, body = readFileSync(file), { verifyPublic
         `${key} is not publicly readable at the uploaded size (HTTP ${check.status}, ${size} bytes).`,
       );
   }
-  console.log(`  ${key}  ${(body.length / 1024 / 1024).toFixed(1)} MB`);
+  console.log(`  ${host}/${key}  ${(body.length / 1024 / 1024).toFixed(1)} MB`);
 }
 
 /** The manifest installed copies check now, or null before the first update. */
@@ -181,6 +207,13 @@ async function publishManifest(version, platforms, keys) {
   console.log(`Update manifest (${Object.keys(manifest.platforms).join(', ')}, ${rollout}%):`);
   await upload('latest.json', MANIFEST, keys, body);
   if (RENAMED_MANIFEST !== MANIFEST) await upload('latest.json', RENAMED_MANIFEST, keys, body);
+  const legacyKeys = legacyCredentials();
+  if (legacyKeys && legacyKeys.bucket !== BUCKET) {
+    console.log(`Mirroring update manifest to legacy bucket (${legacyKeys.bucket}):`);
+    await upload('latest.json', MANIFEST, legacyKeys, body);
+    if (RENAMED_MANIFEST !== MANIFEST)
+      await upload('latest.json', RENAMED_MANIFEST, legacyKeys, body);
+  }
 }
 
 const directory = '.release';
@@ -202,6 +235,7 @@ const staged = readdirSync(directory).filter(
     /\.(exe|dmg|apk)$/.test(name) &&
     !name.includes('unsigned') &&
     !name.includes('debug') &&
+    !name.includes('_update.') &&
     name.includes(version) &&
     (!only.length || only.some((label) => name.includes(label))),
 );
@@ -261,10 +295,24 @@ for (const name of staged) {
     const body = Buffer.from(`${JSON.stringify(androidManifest, null, 2)}\n`);
     console.log(`Android update manifest (${version} -> ${apkUrl}):`);
     await upload('android-latest.json', ANDROID_MANIFEST, keys, body);
+    const legacyKeys = legacyCredentials();
+    if (legacyKeys && legacyKeys.bucket !== BUCKET) {
+      console.log(`Mirroring Android manifest to legacy bucket (${legacyKeys.bucket}):`);
+      await upload('android-latest.json', ANDROID_MANIFEST, legacyKeys, body);
+    }
     continue;
   }
-  // Windows updates with the installer itself; macOS with the app as a .tar.gz.
-  const update = label === 'macos_arm64' ? `Capsio_${version}_${label}.app.tar.gz` : name;
+  // Prefer a dedicated lean update package when staged (`_update.exe` / `_update.app.tar.gz`)
+  // so in-app auto-updates skip re-downloading ~1.6 GB of unchanged heavy runtimes (numpy/babeldoc).
+  const leanUpdate =
+    label === 'macos_arm64'
+      ? `Capsio_${version}_${label}_update.app.tar.gz`
+      : `Capsio_${version}_${label}_update.exe`;
+  const defaultUpdate = label === 'macos_arm64' ? `Capsio_${version}_${label}.app.tar.gz` : name;
+  const update =
+    existsSync(join(directory, leanUpdate)) && existsSync(join(directory, `${leanUpdate}.sig`))
+      ? leanUpdate
+      : defaultUpdate;
   if (!existsSync(join(directory, `${update}.sig`))) {
     console.log(`  no ${update}.sig: not offered as an update`);
     continue;
@@ -273,8 +321,8 @@ for (const name of staged) {
     await upload(join(directory, update), `${PREFIX}/${version}/${update}`, keys);
   updates[TARGETS[label]] = {
     signature: readFileSync(join(directory, `${update}.sig`), 'utf8').trim(),
-    url: `https://${HOST}/${encodedPath(`${PREFIX}/${version}/${update}`)}`,
+    url: `https://${PUBLIC_HOST}/${encodedPath(`${PREFIX}/${version}/${update}`)}`,
   };
 }
 if (Object.keys(updates).length) await publishManifest(version, updates, keys);
-console.log(`Published to https://${HOST}/${PREFIX}/`);
+console.log(`Published to https://${PUBLIC_HOST}/${PREFIX}/`);

@@ -11,7 +11,7 @@ use std::time::Duration;
 
 pub const DEFAULT_ANDROID_UPDATE_MANIFEST: &str = match option_env!("CAPSIO_ANDROID_UPDATE_URL") {
     Some(url) => url,
-    None => "https://soundingx-download-package.oss-cn-beijing.aliyuncs.com/capsio/updates/preview/android-latest.json",
+    None => "https://capsio-download.oss-cn-hangzhou.aliyuncs.com/capsio/updates/preview/android-latest.json",
 };
 
 #[derive(Debug, PartialEq, Eq)]

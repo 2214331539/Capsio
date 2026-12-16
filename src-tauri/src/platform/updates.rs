@@ -22,10 +22,13 @@ pub fn updates_configured(app: tauri::AppHandle) -> bool {
 /// Ends the Agent engines, terminals, Python checks, browser tabs and the
 /// translation service, as closing the main window does. On Windows the
 /// installer runs as soon as the app exits, so nothing may still hold a file
-/// it overwrites.
+/// it overwrites. Then preserves any bundled heavy runtimes (`babeldoc`,
+/// `codex`, `yita`, `tectonic-cache`) into the persistent runtimes store so
+/// lean updates never wipe or re-extract unchanged components (such as NumPy).
 #[tauri::command]
 pub fn updates_prepare(app: tauri::AppHandle) {
     release_main_window(&app);
+    crate::platform::runtimes::preserve_bundled_runtimes(&app);
 }
 
 pub fn release_main_window(app: &tauri::AppHandle) {

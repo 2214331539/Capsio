@@ -46,9 +46,11 @@ Node scripts unless the name says otherwise. Run them from the repository root.
 | Script | What it does |
 | --- | --- |
 | `check-release.mjs` | Checks a version tag matches the version in the app's manifests |
-| `build-release.mjs` | Builds this computer's installer and update package |
-| `stage-release.mjs` | Puts the update package, its signature and the installer in `.release/` |
-| `publish-installer.mjs` | Uploads the staged installer for download |
+| `build-release.mjs` | Builds this computer's installer and update package (`--lean` builds a ~20 MB updater package without heavy runtimes; `--both` builds full offline installer + lean updater) |
+| `stage-release.mjs` | Puts the update package, its signature and the installer in `.release/` (`--lean` stages `*_update.exe` / `*_update.app.tar.gz`) |
+| `package-runtimes.mjs` | Packages heavy runtimes (`codex`, `babeldoc`, `yita`, `tectonic-cache`) into `.release/runtimes/<target>/*.tar.gz` with SHA-256 (`pnpm runtimes:package`) |
+| `publish-runtimes.mjs` | Uploads only changed runtime archives and merges `capsio/runtimes/manifest.json` on `capsio-download` OSS (`pnpm runtimes:publish`) |
+| `publish-installer.mjs` | Uploads the staged installer and update manifest to `capsio-download` OSS (prefers lean `*_update.*` for `latest.json`, and mirrors manifests to legacy bucket when `LEGACY_OSS_ACCESS_KEY_ID`/`SECRET` are set) |
 | `setup-macos-signing.sh` | Sets up Developer ID signing on a macOS runner, or ad-hoc signing without it |
 
 How a release goes from tag to download is in [docs/开发流程](../docs/开发流程/).

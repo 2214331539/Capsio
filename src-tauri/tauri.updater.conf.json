@@ -6,7 +6,7 @@
   "plugins": {
     "updater": {
       "endpoints": [
-        "https://soundingx-download-package.oss-cn-beijing.aliyuncs.com/capsio/updates/preview/latest.json"
+        "https://capsio-download.oss-cn-hangzhou.aliyuncs.com/capsio/updates/preview/latest.json"
       ]
     }
   }

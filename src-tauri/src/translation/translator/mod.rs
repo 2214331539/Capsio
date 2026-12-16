@@ -243,7 +243,7 @@ fn base_url(model: &Model) -> Result<String, String> {
     })
 }
 
-/// The engine in the installer (or, while developing, in `release-resources`).
+/// The engine in the persistent runtimes store, the installer, or (while developing) `release-resources`.
 fn engine<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Engine> {
     let bundled = app
         .path()
@@ -253,26 +253,25 @@ fn engine<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Engine> {
     let development = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("release-resources")
         .join("babeldoc");
-    bundled
-        .into_iter()
-        .chain(std::iter::once(development))
-        .find_map(|dir| {
-            let stamp: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(dir.join("capsio-babeldoc.json")).ok()?)
-                    .ok()?;
-            let relative = Path::new(stamp["executable"].as_str()?);
-            if !relative
-                .components()
-                .all(|c| matches!(c, Component::Normal(_)))
-            {
-                return None;
-            }
-            dir.join(relative).is_file().then(|| Engine {
-                executable: relative.to_path_buf(),
-                stamp: stamp["stamp"].as_str().unwrap_or_default().to_string(),
-                dir,
-            })
-        })
+    let dir = crate::platform::runtimes::resolve_dir(
+        crate::platform::runtimes::RuntimeId::Babeldoc,
+        bundled.as_deref(),
+        Some(development.as_path()),
+    )?;
+    let stamp: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.join("capsio-babeldoc.json")).ok()?).ok()?;
+    let relative = Path::new(stamp["executable"].as_str()?);
+    if !relative
+        .components()
+        .all(|c| matches!(c, Component::Normal(_)))
+    {
+        return None;
+    }
+    dir.join(relative).is_file().then(|| Engine {
+        executable: relative.to_path_buf(),
+        stamp: stamp["stamp"].as_str().unwrap_or_default().to_string(),
+        dir,
+    })
 }
 
 fn quarantined(path: &Path) -> bool {

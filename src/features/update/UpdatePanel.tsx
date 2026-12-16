@@ -11,6 +11,7 @@ import {
   useUpdate,
   type UpdateSnapshot,
 } from './updater';
+import { RuntimesPanel } from './RuntimesPanel';
 import './update.css';
 
 export function downloadShare(state: UpdateSnapshot) {
@@ -22,7 +23,14 @@ export function downloadShare(state: UpdateSnapshot) {
 export function UpdatePanel() {
   const state = useUpdate();
   const [autoDownload, setAutoDownload] = useState(() => updatePrefs().autoDownload);
-  if (state.phase === 'off') return <p className="sf-update-status">{t('开发版不检查更新。')}</p>;
+  if (state.phase === 'off') {
+    return (
+      <div className="sf-update" aria-live="polite">
+        <p className="sf-update-status">{t('开发版不检查更新。')}</p>
+        <RuntimesPanel />
+      </div>
+    );
+  }
   const share = downloadShare(state);
   const status = {
     idle: '',
@@ -90,6 +98,7 @@ export function UpdatePanel() {
         />
         {t('有新版本时自动在后台下载')}
       </label>
+      <RuntimesPanel />
     </div>
   );
 }

@@ -4280,5 +4280,28 @@
     "自动发送脱敏错误报告（不含任何论文内容）",
     "Send scrubbed error reports automatically (no paper contents)"
   ],
-  "自动发送脱敏错误报告": ["自动发送脱敏错误报告", "Send scrubbed error reports automatically"]
+  "自动发送脱敏错误报告": ["自动发送脱敏错误报告", "Send scrubbed error reports automatically"],
+  "独立持久": ["独立持久", "Persistent"],
+  "内置": ["内置", "Bundled"],
+  "开发": ["开发", "Dev"],
+  "未安装": ["未安装", "Not installed"],
+  "正在校验 SHA-256…": ["正在校验 SHA-256…", "Verifying SHA-256…"],
+  "正在解压切换…": ["正在解压切换…", "Extracting & switching…"],
+  "已更新至 {version}": ["已更新至 {version}", "Updated to {version}"],
+  "组件更新失败": ["组件更新失败", "Component update failed"],
+  "下载中 {pct}%": ["下载中 {pct}%", "Downloading {pct}%"],
+  "下载中…": ["下载中…", "Downloading…"],
+  "内置引擎与组件": ["内置引擎与组件", "Bundled engines & runtimes"],
+  "更新全部组件": ["更新全部组件", "Update all runtimes"],
+  "检查中…": ["检查中…", "Checking…"],
+  "检查组件更新": ["检查组件更新", "Check runtime updates"],
+  "各引擎独立保存，应用小版本更新时不会重复下载或重装 BabelDOC/NumPy。": [
+    "各引擎独立保存，应用小版本更新时不会重复下载或重装 BabelDOC/NumPy。",
+    "Runtimes are stored independently so small app updates never re-download or reinstall BabelDOC/NumPy."
+  ],
+  "当前：{version}": ["当前：{version}", "Installed: {version}"],
+  "尚未安装": ["尚未安装", "Not installed yet"],
+  "处理中…": ["处理中…", "Working…"],
+  "下载安装": ["下载安装", "Download & install"],
+  "热更新": ["热更新", "Hot-update"]
 }

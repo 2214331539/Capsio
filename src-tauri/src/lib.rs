@@ -65,31 +65,23 @@ async fn workspace_save<R: tauri::Runtime>(
     let storage = state.storage.clone();
     let files = state.files.clone();
     crate::ipc::blocking(move || {
-        let workspace = capsio_core::workspace::validate(workspace)?;
-        let current = storage.load()?;
-        // A stale window must hear "reload", not a permission error about changes it never made.
-        let revision = current
-            .as_ref()
-            .and_then(|value| value["revision"].as_u64())
-            .unwrap_or(0);
-        if revision != expected_revision {
-            return Err("工作区已发生变化，请重新载入后再保存。".into());
-        }
-        if let Some(current) = &current {
-            collaboration::permissions::validate_changes(current, &workspace)?;
-        }
-        experiments::catalog::validate_changes(&storage, &files, current.as_ref(), &workspace)?;
-        if let Some(terminal) = app.try_state::<experiments::terminal::TerminalState>() {
-            terminal.protect(current.as_ref(), Some(&workspace))?;
-        }
-        if let Some(python) = app.try_state::<experiments::python::PythonState>() {
-            python.protect(current.as_ref(), Some(&workspace))?;
-        }
-        app.state::<agent::AgentState>()
-            .protect(current.as_ref(), Some(&workspace), None)?;
-        app.state::<experiments::ExperimentState>()
-            .protect(current.as_ref(), Some(&workspace))?;
-        let saved = storage.save(workspace, expected_revision)?;
+        let (current, saved) = storage.save_with(workspace, expected_revision, |current, next| {
+            if let Some(current) = current {
+                collaboration::permissions::validate_changes(current, next)?;
+            }
+            experiments::catalog::validate_changes(&storage, &files, current, next)?;
+            if let Some(terminal) = app.try_state::<experiments::terminal::TerminalState>() {
+                terminal.protect(current, Some(next))?;
+            }
+            if let Some(python) = app.try_state::<experiments::python::PythonState>() {
+                python.protect(current, Some(next))?;
+            }
+            app.state::<agent::AgentState>()
+                .protect(current, Some(next), None)?;
+            app.state::<experiments::ExperimentState>()
+                .protect(current, Some(next))?;
+            Ok(())
+        })?;
         platform::network::update(Some(&saved));
         if ["model", "translation", "translationModel"]
             .iter()
@@ -252,6 +244,7 @@ pub fn run() {
         .manage(translation::translator::TranslatorState::default())
         .manage(radar::worker::RadarState::default())
         .manage(agent::account::AccountState::default())
+        .manage(platform::runtimes::RuntimeSyncLock::default())
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 if let Some(chat) = window.app_handle().try_state::<ai::stream::ChatState>() {
@@ -359,6 +352,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             platform::updates::updates_configured,
             platform::updates::updates_prepare,
+            platform::runtimes::runtimes_status,
+            platform::runtimes::runtimes_sync,
             literature::library::library_choose,
             literature::library::library_command,
             literature::library::library_open,

@@ -9,6 +9,8 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "updates_configured",
             "updates_prepare",
+            "runtimes_status",
+            "runtimes_sync",
             "library_choose",
             "library_command",
             "library_open",
