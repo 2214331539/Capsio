@@ -1,6 +1,6 @@
 [package]
 name = "capsio-sync"
-version = "0.6.0-alpha.7"
+version = "0.6.0-alpha.8"
 edition = "2021"
 license = "Apache-2.0"
 description = "Shared Capsio cloud auth, scoped incremental sync, and on-demand LRU blob cache"
