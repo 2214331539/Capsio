@@ -9,7 +9,8 @@
 // Usage:
 //   node scripts/publish-runtimes.mjs [windows-x86_64|darwin-aarch64]
 
-import { existsSync, readFileSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import https from 'node:https';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { signatureV4 } from '../server/src/oss.mjs';
@@ -96,17 +97,66 @@ async function alreadyUploaded(key, expectedBytes) {
   return head.ok && Number(head.headers.get('content-length')) === expectedBytes;
 }
 
-async function uploadBuffer(key, contentType, body, keys) {
-  const { url, headers } = signedPut(key, contentType, keys);
-  const response = await fetch(url, { method: 'PUT', headers, body });
-  if (!response.ok) {
-    throw new Error(
-      `Upload of ${key} failed: HTTP ${response.status} ${(await response.text()).slice(0, 300)}`,
+function streamPut(url, headers, source, size, label) {
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      url,
+      {
+        method: 'PUT',
+        headers: { ...headers, 'content-length': String(size) },
+        timeout: 0,
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          if ((res.statusCode ?? 0) >= 200 && (res.statusCode ?? 0) < 300) {
+            resolve();
+          } else {
+            reject(
+              new Error(`Upload of ${label} failed: HTTP ${res.statusCode} ${text.slice(0, 300)}`),
+            );
+          }
+        });
+      },
     );
-  }
-  const ok = await alreadyUploaded(key, body.length);
-  if (!ok) throw new Error(`${key} is not publicly readable at ${body.length} bytes.`);
-  console.log(`  uploaded ${key} (${(body.length / 1024 / 1024).toFixed(1)} MB)`);
+    req.setTimeout(0);
+    req.on('error', reject);
+    if (Buffer.isBuffer(source)) {
+      req.end(source);
+      return;
+    }
+    const started = Date.now();
+    let sent = 0;
+    let nextMark = 25;
+    const stream = createReadStream(source, { highWaterMark: 256 * 1024 });
+    stream.on('error', (err) => {
+      req.destroy(err);
+      reject(err);
+    });
+    stream.on('data', (chunk) => {
+      sent += chunk.length;
+      if (size >= 50 * 1024 * 1024) {
+        const pct = Math.floor((sent / size) * 100);
+        if (pct >= nextMark) {
+          const elapsed = Math.max(0.1, (Date.now() - started) / 1000);
+          const mbps = sent / 1024 / 1024 / elapsed;
+          console.log(`    ${label}: ${pct}% (${mbps.toFixed(1)} MB/s)`);
+          nextMark = Math.floor(pct / 25) * 25 + 25;
+        }
+      }
+    });
+    stream.pipe(req);
+  });
+}
+
+async function uploadSource(key, contentType, source, size, keys) {
+  const { url, headers } = signedPut(key, contentType, keys);
+  await streamPut(url, headers, source, size, key);
+  const ok = await alreadyUploaded(key, size);
+  if (!ok) throw new Error(`${key} is not publicly readable at ${size} bytes.`);
+  console.log(`  uploaded ${key} (${(size / 1024 / 1024).toFixed(1)} MB)`);
 }
 
 async function fetchCurrentManifest() {
@@ -135,18 +185,18 @@ for (const [id, entry] of Object.entries(local.components || {})) {
   const archive = join('.release', 'runtimes', target, entry.filename);
   if (!existsSync(archive)) throw new Error(`Missing runtime archive: ${archive}`);
   const key = entry.key || `${PREFIX}/runtimes/${target}/${entry.filename}`;
-  const body = readFileSync(archive);
-  if (await alreadyUploaded(key, body.length)) {
-    console.log(`  skipped ${key} (already on OSS, ${(body.length / 1024 / 1024).toFixed(1)} MB)`);
+  const sizeBytes = statSync(archive).size;
+  if (await alreadyUploaded(key, sizeBytes)) {
+    console.log(`  skipped ${key} (already on OSS, ${(sizeBytes / 1024 / 1024).toFixed(1)} MB)`);
   } else {
-    await uploadBuffer(key, 'application/gzip', body, keys);
+    await uploadSource(key, 'application/gzip', archive, sizeBytes, keys);
   }
   publishedTarget[id] = {
     version: entry.version,
     stamp: entry.stamp,
     url: `https://${PUBLIC_HOST}/${encodedPath(key)}`,
     sha256: entry.sha256,
-    sizeBytes: body.length,
+    sizeBytes,
   };
 }
 
@@ -163,5 +213,11 @@ const merged = {
   },
 };
 const manifestBody = Buffer.from(`${JSON.stringify(merged, null, 2)}\n`);
-await uploadBuffer(MANIFEST_KEY, 'application/json; charset=utf-8', manifestBody, keys);
+await uploadSource(
+  MANIFEST_KEY,
+  'application/json; charset=utf-8',
+  manifestBody,
+  manifestBody.length,
+  keys,
+);
 console.log(`Runtime manifest published: https://${PUBLIC_HOST}/${MANIFEST_KEY}`);

@@ -16,7 +16,8 @@
 //   --rollout <0-100>   share of devices offered the update (default: unchanged, else 100)
 //   --manifest-only     only change the manifest's notes or rollout, e.g. --rollout 0 to stop
 
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import https from 'node:https';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { signatureV4 } from '../server/src/oss.mjs';
@@ -101,11 +102,12 @@ const encode = (value) =>
   );
 const encodedPath = (key) => key.split('/').map(encode).join('/');
 
-/** A presigned PUT that also signs the public-read ACL, so the object is downloadable. */
+/** A presigned PUT that also signs the public-read ACL (and optional extra x-oss-* headers). */
 function signedPut(
   key,
   contentType,
   { id, secret, bucket = BUCKET, region = REGION, host = HOST },
+  extraHeaders = {},
 ) {
   const timestamp = new Date()
     .toISOString()
@@ -121,7 +123,11 @@ function signedPut(
     .sort()
     .map((name) => `${encode(name)}=${encode(query[name])}`)
     .join('&');
-  const headers = { 'content-type': contentType, 'x-oss-object-acl': 'public-read' };
+  const headers = {
+    ...(contentType ? { 'content-type': contentType } : {}),
+    'x-oss-object-acl': 'public-read',
+    ...extraHeaders,
+  };
   const canonicalHeaders = Object.keys(headers)
     .sort()
     .map((name) => `${name}:${headers[name]}\n`)
@@ -141,29 +147,117 @@ function signedPut(
   };
 }
 
-async function upload(file, key, keys, body = readFileSync(file), { verifyPublic = true } = {}) {
+/** Streams a Buffer or local file via native https.request (no undici 5-min headers timeout). */
+function streamPut(url, headers, source, size, label) {
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      url,
+      {
+        method: 'PUT',
+        headers: { ...headers, 'content-length': String(size) },
+        timeout: 0,
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          if ((res.statusCode ?? 0) >= 200 && (res.statusCode ?? 0) < 300) {
+            resolve();
+          } else {
+            reject(
+              new Error(`Upload of ${label} failed: HTTP ${res.statusCode} ${text.slice(0, 300)}`),
+            );
+          }
+        });
+      },
+    );
+    req.setTimeout(0);
+    req.on('error', reject);
+    if (Buffer.isBuffer(source)) {
+      req.end(source);
+      return;
+    }
+    const started = Date.now();
+    let sent = 0;
+    let nextMark = 20;
+    const stream = createReadStream(source, { highWaterMark: 256 * 1024 });
+    stream.on('error', (err) => {
+      req.destroy(err);
+      reject(err);
+    });
+    stream.on('data', (chunk) => {
+      sent += chunk.length;
+      if (size >= 50 * 1024 * 1024) {
+        const pct = Math.floor((sent / size) * 100);
+        if (pct >= nextMark) {
+          const elapsed = Math.max(0.1, (Date.now() - started) / 1000);
+          const mbps = sent / 1024 / 1024 / elapsed;
+          console.log(`    ${label}: ${pct}% (${mbps.toFixed(1)} MB/s)`);
+          nextMark = Math.floor(pct / 20) * 20 + 20;
+        }
+      }
+    });
+    stream.pipe(req);
+  });
+}
+
+async function headSize(host, key) {
+  const check = await fetch(`https://${host}/${encodedPath(key)}`, {
+    method: 'HEAD',
+    headers: { 'accept-encoding': 'identity' },
+  });
+  return check.ok ? Number(check.headers.get('content-length')) : -1;
+}
+
+async function upload(
+  file,
+  key,
+  keys,
+  body = null,
+  { verifyPublic = true, skipIfExists = false } = {},
+) {
   const host = keys.host ?? HOST;
+  const size = Buffer.isBuffer(body) ? body.length : statSync(file).size;
+  if (skipIfExists && verifyPublic && (await headSize(host, key)) === size) {
+    console.log(
+      `  ${host}/${key}  ${(size / 1024 / 1024).toFixed(1)} MB (already on OSS, skipped)`,
+    );
+    return;
+  }
   const type = TYPES[file.slice(file.lastIndexOf('.'))] ?? 'application/octet-stream';
   const { url, headers } = signedPut(key, type, keys);
-  const response = await fetch(url, { method: 'PUT', headers, body });
-  if (!response.ok)
-    throw new Error(
-      `Upload of ${key} failed: HTTP ${response.status} ${(await response.text()).slice(0, 300)}`,
-    );
+  await streamPut(url, headers, Buffer.isBuffer(body) ? body : file, size, key);
   if (verifyPublic) {
     // Anyone must be able to download it, as the website's buttons do.
     // Uncompressed, or OSS answers text types without a length.
-    const check = await fetch(`https://${host}/${encodedPath(key)}`, {
-      method: 'HEAD',
-      headers: { 'accept-encoding': 'identity' },
-    });
-    const size = Number(check.headers.get('content-length'));
-    if (!check.ok || size !== body.length)
+    const actual = await headSize(host, key);
+    if (actual !== size)
       throw new Error(
-        `${key} is not publicly readable at the uploaded size (HTTP ${check.status}, ${size} bytes).`,
+        `${key} is not publicly readable at the uploaded size (${actual} != ${size} bytes).`,
       );
   }
-  console.log(`  ${host}/${key}  ${(body.length / 1024 / 1024).toFixed(1)} MB`);
+  console.log(`  ${host}/${key}  ${(size / 1024 / 1024).toFixed(1)} MB`);
+}
+
+/** Server-side OSS copy (zero re-upload bandwidth) for updating latest/ pointers. */
+async function copyInOss(sourceKey, destKey, expectedSize, keys, { verifyPublic = true } = {}) {
+  const host = keys.host ?? HOST;
+  const bucket = keys.bucket ?? BUCKET;
+  const { url, headers } = signedPut(destKey, '', keys, {
+    'x-oss-copy-source': `/${bucket}/${encodedPath(sourceKey)}`,
+  });
+  await streamPut(url, headers, Buffer.alloc(0), 0, destKey);
+  if (verifyPublic) {
+    const actual = await headSize(host, destKey);
+    if (actual !== expectedSize)
+      throw new Error(
+        `${destKey} copy is not publicly readable at ${expectedSize} bytes (got ${actual}).`,
+      );
+  }
+  console.log(
+    `  ${host}/${destKey}  (copied server-side, ${(expectedSize / 1024 / 1024).toFixed(1)} MB)`,
+  );
 }
 
 /** The manifest installed copies check now, or null before the first update. */
@@ -248,11 +342,14 @@ for (const name of staged) {
   const label = Object.keys(LATEST).find((item) => name.includes(item));
   if (!label) throw new Error(`Unknown platform in ${name}.`);
   const file = join(directory, name);
-  console.log(`${name} (${(statSync(file).size / 1024 / 1024).toFixed(1)} MB):`);
+  const fileSize = statSync(file).size;
+  console.log(`${name} (${(fileSize / 1024 / 1024).toFixed(1)} MB):`);
   const isApk = label === 'android_arm64';
   const verifyApkOnOss = !isApk || !HOST.endsWith('.aliyuncs.com');
-  await upload(file, `${PREFIX}/${version}/${name}`, keys, readFileSync(file), {
+  const versionedKey = `${PREFIX}/${version}/${name}`;
+  await upload(file, versionedKey, keys, null, {
     verifyPublic: verifyApkOnOss,
+    skipIfExists: true,
   });
   const checksumPath = join(directory, `SHA256SUMS_${label}.txt`);
   const altChecksumPath = join(directory, `${name}.sha256`);
@@ -266,7 +363,7 @@ for (const name of staged) {
       readFileSync(altChecksumPath),
     );
   }
-  await upload(file, `${PREFIX}/latest/${LATEST[label]}`, keys, readFileSync(file), {
+  await copyInOss(versionedKey, `${PREFIX}/latest/${LATEST[label]}`, fileSize, keys, {
     verifyPublic: verifyApkOnOss,
   });
   if (isApk) {
@@ -318,7 +415,9 @@ for (const name of staged) {
     continue;
   }
   if (update !== name)
-    await upload(join(directory, update), `${PREFIX}/${version}/${update}`, keys);
+    await upload(join(directory, update), `${PREFIX}/${version}/${update}`, keys, null, {
+      skipIfExists: true,
+    });
   updates[TARGETS[label]] = {
     signature: readFileSync(join(directory, `${update}.sig`), 'utf8').trim(),
     url: `https://${PUBLIC_HOST}/${encodedPath(`${PREFIX}/${version}/${update}`)}`,
