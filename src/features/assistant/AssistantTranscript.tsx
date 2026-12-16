@@ -176,9 +176,29 @@ export function AssistantTranscript({
     () => messages.filter((item) => item.role === 'user').map(({ id, text }) => ({ id, text })),
     [messages],
   );
+  const autoScrollTimer = useRef(0);
+  const pinBottom = useCallback(() => {
+    const pane = messagesRef.current;
+    if (!pane || !pinnedToBottom.current) return;
+    const target = Math.max(0, pane.scrollHeight - pane.clientHeight);
+    if (Math.abs(pane.scrollTop - target) <= 1) return;
+    pane.dataset.autoScrolling = 'true';
+    pane.scrollTop = pane.scrollHeight;
+    window.clearTimeout(autoScrollTimer.current);
+    // Keep the flag long enough for WebView2/Chromium's deferred scroll event to fire.
+    autoScrollTimer.current = window.setTimeout(() => {
+      delete pane.dataset.autoScrolling;
+    }, 120);
+  }, [messagesRef, pinnedToBottom]);
   useEffect(() => {
     const pane = messagesRef.current;
-    if (pane && pinnedToBottom.current) pane.scrollTop = pane.scrollHeight;
+    return () => {
+      window.clearTimeout(autoScrollTimer.current);
+      if (pane) delete pane.dataset.autoScrolling;
+    };
+  }, [messagesRef]);
+  useEffect(() => {
+    pinBottom();
   }, [
     messages.length,
     conversation.id,
@@ -186,17 +206,16 @@ export function AssistantTranscript({
     agentPending,
     busy,
     chatTask?.text,
-    pinnedToBottom,
+    pinBottom,
   ]);
   useEffect(() => {
     if (typeof ResizeObserver === 'undefined' || !transcriptRef.current) return;
     const observer = new ResizeObserver(() => {
-      const pane = messagesRef.current;
-      if (pane && pinnedToBottom.current) pane.scrollTop = pane.scrollHeight;
+      pinBottom();
     });
     observer.observe(transcriptRef.current);
     return () => observer.disconnect();
-  }, [pinnedToBottom]);
+  }, [pinBottom]);
   const toBottom = () => {
     const pane = messagesRef.current;
     if (!pane) return;

@@ -537,6 +537,7 @@ function AppWindow({
       onSettings={(section: SettingsSection) =>
         openDialog({ kind: section === 'general' ? 'profile' : section })
       }
+      onFeedback={() => openDialog({ kind: 'feedback' })}
     />
   );
   const moduleName = projectModules.find((item) => item.id === workspace)?.label ?? '';

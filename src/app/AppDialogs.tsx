@@ -1,5 +1,13 @@
 import type { Dispatch, SetStateAction } from 'react';
-import { Bot, Cpu, Keyboard, MessageSquarePlus, PanelLeft, Settings } from 'lucide-react';
+import {
+  Bot,
+  Cpu,
+  Keyboard,
+  MessageSquare,
+  MessageSquarePlus,
+  PanelLeft,
+  Settings,
+} from 'lucide-react';
 import { t } from '../i18n';
 import type { Project, Workspace } from '../domain/workspace';
 import { emit } from '../platform/events';
@@ -10,6 +18,7 @@ import { NewProjectWizard, type NewProjectMode } from '../features/projects/NewP
 import { ShareProjectDialog } from '../features/projects/ProjectDialogs';
 import { ProjectForm } from '../features/projects/ProjectForm';
 import { SearchDialog, type SearchTarget } from '../features/search/SearchDialog';
+import { FeedbackModal } from '../features/settings/FeedbackModal';
 import { SettingsDialog } from '../features/settings/Settings';
 
 export type AppDialog =
@@ -24,7 +33,8 @@ export type AppDialog =
         | 'shortcuts'
         | 'models'
         | 'translation'
-        | 'account';
+        | 'account'
+        | 'feedback';
     }
   | null;
 
@@ -84,6 +94,7 @@ export function AppDialogs({
           }}
         />
       ) : null}
+      {dialog?.kind === 'feedback' ? <FeedbackModal onClose={() => setDialog(null)} /> : null}
       {dialog && dialog.kind in settingsSection ? (
         <SettingsDialog
           backend={backend}
@@ -143,6 +154,12 @@ export function AppDialogs({
               Icon: Keyboard,
               keys: '?',
               run: () => setDialog({ kind: 'shortcuts' }),
+            },
+            {
+              id: 'feedback',
+              label: t('反馈问题'),
+              Icon: MessageSquare,
+              run: () => setDialog({ kind: 'feedback' }),
             },
           ]}
         />

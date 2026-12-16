@@ -328,3 +328,25 @@ it('collapses the left sidebar into an icon rail when compressed without closing
     screen.getByRole('complementary', { name: '工作区导航' }).getAttribute('data-collapsed'),
   ).toBeNull();
 });
+
+it('opens the in-app AutoBug feedback modal directly from the sidebar account menu', async () => {
+  const adapter: WorkspaceBackend = {
+    load: async () => ({
+      workspace: emptyWorkspace(),
+      directory: 'test/data',
+      legacyAvailable: false,
+    }),
+    save: async (value) => value,
+    restore: async () => emptyWorkspace(),
+    migrateLegacy: async () => emptyWorkspace(),
+    importWorkspace: async () => null,
+    exportWorkspace: async () => true,
+    chooseDirectory: async () => null,
+  };
+  const user = userEvent.setup();
+  render(<App store={createWorkspaceStore(adapter)} />);
+  const trigger = await screen.findByRole('button', { name: '账号与设置' });
+  await user.click(trigger);
+  await user.click(screen.getByRole('menuitem', { name: '反馈问题' }));
+  expect(await screen.findByRole('dialog', { name: '反馈问题与建议' })).toBeTruthy();
+});

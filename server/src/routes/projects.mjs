@@ -39,7 +39,7 @@ export async function ownerPlan(db, projectId) {
 }
 
 /** Handles `/v1/projects`, members, and entity sync; returns false for other paths (including project blobs). */
-export async function handleProjects(request, response, { db }, path, url, user) {
+export async function handleProjects(request, response, { config, db }, path, url, user) {
   if (request.method === 'POST' && path === '/v1/projects') {
     const input = await body(request, 16_384);
     const name = String(input.name ?? '').trim();
@@ -216,7 +216,11 @@ export async function handleProjects(request, response, { db }, path, url, user)
     send(
       response,
       200,
-      await withTransaction(db, (client) => pushEntities(client, projectId, user.sub, role, input)),
+      await withTransaction(db, (client) =>
+        pushEntities(client, projectId, user.sub, role, input, {
+          allowAheadRevision: config?.sync?.allowAheadRevision === true,
+        }),
+      ),
     );
     return true;
   }

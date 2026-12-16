@@ -5,7 +5,7 @@ Capsio's Apache-2.0 license applies to original project content. It does not rel
 ## Bundled Agent engine
 
 - Project: [OpenAI Codex](https://github.com/openai/codex).
-- Pinned upstream release: [`rust-v0.158.0`](https://github.com/openai/codex/tree/rust-v0.158.0).
+- Pinned upstream release: [`rust-v0.177.4`](https://github.com/openai/codex/tree/rust-v0.177.4).
 - Integration: the unmodified upstream package (`codex-package-<target>`, without its voice components), downloaded by [prepare-agent.mjs](scripts/prepare-agent.mjs) and run as a separate process. Besides `codex` it contains the `codex-code-mode-host` and, on Windows, the sandbox helpers, all from the same release, and [ripgrep](https://github.com/BurntSushi/ripgrep) (MIT or Unlicense).
 - License: [upstream Apache-2.0 text](docs/licenses/codex-LICENSE).
 - Notice: [upstream NOTICE](docs/licenses/codex-NOTICE), including its Ratatui attribution.

@@ -67,6 +67,11 @@ export function readConfig(env = process.env) {
         .map((phone) => phone.trim())
         .filter(Boolean),
     },
+    // Recovery window flag: after restoring from an earlier DB backup, allow devices whose
+    // local baseRevision is ahead of the restored database to push without silent conflict loops.
+    sync: {
+      allowAheadRevision: optional(env, 'SYNC_ALLOW_AHEAD_REVISION').toLowerCase() === 'true',
+    },
     // OpenAlex's API key, for signed-in users' paper searches through /v1/openalex.
     openalex: {
       apiKey: optional(env, 'OPENALEX_API_KEY'),

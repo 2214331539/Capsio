@@ -16,7 +16,7 @@ import { download } from './download.mjs';
 
 // Codex is redistributed as an unmodified upstream release artifact. This version
 // is the single source of truth; bump it together with THIRD_PARTY_NOTICES.
-const CODEX_VERSION = process.env.CAPSIO_CODEX_VERSION || '0.158.0';
+const CODEX_VERSION = process.env.CAPSIO_CODEX_VERSION || '0.177.4';
 export function engineTarget(platform, architecture, override) {
   const triple =
     override ||
@@ -50,6 +50,20 @@ const asset = `codex-package-${TRIPLE}`;
 // SHA-256 of upstream's release assets, as GitHub lists them for each asset. Bumping
 // CODEX_VERSION adds that version's; a version without them downloads unchecked, with a warning.
 const DIGESTS = {
+  '0.177.4': {
+    'codex-package-aarch64-apple-darwin.tar.gz':
+      '3bde8796924a26ba7a424aca76c739634bad495517d605b712dbf0a1c565c32c',
+    'codex-package-aarch64-apple-darwin.tar.zst':
+      '1f2f2c343789476351856ce2cd3208c547ab57935f46a55a66c494a6e5c9b712',
+    'codex-package-x86_64-apple-darwin.tar.gz':
+      '2e2ab7331ff23b58c2cb3a16d9e8b63ffdafe67f206b81b8f82702b06551f18b',
+    'codex-package-x86_64-apple-darwin.tar.zst':
+      '7616a4456bb8a4469c60f393e74790bef5b09964cdb1fe5ad7a1e503d472e12a',
+    'codex-package-x86_64-pc-windows-msvc.tar.gz':
+      '16e5d6075f1df947e1df994eef322f18b5fadba095ea61ad60b70d4553c8526a',
+    'codex-package-x86_64-pc-windows-msvc.tar.zst':
+      'a7efc08e3c39ce9ac0357c672b008bf01f8d8d07b5315dfe40065e1d35107d7b',
+  },
   '0.158.0': {
     'codex-package-aarch64-apple-darwin.tar.gz':
       '09f2a9fde318fbcd384f15b4850c1b90930678f4805647b6bded196ccf32f590',

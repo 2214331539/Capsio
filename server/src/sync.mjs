@@ -82,7 +82,8 @@ const entity = (row) => ({
  * change number; a change made against an older revision is reported back so
  * the device can pull the newer state and reconcile.
  */
-export async function pushEntities(client, projectId, userId, role, input) {
+export async function pushEntities(client, projectId, userId, role, input, options = {}) {
+  const allowAheadRevision = options?.allowAheadRevision === true;
   const deviceId = String(input.deviceId ?? '').slice(0, 80);
   if (!deviceId) throw Object.assign(new Error('缺少设备标识。'), { status: 400 });
   const changes = Array.isArray(input.changes) ? input.changes.slice(0, 200) : [];
@@ -116,7 +117,8 @@ export async function pushEntities(client, projectId, userId, role, input) {
       accepted.push({ ...key, revision: 0, changeSeq: seq });
       continue;
     }
-    if (change.baseRevision !== revision) {
+    const aheadAllowed = allowAheadRevision && change.baseRevision > revision;
+    if (change.baseRevision !== revision && !aheadAllowed) {
       rejected.push({
         ...key,
         conflict: true,
@@ -151,6 +153,7 @@ export async function pushEntities(client, projectId, userId, role, input) {
       );
     }
     seq += 1;
+    const nextRevision = (aheadAllowed ? change.baseRevision : revision) + 1;
     const deleted = change.deleted === true;
     const file = DOMAINS[change.domain] === 'file';
     await client.query(
@@ -166,7 +169,7 @@ export async function pushEntities(client, projectId, userId, role, input) {
         projectId,
         change.domain,
         change.path,
-        revision + 1,
+        nextRevision,
         seq,
         deleted,
         deleted ? null : change.hash,
@@ -181,7 +184,7 @@ export async function pushEntities(client, projectId, userId, role, input) {
     if (change.domain === 'project' && !deleted && name && name.length <= 160) {
       await client.query('UPDATE projects SET name = $2 WHERE id = $1', [projectId, name]);
     }
-    accepted.push({ ...key, revision: revision + 1, changeSeq: seq });
+    accepted.push({ ...key, revision: nextRevision, changeSeq: seq });
   }
   if (seq !== initial) {
     await client.query('UPDATE projects SET change_seq = $2, updated_at = NOW() WHERE id = $1', [

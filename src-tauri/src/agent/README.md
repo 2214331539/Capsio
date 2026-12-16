@@ -1,6 +1,6 @@
 # Managed experiment tools
 
-`tools.rs` implements the `item/tool/call` host flow in bundled Codex 0.158.0.
+`tools.rs` implements the `item/tool/call` host flow in bundled Codex 0.177.4.
 Dynamic tools require `experimentalApi: true`; they are supplied only to code
 threads on `thread/start` and are restored by Codex on `thread/resume`.
 

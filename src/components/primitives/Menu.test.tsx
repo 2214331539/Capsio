@@ -14,15 +14,19 @@ function Host({ action }: { action(): void }) {
   const trigger = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <Button
-        ref={trigger}
-        onClick={() =>
-          setAnchor({ x: innerWidth - 2, y: innerHeight - 2, trigger: trigger.current })
-        }
-      >
-        Open
-      </Button>
-      <input aria-label="Outside" />
+      <div data-testid="trigger-pane">
+        <Button
+          ref={trigger}
+          onClick={() =>
+            setAnchor({ x: innerWidth - 2, y: innerHeight - 2, trigger: trigger.current })
+          }
+        >
+          Open
+        </Button>
+      </div>
+      <div data-testid="sibling-pane">
+        <input aria-label="Outside" />
+      </div>
       <Menu label="Actions" anchor={anchor} onClose={() => setAnchor(null)}>
         <Button role="menuitem" onClick={action}>
           Edit
@@ -68,7 +72,17 @@ it('outside dismissal lets the destination receive focus and reopening is not lo
     await new Promise((resolve) => setTimeout(resolve, 130));
   });
   expect(screen.getByRole('menu')).toBeTruthy();
-  fireEvent.scroll(outside);
+  // Scrolling an unrelated sibling pane (such as the streaming Agent transcript) must NOT close the menu.
+  fireEvent.scroll(screen.getByTestId('sibling-pane'));
+  expect(screen.getByRole('menu')).toBeTruthy();
+  // Programmatic auto-scroll must NOT close the menu even on the trigger's own pane.
+  const triggerPane = screen.getByTestId('trigger-pane');
+  triggerPane.dataset.autoScrolling = 'true';
+  fireEvent.scroll(triggerPane);
+  expect(screen.getByRole('menu')).toBeTruthy();
+  delete triggerPane.dataset.autoScrolling;
+  // Manual scroll of the container that actually holds the trigger DOES close the menu.
+  fireEvent.scroll(triggerPane);
   expect(screen.queryByRole('menu')).toBeNull();
   await user.click(trigger);
   await user.keyboard('{End}{Escape}');
@@ -192,5 +206,68 @@ it('closes once the window has really lost focus', async () => {
     );
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it('keeps coordinate-anchored context menus open across sibling scroll and parent rerenders', async () => {
+  const onClose = vi.fn();
+  const user = userEvent.setup();
+  const origElementsFromPoint = document.elementsFromPoint;
+  let hits: Element[] = [];
+  document.elementsFromPoint = vi.fn(() => hits);
+  try {
+    function ContextHost({ tick }: { tick: number }) {
+      const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
+      const itemRef = useRef<HTMLSpanElement>(null);
+      return (
+        <>
+          <div data-testid="source-pane">
+            <span
+              ref={itemRef}
+              data-testid="source-item"
+              onContextMenu={() => {
+                hits = [itemRef.current!];
+                setAnchor({ x: 50, y: 60 });
+              }}
+            >
+              Row {tick}
+            </span>
+          </div>
+          <div data-testid="agent-pane">Streaming {tick}</div>
+          <Menu
+            label="Context"
+            anchor={anchor ? { x: anchor.x, y: anchor.y } : null}
+            onClose={() => {
+              onClose();
+              setAnchor(null);
+            }}
+          >
+            <Button role="menuitem">First</Button>
+            <Button role="menuitem">Second</Button>
+          </Menu>
+        </>
+      );
+    }
+    const view = render(<ContextHost tick={0} />);
+    fireEvent.contextMenu(screen.getByTestId('source-item'));
+    const menu = screen.getByRole('menu', { name: 'Context' });
+    // Simulate elementsFromPoint returning the positioned menu on top of the clicked item.
+    hits = [menu, screen.getByTestId('source-item')];
+    // Re-open so useEffect runs with [menu, sourceItem] in elementsFromPoint.
+    fireEvent.contextMenu(screen.getByTestId('source-item'));
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Second' }));
+    // Re-render parent with a fresh inline anchor object at identical coords.
+    view.rerender(<ContextHost tick={1} />);
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Second' }));
+    // Scrolling the unrelated agent pane must NOT close the coordinate-anchored menu.
+    fireEvent.scroll(screen.getByTestId('agent-pane'));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('menu', { name: 'Context' })).toBeTruthy();
+    // Scrolling the source pane that actually holds the right-clicked item DOES close it.
+    fireEvent.scroll(screen.getByTestId('source-pane'));
+    expect(onClose).toHaveBeenCalledOnce();
+  } finally {
+    document.elementsFromPoint = origElementsFromPoint;
   }
 });

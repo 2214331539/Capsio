@@ -37,8 +37,14 @@ export function Menu({
   close.current = onClose;
   if (anchor) lastAnchor.current = anchor;
 
+  const open = !!anchor;
+  const anchorX = anchor?.x ?? 0;
+  const anchorY = anchor?.y ?? 0;
+  const anchorPlacement = anchor?.placement ?? 'bottom';
+  const anchorTrigger = anchor?.trigger ?? null;
+
   useLayoutEffect(() => {
-    if (anchor) {
+    if (open) {
       setPresent(true);
       return;
     }
@@ -50,26 +56,26 @@ export function Menu({
       parseFloat(getComputedStyle(ref.current).getPropertyValue('--sf-motion-exit')) || 0;
     const timer = window.setTimeout(() => setPresent(false), duration);
     return () => clearTimeout(timer);
-  }, [anchor]);
+  }, [open]);
 
   useLayoutEffect(() => {
-    if (!anchor || !present || !ref.current) return;
+    if (!open || !present || !ref.current) return;
     const menu = ref.current;
     const position = () => {
       // Constrain upward menus before measuring so long lists stay above the trigger.
       menu.style.maxHeight =
-        anchor.placement === 'top' ? `${Math.max(0, Math.min(360, anchor.y - 8))}px` : '';
+        anchorPlacement === 'top' ? `${Math.max(0, Math.min(360, anchorY - 8))}px` : '';
       // offset sizes are not affected by the entry transform.
       const width = menu.offsetWidth;
       const height = menu.offsetHeight;
-      const left = Math.max(8, Math.min(anchor.x, innerWidth - width - 8));
-      const wanted = anchor.placement === 'top' ? anchor.y - height : anchor.y;
+      const left = Math.max(8, Math.min(anchorX, innerWidth - width - 8));
+      const wanted = anchorPlacement === 'top' ? anchorY - height : anchorY;
       const top = Math.max(8, Math.min(wanted, innerHeight - height - 8));
       menu.style.left = `${left}px`;
       menu.style.top = `${top}px`;
       // Grow out of the point it was opened from.
-      const originX = Math.max(0, Math.min(width, anchor.x - left));
-      const originY = Math.max(0, Math.min(height, anchor.y - top));
+      const originX = Math.max(0, Math.min(width, anchorX - left));
+      const originY = Math.max(0, Math.min(height, anchorY - top));
       menu.style.transformOrigin = `${originX}px ${originY}px`;
     };
     position();
@@ -81,10 +87,10 @@ export function Menu({
     const observer = new ResizeObserver(position);
     observer.observe(menu);
     return () => observer.disconnect();
-  }, [anchor, present]);
+  }, [open, anchorX, anchorY, anchorPlacement, present]);
 
   useEffect(() => {
-    if (!anchor) return;
+    if (!open) return;
     const outside = (event: PointerEvent) => {
       const target = event.target as Element | null;
       if (ref.current?.contains(target) || target?.closest?.('[data-nested-menu]')) return;
@@ -113,9 +119,44 @@ export function Menu({
       }, 300);
     };
     const focus = () => window.clearTimeout(blurTimer);
+    // Resolve the underlying element that opened the menu. Because useEffect runs after
+    // useLayoutEffect has already positioned ref.current at (anchorX, anchorY), skip
+    // elements inside the menu itself when inspecting the hit stack.
+    let anchorElement: Element | null = anchorTrigger;
+    if (!anchorElement && typeof document.elementsFromPoint === 'function') {
+      anchorElement =
+        document.elementsFromPoint(anchorX, anchorY).find((el) => !ref.current?.contains(el)) ??
+        null;
+    }
+    if (!anchorElement && typeof document.elementFromPoint === 'function') {
+      const hit = document.elementFromPoint(anchorX, anchorY);
+      if (hit && !ref.current?.contains(hit)) anchorElement = hit;
+    }
     const resize = dismissed('resize');
     const scroll = (event: Event) => {
-      if (!ref.current?.contains(event.target as Node)) close.current();
+      const target = event.target;
+      if (!target) return;
+      if (target instanceof Node && ref.current?.contains(target)) return;
+      // Programmatic auto-scroll (such as the Agent transcript following streaming output)
+      // must never dismiss an open context menu.
+      if (target instanceof HTMLElement && target.dataset.autoScrolling === 'true') return;
+      if (
+        target === window ||
+        target === document ||
+        target === document.documentElement ||
+        target === document.body
+      ) {
+        close.current();
+        return;
+      }
+      // Only dismiss when the scrolling container actually holds the menu's trigger/anchor.
+      // Scrolling in an unrelated sibling pane (e.g. right-side Agent streaming) leaves
+      // menus opened in other panes intact.
+      if (anchorElement && target instanceof Node) {
+        if (target.contains(anchorElement)) close.current();
+        return;
+      }
+      close.current();
     };
     window.addEventListener('pointerdown', outside);
     window.addEventListener('blur', blur);
@@ -130,7 +171,7 @@ export function Menu({
       window.removeEventListener('resize', resize);
       window.removeEventListener('scroll', scroll, true);
     };
-  }, [anchor]);
+  }, [open, anchorX, anchorY, anchorTrigger]);
 
   if (!present) return null;
   const restore = () => {

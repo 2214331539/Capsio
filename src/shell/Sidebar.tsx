@@ -69,9 +69,11 @@ function anchorBelow(trigger: HTMLElement, placement: 'top' | 'bottom' = 'bottom
 /** The account, settings and help in one menu; the same at both levels. */
 export function SidebarFooter({
   onSettings,
+  onFeedback,
   collapsed = false,
 }: {
   onSettings(section: SettingsSection): void;
+  onFeedback?(): void;
   collapsed?: boolean;
 }) {
   const cloud = useCloud();
@@ -162,7 +164,15 @@ export function SidebarFooter({
           {t('快捷键')}
           <kbd>?</kbd>
         </Button>
-        <Button role="menuitem" variant="ghost" onClick={() => openExternal(issuesUrl)}>
+        <Button
+          role="menuitem"
+          variant="ghost"
+          onClick={() => {
+            setMenu(null);
+            if (onFeedback) onFeedback();
+            else openExternal(issuesUrl);
+          }}
+        >
           <MessageSquare />
           {t('反馈问题')}
         </Button>

@@ -28,4 +28,6 @@ test('CHANNEL_ALLOWED_HOSTS parses an optional comma-separated channel host allo
     CHANNEL_ALLOWED_HOSTS: ' api.deepseek.com , .Example.COM , ',
   });
   assert.deepEqual(config.officialModel.allowedChannelHosts, ['api.deepseek.com', '.example.com']);
+  assert.equal(config.sync.allowAheadRevision, false);
+  assert.equal(readConfig({ SYNC_ALLOW_AHEAD_REVISION: 'true' }).sync.allowAheadRevision, true);
 });
