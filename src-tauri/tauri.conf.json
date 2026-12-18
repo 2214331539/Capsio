@@ -33,14 +33,16 @@
     "active": true,
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
+    "copyright": "Capsio · Research Workspace",
+    "homepage": "https://capsio.cloud",
     "externalBin": ["binaries/tectonic"],
     "licenseFile": "../LICENSE",
     "resources": {
-      "release-resources/babeldoc/": "babeldoc/",
-      "release-resources/codex/": "codex/",
+      "release-resources/babeldoc/": "engines/pdf-translate/",
+      "release-resources/codex/": "engines/codex/",
       "release-resources/licenses/": "licenses/",
-      "release-resources/tectonic-cache/": "tectonic-cache/",
-      "release-resources/yita/": "yita/"
+      "release-resources/quick-translate/": "engines/quick-translate/",
+      "release-resources/tectonic-cache/": "engines/latex-cache/"
     },
     "windows": {
       "webviewInstallMode": {
@@ -50,7 +52,12 @@
       "nsis": {
         "installMode": "currentUser",
         "languages": ["SimpChinese", "English"],
-        "displayLanguageSelector": true
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "sidebarImage": "icons/nsis-sidebar.bmp",
+        "headerImage": "icons/nsis-header.bmp",
+        "uninstallerHeaderImage": "icons/nsis-header.bmp"
       }
     }
   },

@@ -51,6 +51,8 @@ pub struct AIRequest {
     messages: Vec<Message>,
     max_tokens: Option<u32>,
     temperature: Option<f64>,
+    #[serde(default, rename = "disableThinking")]
+    pub(crate) disable_thinking: bool,
 }
 #[derive(Deserialize)]
 pub struct ModelTest {
@@ -469,6 +471,15 @@ fn completion_call(
     probe: bool,
     streaming: bool,
 ) -> Result<RequestBuilder, String> {
+    completion_call_with_patch(request, probe, streaming, None)
+}
+
+fn completion_call_with_patch(
+    request: &AIRequest,
+    probe: bool,
+    streaming: bool,
+    body_patch: Option<&Value>,
+) -> Result<RequestBuilder, String> {
     if !valid_model(&request.model) {
         return Err("请配置有效的模型名称。".into());
     }
@@ -567,6 +578,9 @@ fn completion_call(
                 _ => body["temperature"] = json!(temperature),
             }
         }
+        if let Some(patch) = body_patch {
+            merge_body_patch(&mut body, patch);
+        }
     }
     let mut url = url;
     if streaming {
@@ -628,6 +642,7 @@ pub async fn research_test_model(request: ModelTest) -> Result<(), String> {
     let request = AIRequest {
         max_tokens: None,
         temperature: None,
+        disable_thinking: false,
         connection: request.connection,
         model: request.model,
         messages: vec![Message {
@@ -826,11 +841,51 @@ pub(crate) async fn ask(
         ],
         max_tokens: Some(max_tokens),
         temperature: Some(0.2),
+        disable_thinking: true,
     };
     // Work the app does by itself: the official gateway gives it an allowance of its own,
     // so it never takes a slot from a conversation. Other services ignore the header.
-    let call = completion_call(&request, false, false)?.header("x-capsio-background", "1");
-    let value = response(call, 1024 * 1024).await?;
+    let tiers = thinking_suppression_tiers(provider, &request.model);
+    let mut value = None;
+    for (idx, patch) in tiers.iter().enumerate() {
+        let call = completion_call_with_patch(&request, false, false, patch.as_ref())?
+            .header("x-capsio-background", "1");
+        let resp = call.send().await.map_err(|e| unanswered(e.is_timeout()))?;
+        if resp.status().as_u16() == 400 && patch.is_some() && idx + 1 < tiers.len() {
+            continue;
+        }
+        if !resp.status().is_success() {
+            let status = resp.status().as_u16();
+            return Err(match gateway_refusal(resp).await {
+                Some(refusal) => refusal_error(refusal),
+                None => status_error(status),
+            });
+        }
+        let mut resp = resp;
+        if resp
+            .content_length()
+            .is_some_and(|size| size > (1024 * 1024) as u64)
+        {
+            return Err("服务响应超过大小限制。".into());
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = resp
+            .chunk()
+            .await
+            .map_err(|_| "读取服务响应失败或超时，请稍后重试。")?
+        {
+            if bytes.len() + chunk.len() > 1024 * 1024 {
+                return Err("服务响应超过大小限制。".into());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        value = Some(
+            serde_json::from_slice::<Value>(&bytes)
+                .map_err(|_| "模型服务返回了无法解析的 JSON。")?,
+        );
+        break;
+    }
+    let value = value.ok_or_else(|| AppError::from("模型没有返回文本回答，请检查模型是否支持对话。"))?;
     let text = output(&value, provider);
     if text.trim().is_empty() {
         return Err("模型没有返回文本回答，请检查模型是否支持对话。".into());
@@ -1204,6 +1259,7 @@ pub(crate) mod tests {
             let request = AIRequest {
                 max_tokens: None,
                 temperature: None,
+                disable_thinking: false,
                 connection: connection(&url, provider),
                 model: "chat-a".into(),
                 messages: vec![

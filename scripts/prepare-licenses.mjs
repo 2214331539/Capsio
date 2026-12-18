@@ -1,5 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { targetInfo } from './platform.mjs';
@@ -7,6 +15,10 @@ import { targetInfo } from './platform.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const output = join(root, 'src-tauri', 'release-resources', 'licenses');
 mkdirSync(output, { recursive: true });
+for (const legacy of ['Scientify-LICENSE', 'Scientify-NOTICE']) {
+  const legacyPath = join(output, legacy);
+  if (existsSync(legacyPath)) rmSync(legacyPath, { force: true });
+}
 
 function runJson(command, args) {
   const result = spawnSync(command, args, {

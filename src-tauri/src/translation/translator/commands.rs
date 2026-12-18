@@ -52,7 +52,7 @@ pub async fn translation_open<R: tauri::Runtime>(
     paper_id: String,
 ) -> Result<Status, String> {
     trusted(&view)?;
-    let (_, target, fingerprint) = paths(&app, &project_id, &paper_id)?;
+    let (source, target, fingerprint) = paths(&app, &project_id, &paper_id)?;
     let translator = app.state::<TranslatorState>();
     if !target.is_file()
         && crate::collaboration::permissions::require_write(
@@ -62,11 +62,17 @@ pub async fn translation_open<R: tauri::Runtime>(
         )
         .is_ok()
     {
+        let job = Job {
+            project: project_id.clone(),
+            fingerprint: fingerprint.clone(),
+            source,
+            target: target.clone(),
+        };
         let fresh = translator
             .inner
             .lock()
             .map_err(|e| e.to_string())?
-            .prioritize_wanted(fingerprint.clone());
+            .prioritize_wanted_with_job(fingerprint.clone(), Some(job));
         if fresh {
             wake(&app);
         }
@@ -89,7 +95,7 @@ pub async fn translation_retranslate<R: tauri::Runtime>(
         &project_id,
         "library",
     )?;
-    let (_, target, fingerprint) = paths(&app, &project_id, &paper_id)?;
+    let (source, target, fingerprint) = paths(&app, &project_id, &paper_id)?;
     if target.is_file() {
         move_file(&target, &replaced(&base(&app), &fingerprint))
             .map_err(|e| format!("无法重新翻译：{e}"))?;
@@ -98,17 +104,23 @@ pub async fn translation_retranslate<R: tauri::Runtime>(
     if local.failures.remove(&fingerprint).is_some() {
         save_local(&app, &local);
     }
+    let job = Job {
+        project: project_id.clone(),
+        fingerprint: fingerprint.clone(),
+        source,
+        target: target.clone(),
+    };
     let translator = app.state::<TranslatorState>();
     translator
         .inner
         .lock()
         .map_err(|e| e.to_string())?
-        .prioritize_wanted(fingerprint.clone());
+        .prioritize_wanted_with_job(fingerprint.clone(), Some(job));
     wake(&app);
     Ok(status_of(&app, &target, &fingerprint))
 }
 
-/// The translated PDF's bytes.
+/// The translated PDF's bytes (full translation, or local first-pages preview while translating).
 #[tauri::command]
 pub async fn translation_pdf<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -118,10 +130,19 @@ pub async fn translation_pdf<R: tauri::Runtime>(
 ) -> Result<tauri::ipc::Response, String> {
     trusted(&view)?;
     let service = app.state::<LibraryState>().service.clone();
-    crate::ipc::blocking(move || {
-        service
-            .translation_bytes(&project_id, &paper_id)
-            .map(tauri::ipc::Response::new)
+    let preview = paths(&app, &project_id, &paper_id)
+        .ok()
+        .map(|(_, _, fp)| preview_path(&base(&app), &fp));
+    crate::ipc::blocking(move || match service.translation_bytes(&project_id, &paper_id) {
+        Ok(bytes) => Ok(tauri::ipc::Response::new(bytes)),
+        Err(err) => {
+            if let Some(preview_file) = preview.filter(|p| p.is_file()) {
+                if let Ok(bytes) = std::fs::read(&preview_file) {
+                    return Ok(tauri::ipc::Response::new(bytes));
+                }
+            }
+            Err(err)
+        }
     })
     .await
 }
@@ -135,12 +156,18 @@ pub async fn translation_resume<R: tauri::Runtime>(
     paper_id: String,
 ) -> Result<Status, String> {
     trusted(&view)?;
-    let (_, target, fingerprint) = paths(&app, &project_id, &paper_id)?;
+    let (source, target, fingerprint) = paths(&app, &project_id, &paper_id)?;
+    let job = Job {
+        project: project_id.clone(),
+        fingerprint: fingerprint.clone(),
+        source,
+        target: target.clone(),
+    };
     if let Ok(mut inner) = app.state::<TranslatorState>().inner.lock() {
         inner.paused_until = None;
         inner.pause_reason = None;
         inner.official_fallback = None;
-        inner.prioritize_wanted(fingerprint.clone());
+        inner.prioritize_wanted_with_job(fingerprint.clone(), Some(job));
     }
     wake(&app);
     Ok(status_of(&app, &target, &fingerprint))

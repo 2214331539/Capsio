@@ -1,21 +1,230 @@
-import type { RefObject } from 'react';
-import { Folder, Languages, NotebookPen, Upload } from 'lucide-react';
+import { useEffect, useMemo, useState, type RefObject } from 'react';
+import { Check, Folder, FolderPlus, Languages, NotebookPen, Upload } from 'lucide-react';
 import { Modal } from '../../components/Modal';
 import { Button, Input } from '../../components/primitives';
 import { Menu } from '../../components/primitives/Menu';
 import { confirmAction } from '../../components/prompts';
 import { t, translateError } from '../../i18n';
 import type { LibraryEntry, LibraryPaper, LibraryScan } from '../../platform/library';
-import { filename } from './library-paths';
+import { filename, parent } from './library-paths';
 
-export type LiteratureDialog = {
-  kind: 'move' | 'relink';
-  path: string;
-  value: string;
-} | null;
+export type LiteratureDialog =
+  { kind: 'move'; paths: string[] } | { kind: 'relink'; path: string; value: string } | null;
 
 export type LiteratureMenuState = { path: string; x: number; y: number } | null;
 export type MoveMenuState = { x: number; y: number; trigger: HTMLElement } | null;
+
+type FolderOption = { path: string; depth: number; label: string };
+
+function MoveFolderDialog({
+  paths,
+  folders,
+  busy,
+  error,
+  onMoveTo,
+  onCreateFolder,
+  onClose,
+}: {
+  paths: string[];
+  folders: FolderOption[];
+  busy: boolean;
+  error: string;
+  onMoveTo(folder: string): void;
+  onCreateFolder(parentFolder: string, name: string): Promise<string | null>;
+  onClose(): void;
+}) {
+  const [filter, setFilter] = useState('');
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [createError, setCreateError] = useState('');
+
+  useEffect(() => {
+    setFilter('');
+    setChosen(null);
+    setCreating(false);
+    setNewName('');
+    setCreateError('');
+  }, [paths]);
+
+  const commonParent = useMemo(() => {
+    if (!paths.length) return null;
+    const first = parent(paths[0]);
+    return paths.every((p) => parent(p) === first) ? first : null;
+  }, [paths]);
+
+  const visibleFolders = useMemo(() => {
+    const term = filter.trim().toLocaleLowerCase();
+    if (!term) return folders;
+    return folders.filter(
+      (folder) =>
+        folder.label.toLocaleLowerCase().includes(term) ||
+        folder.path.toLocaleLowerCase().includes(term),
+    );
+  }, [filter, folders]);
+
+  const canConfirm = chosen !== null && chosen !== commonParent && !busy;
+  const chosenOption = chosen !== null ? folders.find((f) => f.path === chosen) : undefined;
+
+  async function submitNewFolder() {
+    const trimmed = newName.trim();
+    if (!trimmed) return;
+    if (/[\\/:*?"<>|]/.test(trimmed) || trimmed === '.' || trimmed === '..') {
+      setCreateError(t('名称不能包含 \\ / : * ? " < > |'));
+      return;
+    }
+    setCreateError('');
+    const base = chosen ?? '';
+    const createdPath = await onCreateFolder(base, trimmed);
+    if (createdPath) {
+      setChosen(createdPath);
+      setCreating(false);
+      setNewName('');
+    }
+  }
+
+  return (
+    <Modal title={t('移动到文件夹')} className="library-move-modal" onClose={onClose} busy={busy}>
+      <div className="library-move-body">
+        <p className="library-move-summary">
+          {paths.length === 1
+            ? t('将“{name}”移至目标文件夹（关联论文笔记会一并移动）', {
+                name: filename(paths[0]),
+              })
+            : t('将选中的 {count} 项移至目标文件夹（关联论文笔记会一并移动）', {
+                count: paths.length,
+              })}
+        </p>
+        {folders.length > 5 ? (
+          <Input
+            aria-label={t('筛选目标文件夹')}
+            placeholder={t('筛选目标文件夹…')}
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            disabled={busy}
+          />
+        ) : null}
+        <div className="library-move-list" role="listbox" aria-label={t('目标文件夹列表')}>
+          {visibleFolders.map((folder) => {
+            const isCurrent = folder.path === commonParent;
+            const isSelected = folder.path === chosen;
+            return (
+              <button
+                key={folder.path || '/'}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                disabled={busy}
+                className={`library-move-option${isSelected ? ' is-selected' : ''}`}
+                style={{ paddingInlineStart: 10 + Math.min(folder.depth, 5) * 16 }}
+                onClick={() => setChosen(folder.path)}
+                onDoubleClick={() => {
+                  if (!isCurrent && !busy) onMoveTo(folder.path);
+                }}
+              >
+                <Folder size={14} />
+                <span className="library-move-name" title={folder.path || folder.label}>
+                  {folder.label}
+                </span>
+                {folder.depth === 0 ? (
+                  <span className="library-move-tag">{t('根目录')}</span>
+                ) : null}
+                {isCurrent ? (
+                  <span className="library-move-tag">{t('当前位置')}</span>
+                ) : isSelected ? (
+                  <Check size={14} className="library-move-check" />
+                ) : null}
+              </button>
+            );
+          })}
+          {!visibleFolders.length ? (
+            <p className="library-move-empty">{t('没有匹配的文件夹')}</p>
+          ) : null}
+        </div>
+        {creating ? (
+          <div className="library-move-create">
+            <Input
+              aria-label={t('新文件夹名称')}
+              placeholder={
+                chosenOption && chosenOption.path
+                  ? t('在“{folder}”下新建文件夹', { folder: chosenOption.label })
+                  : t('在根目录新建文件夹')
+              }
+              value={newName}
+              autoFocus
+              disabled={busy}
+              onChange={(e) => {
+                setNewName(e.target.value);
+                setCreateError('');
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void submitNewFolder();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setCreating(false);
+                  setCreateError('');
+                }
+              }}
+            />
+            <Button
+              type="button"
+              size="sm"
+              disabled={busy || !newName.trim()}
+              onClick={() => void submitNewFolder()}
+            >
+              {t('创建')}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                setCreating(false);
+                setCreateError('');
+              }}
+            >
+              {t('取消')}
+            </Button>
+          </div>
+        ) : null}
+        {createError ? <p role="alert">{createError}</p> : null}
+        {error ? <p role="alert">{translateError(error)}</p> : null}
+        <div className="library-move-footer">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={busy || creating}
+            onClick={() => setCreating(true)}
+          >
+            <FolderPlus size={14} />
+            {t('新建文件夹')}
+          </Button>
+          <span className="spacer" />
+          <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
+            {t('取消')}
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            disabled={!canConfirm}
+            onClick={() => {
+              if (chosen !== null) onMoveTo(chosen);
+            }}
+          >
+            {chosenOption && canConfirm
+              ? t('移动到“{folder}”', { folder: chosenOption.label })
+              : t('移动到此处')}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
 
 export function LiteratureMenus({
   hostRef,
@@ -26,6 +235,7 @@ export function LiteratureMenus({
   showNotes,
   clipboard,
   batchFolders,
+  moveDialogFolders,
   moveMenu,
   menu,
   target,
@@ -37,6 +247,8 @@ export function LiteratureMenus({
   droppingInto,
   onCloseMoveMenu,
   onMoveBatchTo,
+  onMoveDialogTo,
+  onCreateFolderInMove,
   onCloseMenu,
   onStartFolder,
   onStartRename,
@@ -61,7 +273,8 @@ export function LiteratureMenus({
   error: string;
   showNotes: boolean;
   clipboard: { paths: string[]; copy: boolean } | null;
-  batchFolders: { path: string; depth: number; label: string }[];
+  batchFolders: FolderOption[];
+  moveDialogFolders: FolderOption[];
   moveMenu: MoveMenuState;
   menu: LiteratureMenuState;
   target: string;
@@ -73,6 +286,8 @@ export function LiteratureMenus({
   droppingInto: string;
   onCloseMoveMenu(): void;
   onMoveBatchTo(folder: string): void;
+  onMoveDialogTo(paths: string[], folder: string): void;
+  onCreateFolderInMove(parentFolder: string, name: string): Promise<string | null>;
   onCloseMenu(): void;
   onStartFolder(folder: string): void;
   onStartRename(): void;
@@ -224,12 +439,19 @@ export function LiteratureMenus({
           {t('解除目录关联')}
         </Button>
       </Menu>
-      {dialog && (
-        <Modal
-          title={t({ move: '移动到', relink: '重新关联' }[dialog.kind])}
-          onClose={onCloseDialog}
+      {dialog?.kind === 'move' ? (
+        <MoveFolderDialog
+          paths={dialog.paths}
+          folders={moveDialogFolders}
           busy={busy}
-        >
+          error={error}
+          onMoveTo={(folder) => onMoveDialogTo(dialog.paths, folder)}
+          onCreateFolder={onCreateFolderInMove}
+          onClose={onCloseDialog}
+        />
+      ) : null}
+      {dialog?.kind === 'relink' ? (
+        <Modal title={t('重新关联')} onClose={onCloseDialog} busy={busy}>
           <form
             className="form-grid"
             onSubmit={(e) => {
@@ -250,7 +472,7 @@ export function LiteratureMenus({
             </Button>
           </form>
         </Modal>
-      )}
+      ) : null}
       <div className="library-drop-overlay" data-open={pageDrag} aria-hidden="true">
         <div className="library-drop-card">
           <Upload />

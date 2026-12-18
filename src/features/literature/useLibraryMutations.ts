@@ -242,7 +242,7 @@ export function useLibraryMutations({
   }
 
   async function transferMany(paths: string[], folder: string, copy: boolean) {
-    await run(async () => {
+    return run(async () => {
       protect();
       const operations = resolveTransferPaths(scan, paths)
         .map((path) => ({

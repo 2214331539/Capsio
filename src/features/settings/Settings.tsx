@@ -244,9 +244,11 @@ export function SettingsDialog({
   backend,
   onClose,
   initialSection = 'general',
+  focusProjectId,
 }: {
   backend?: ResearchBackend;
   onClose(): void;
+  focusProjectId?: string;
   initialSection?:
     | 'general'
     | 'appearance'
@@ -394,7 +396,7 @@ export function SettingsDialog({
           {section === 'account' ? <AccountPreferences /> : null}
         </section>
         <section hidden={section !== 'collaboration'} aria-label={t('协作')}>
-          <CollaborationPreferences />
+          <CollaborationPreferences {...(focusProjectId ? { focusProjectId } : {})} />
         </section>
         <section hidden={section !== 'network'} aria-label={t('网络')}>
           <NetworkPreferences />

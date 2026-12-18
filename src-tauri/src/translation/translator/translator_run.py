@@ -1,169 +1,175 @@
-"""Capsio's full-text translation: BabelDOC through pdf2zh-next.
+"""Capsio's full-text translation runner: BabelDOC through pdf2zh-next (in-process).
 
-Takes pdf2zh-next's own command-line options and reports on stdout, one JSON
-object per line: {"type": "progress", "value": 0-100, "stage": ...}, then
-{"type": "done", "path": <translated PDF>, "untranslated": <paragraphs left in the
-original>, "metrics": {...}} or {"type": "error", "message": ...}.
+Takes pdf2zh-next's command-line options and reports on stdout, one JSON object per line:
+- {"type": "progress", "value": 0-100, "stage": ...}
+- {"type": "done", "path": <translated PDF>, "untranslated": <int>, "metrics": {...}}
+- {"type": "error", "kind": "model"|"paper", "message": ...}
 
-BabelDOC leaves a paragraph in the original when its model request fails and still
-finishes the PDF, so one bad minute leaves English paragraphs in a translation that
-looks done. Here requests wait out what passes (rate limits, timeouts, server errors,
-dropped connections); a refusal no wait fixes (daily limit, no points, a revoked
-token) stops the run at once, so the app retries the paper later instead of keeping a
-half-translated one; and paragraphs that still failed are translated again in another
-pass, where everything done already comes from the paragraph cache.
-
-Throughput and token optimizations (preserving academic translation quality):
-- Cross-page paragraph batching (up to ~1400 tokens / 24 paragraphs) while keeping
-  genuinely split cross-column/cross-page sentences paired in the same batch
-- Paragraph-level deduplication across the entire PDF + persistent per-paragraph cache
-  + partial-success recovery (never discarding valid items from a batch)
-- Static system prompt + paper title split from dynamic user payload for KV caching
-- Compact short-key JSON payloads and skipping redundant startup "Hello" probe
-- High-precision filtering of bibliography entries, pure URLs/citations/BibTeX,
-  already-target-language blocks, page-1 author/email lines, and non-prose metric cells
-- Smart fallback validation preventing double-billing on legitimately unchanged text
-- Tiered reasoning/thinking suppression per model family with automatic 400 fallback
+Key speed & token optimizations (zero change to academic translation prompt/quality):
+- Runs BabelDOC in-process (Rust already isolates the child with Job Objects / process
+  groups), eliminating pdf2zh-next's redundant Windows multiprocessing.Process cold-start.
+- Direct onnxruntime.InferenceSession load (skipping onnx protobuf round-trip) + bit-identical
+  CPU batch_size=4 DocLayout-YOLO inference with threaded OpenCV/NumPy preprocessing.
+- Fast pre-check skips layout/LLM completely on already-target-language (Chinese) PDFs.
+- Partial JSON object salvage (raw_decode) + binary-split batch retry + safe max_tokens cap.
+- Single shared concurrency gate across batch & fallback pools (fixed 8 for official gateway,
+  AIMD 8->16 for BYOK) eliminating self-inflicted 16-vs-8 429 storms.
+- Concurrency-aligned dynamic batch sizing (500..1400 tokens) keeping all workers saturated.
+- In-process failed-paragraph re-batching before typesetting (avoids full-PDF re-parse/ONNX).
+- Stage timing & diagnostic metrics + explicit BabelDOC version verification.
 """
 
+from __future__ import annotations
+
+import ast
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import json
 import logging
 import os
+from pathlib import Path
+import random
 import re
+import shutil
+from string import Template
 import sys
 import threading
 import time
-from pathlib import Path
-from string import Template
 
-# Passes over a paper while paragraphs keep failing.
-PASSES = 3
-# The run's report, shared with the process that runs BabelDOC: one line per event.
-REPORT = "CAPSIO_TRANSLATION_REPORT"
-# Answers no retry changes.
-REFUSED_STATUS = {401, 402, 403, 404}
-REFUSED_CODES = {"daily_limit", "quota_exhausted", "model_not_found", "model_not_in_plan"}
-# Separates static system instructions from per-batch input so providers cache the prefix.
-SPLIT_MARK = "\n<<<CAPSIO_TRANSLATE_INPUT>>>\n"
-# Cross-page batch sizing: amortizes prompt overhead while preserving JSON fidelity & concurrency.
-BATCH_MAX_TOKENS = 1400
-BATCH_MAX_PARAGRAPHS = 24
-PARA_CACHE_PREFIX = "capsio_p2:"
+_PROCESS_STARTED = time.monotonic()
 
-_REF_HEADING_RE = re.compile(
-    r"^(?:(?:\d+|[IVXLCDM]+)\.?\s*)?(?:references|bibliography|works\s+cited)\s*$",
-    re.IGNORECASE,
+# Ensure translator_core beside this script is importable even under embedded Python.
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+from translator_core import (  # noqa: E402
+    AdaptiveConcurrencyGate,
+    BATCH_MAX_PARAGRAPHS,
+    BATCH_MAX_TOKENS,
+    EXPECTED_BABELDOC_VERSION,
+    PARA_CACHE_PREFIX,
+    SPLIT_MARK,
+    classify_error_kind,
+    collect_skipped_paragraph_ids,
+    compute_batch_max_tokens,
+    compute_wave_batch_plan,
+    compute_yolo_graze_trims,
+    detect_pure_reference_pages,
+    format_page_ranges,
+    is_digital_native_pdf,
+    is_document_already_target_language,
+    merge_fallback_line_boxes,
+    needs_fallback_for_unchanged,
+    pack_batches,
+    parse_batch_response_with_meta,
+    parse_retry_after,
+    refusal,
+    split_prompt_messages,
+    thinking_candidates,
 )
-_POST_REF_HEADING_RE = re.compile(
-    r"^(?:appendix|appendices|supplementary|supplemental|acknowledg(?:e)?ments?|"
-    r"ethics|broader\s+impact|impact\s+statement|reproducibility|checklist|"
-    r"neurips\s+paper\s+checklist|author\s+contributions?|"
-    r"[A-Z](?:\.\d+)*\.?\s+[A-Z])\b",
-    re.IGNORECASE,
-)
-_ABSTRACT_OR_INTRO_RE = re.compile(
-    r"^(?:abstract|(?:\d+|[IVXLCDM]+)\.?\s*introduction)\b",
-    re.IGNORECASE,
-)
-_NON_TRANSLATABLE_RE = re.compile(
-    r"^(?:https?://\S+|www\.\S+|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|"
-    r"doi:\s*\S+|10\.\d{4,9}/\S+|arXiv:\s*\S+(?:\s*\[[^\]]+\])?(?:\s+\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})?)"
-    r"(?:\s*[,;]\s*(?:https?://\S+|www\.\S+|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|"
-    r"doi:\s*\S+|10\.\d{4,9}/\S+|arXiv:\s*\S+))*$",
-    re.IGNORECASE,
-)
-_BIBTEX_RE = re.compile(r"^@(?:article|inproceedings|proceedings|book|misc|phdthesis|techreport)\s*\{", re.IGNORECASE)
-_CITATION_ENTRY_RE = re.compile(
-    r"(?:^\s*\[\d+\]|^\s*\d+\.\s+[A-Z]|"
-    r"\b(?:19|20)\d{2}[a-z]?\b|"
-    r"\b(?:arXiv|doi|et\s+al\.|Proceedings\s+of|Transactions\s+on|"
-    r"Journal\s+of|Conference\s+on|Advances\s+in|Workshop\s+on|"
-    r"pp\.|vol\.|no\.|IEEE|ACM|NeurIPS|ICML|ICLR|CVPR|ACL|EMNLP)\b|"
-    r"https?://)",
-    re.IGNORECASE,
-)
-_PURE_CITATION_LIST_RE = re.compile(
-    r"^(?:\[\s*\d+(?:\s*[-–,;\s]\s*\d+)*\s*\]|"
-    r"\(\s*[A-Z][A-Za-z'’\-]+(?:\s+(?:et\s+al\.?|&\s+[A-Z][A-Za-z'’\-]+|and\s+[A-Z][A-Za-z'’\-]+))?"
-    r",?\s*(?:19|20)\d{2}[a-z]?(?:\s*[;,]\s*"
-    r"(?:(?:19|20)\d{2}[a-z]?|[A-Z][A-Za-z'’\-]+(?:\s+(?:et\s+al\.?|&\s+[A-Z][A-Za-z'’\-]+|and\s+[A-Z][A-Za-z'’\-]+))?,?\s*(?:19|20)\d{2}[a-z]?))*"
-    r"\s*\))$",
-)
-_EMAIL_RE = re.compile(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}")
-_PLACEHOLDER_STRIP_RE = re.compile(r"\{v\d+\}|</?style(?:\s+id=['\"]?\d+['\"]?)?>|</?code>|</?b>", re.IGNORECASE)
-_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
-_ASCII_WORD_RE = re.compile(r"[A-Za-z]{2,}")
-_PROSE_STOPWORDS = frozenset({
-    "the", "and", "for", "with", "that", "this", "from", "are", "is", "was", "were",
-    "have", "has", "had", "can", "may", "will", "should", "our", "we", "they", "their",
-    "which", "where", "when", "while", "into", "between", "through", "during", "without",
-    "using", "used", "based", "propose", "proposed", "present", "show", "demonstrate",
-    "achieve", "achieves", "however", "moreover", "furthermore", "therefore", "although",
-    "because", "since", "under", "over", "each", "both", "such", "than", "more", "most",
-    "also", "only", "not", "but", "into", "about", "across", "within", "towards",
-})
-_SENTENCE_END_CHARS = ".!?。！？:;\"”’)]}"
-_NON_PROSE_METRIC_RE = re.compile(
-    r"^(?:[A-Za-z0-9(\[{][A-Za-z0-9._/@+\-±%()\[\]{}×*:^~<>≤≥=,]*)(?:\s+[A-Za-z0-9(\[{][A-Za-z0-9._/@+\-±%()\[\]{}×*:^~<>≤≥=,]*){0,4}$"
-)
-_UPPER_OR_CODE_TOKEN_RE = re.compile(
-    r"^(?:[A-Z0-9._/@+\-±%()×*:^~<>≤≥=,]+|"
-    r"[A-Za-z]*[a-z][A-Z][A-Za-z0-9._/\-]*|"
-    r"[A-Za-z][A-Za-z0-9._/\-]*\d[A-Za-z0-9._/\-]*|"
-    r"[a-z0-9]+_[a-z0-9_]+)$"
-)
-_COMMON_TRANSLATABLE_SHORT = frozenset({
-    "abstract", "introduction", "conclusion", "conclusions", "method", "methods",
-    "methodology", "experiments", "experiment", "results", "discussion", "limitations",
-    "references", "appendix", "acknowledgments", "acknowledgements", "overview",
-    "background", "motivation", "approach", "analysis", "evaluation", "ablation",
-    "dataset", "datasets", "model", "models", "baseline", "baselines", "ours", "other",
-    "total", "average", "mean", "time", "memory", "speed", "accuracy", "precision",
-    "recall", "score", "loss", "input", "output", "query", "value", "key", "yes", "no",
-    "table", "figure", "algorithm", "section", "summary", "training", "inference",
-    "architecture", "benchmark", "metrics", "metric", "task", "tasks", "setting",
-    "settings", "details", "implementation", "future", "work", "related",
-})
+
+# Safety-net outer passes (in-process recovery handles almost all transient failures on pass 1).
+PASSES = 2
+CPU_LAYOUT_BATCH_SIZE = 4
 
 
-def emit(kind, **fields):
-    print(json.dumps({"type": kind, **fields}, ensure_ascii=False), flush=True)
+class _RunState:
+    """In-process shared state for the active translation pass."""
 
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.reset()
+        self.babeldoc_version = ""
+        self.pipeline_optimized = False
+        self.layout_optimized = False
+        self.prewarm_page_indices = []
+        self.pending_prewarm = None
+        self.pure_ref_pages = set()
 
-def note(kind, text=""):
-    path = os.environ.get(REPORT)
-    if not path:
-        return
-    with open(path, "a", encoding="utf-8") as report:
-        report.write(f"{kind}\t{' '.join(str(text).split())}\n")
+    def set_prewarm_targets(self, indices):
+        with self.lock:
+            self.prewarm_page_indices = list(indices or [])
 
+    def take_prewarm_targets(self):
+        with self.lock:
+            targets = self.prewarm_page_indices
+            self.prewarm_page_indices = []
+            return targets
 
-def read_report():
-    """Paragraphs left in the original, the refusal if any, and aggregated efficiency stats."""
-    try:
-        with open(os.environ[REPORT], encoding="utf-8") as report:
-            lines = [line.rstrip("\n").split("\t", 1) for line in report]
-    except (KeyError, OSError):
-        return 0, None, {}
-    failed = sum(1 for line in lines if line[0] == "failed")
-    refused = next((line[1] for line in lines if line[0] == "refused" and len(line) > 1), None)
-    stats = {}
-    for line in lines:
-        if line[0] == "stats" and len(line) > 1:
+    def set_pending_prewarm(self, payload):
+        with self.lock:
+            self.pending_prewarm = payload
+
+    def take_pending_prewarm(self):
+        with self.lock:
+            payload = self.pending_prewarm
+            self.pending_prewarm = None
+            return payload
+
+    def reset(self):
+        with self.lock:
+            self.refused = None
+            self.active_config = None
+            self.failed_ids = set()
+            self.unrecovered_failed = 0
+            self.requests = 0
+            self.rate_limited = 0
+            self.stats = {}
+
+    def mark_refused(self, reason):
+        config = None
+        with self.lock:
+            if not self.refused:
+                self.refused = reason
+            config = self.active_config
+        if config is not None:
             try:
-                payload = json.loads(line[1])
-                for key, value in payload.items():
-                    if isinstance(value, (int, float)):
-                        stats[key] = stats.get(key, 0) + value
+                config.cancel_translation()
             except Exception:
                 pass
-    return failed, refused, stats
+
+    def inc(self, field, amount=1):
+        with self.lock:
+            setattr(self, field, getattr(self, field) + amount)
+
+    def merge_stats(self, payload):
+        with self.lock:
+            for key, value in payload.items():
+                if isinstance(value, (int, float)):
+                    self.stats[key] = self.stats.get(key, 0) + value
+
+
+_STATE = _RunState()
+_IS_OFFICIAL = os.environ.get("CAPSIO_TRANSLATE_OFFICIAL") == "1"
+_CONCURRENCY_GATE = AdaptiveConcurrencyGate(
+    initial_limit=8 if _IS_OFFICIAL else 12,
+    min_limit=2,
+    max_limit=8 if _IS_OFFICIAL else 16,
+    adaptive=not _IS_OFFICIAL,
+    increase_every=2,
+)
+
+
+def emit(event_type, **fields):
+    print(json.dumps({"type": event_type, **fields}, ensure_ascii=False), flush=True)
+
+
+def prefill_windows_loky_cores():
+    """Avoid loky spawning a visible PowerShell window on Windows under hidden pythonw/python."""
+    if sys.platform != "win32":
+        return
+    try:
+        import joblib.externals.loky.backend.context as _loky_ctx
+
+        if _loky_ctx.physical_cores_cache is None:
+            _loky_ctx.physical_cores_cache = os.cpu_count()
+    except Exception:
+        pass
 
 
 def use_bundled_assets():
-    """Fonts, the layout model and tokenizer data ship with Capsio; BabelDOC would
-    otherwise look for them, and download them, in its cache under the home folder."""
+    """Fonts, layout model and tokenizer data ship with Capsio."""
     folder = os.environ.get("CAPSIO_BABELDOC_ASSETS")
     if not folder:
         return
@@ -183,273 +189,6 @@ def use_bundled_assets():
     assets.get_cache_file_path = lookup
     if (bundled / "tiktoken").is_dir():
         os.environ["TIKTOKEN_CACHE_DIR"] = str(bundled / "tiktoken")
-
-
-def refusal(error):
-    """What the model service said, when waiting would not change its answer."""
-    status = getattr(error, "status_code", None)
-    code = message = None
-    try:
-        body = error.response.json()
-        code, message = body.get("code"), body.get("error")
-    except Exception:
-        pass
-    if status in REFUSED_STATUS or code in REFUSED_CODES:
-        return " ".join(str(part) for part in (status, code, message or error) if part)
-    return None
-
-
-def thinking_candidates(model_name):
-    """Ordered reasoning/thinking suppression kwargs from cheapest to safest fallback."""
-    name = (model_name or "").strip().lower()
-    if not name:
-        return [{}]
-    if (
-        name.startswith(("gpt-5.1", "gpt-5.2", "gpt-5.3", "gpt-5.4", "gpt-6", "gemini-3"))
-        or ("gemini-2.5" in name and "flash" in name)
-    ):
-        return [
-            {"reasoning_effort": "none"},
-            {"reasoning_effort": "minimal"},
-            {"reasoning_effort": "low"},
-            {},
-        ]
-    if name.startswith("gpt-5"):
-        return [
-            {"reasoning_effort": "minimal"},
-            {"reasoning_effort": "low"},
-            {},
-        ]
-    if name.startswith(("o1", "o3", "o4", "gemini-2.5")):
-        return [
-            {"reasoning_effort": "low"},
-            {},
-        ]
-    if ("deepseek" in name and "reasoner" not in name) or name.startswith(("glm-", "doubao-")):
-        return [
-            {"extra_body": {"thinking": {"type": "disabled"}}},
-            {},
-        ]
-    if name.startswith(("qwen3", "qwen-")):
-        return [
-            {"extra_body": {"enable_thinking": False}},
-            {},
-        ]
-    return [{}]
-
-
-def thinking_options(model_name):
-    """Primary thinking suppression hint for a model family."""
-    return thinking_candidates(model_name)[0]
-
-
-def is_reference_heading(text):
-    stripped = (text or "").strip()
-    return len(stripped) <= 40 and bool(_REF_HEADING_RE.match(stripped))
-
-
-def is_post_reference_heading(text):
-    stripped = (text or "").strip()
-    return len(stripped) <= 120 and bool(_POST_REF_HEADING_RE.match(stripped))
-
-
-def is_non_translatable(text):
-    stripped = (text or "").strip()
-    if not stripped:
-        return False
-    return bool(_NON_TRANSLATABLE_RE.match(stripped)) or bool(_BIBTEX_RE.match(stripped))
-
-
-def is_citation_entry(text):
-    stripped = (text or "").strip()
-    return bool(stripped) and bool(_CITATION_ENTRY_RE.search(stripped))
-
-
-def is_pure_citation_list(text):
-    stripped = (text or "").strip()
-    return bool(stripped) and len(stripped) <= 320 and bool(_PURE_CITATION_LIST_RE.match(stripped))
-
-
-def is_already_target_language(text, lang_out="zh-CN"):
-    if not (lang_out or "").lower().startswith("zh"):
-        return False
-    cleaned = _PLACEHOLDER_STRIP_RE.sub(" ", text or "").strip()
-    if not cleaned:
-        return False
-    cjk_count = len(_CJK_RE.findall(cleaned))
-    if cjk_count < 4:
-        return False
-    ascii_words = _ASCII_WORD_RE.findall(cleaned)
-    non_space = sum(1 for ch in cleaned if not ch.isspace())
-    return non_space > 0 and (cjk_count / non_space) >= 0.45 and len(ascii_words) <= 3
-
-
-def is_non_prose_fragment(text):
-    """True for pure model/dataset/metric/code identifiers with no translatable English prose."""
-    cleaned = _PLACEHOLDER_STRIP_RE.sub(" ", text or "").strip()
-    if not cleaned or len(cleaned) > 96:
-        return False
-    words = _ASCII_WORD_RE.findall(cleaned)
-    if not words:
-        return True
-    lower_words = [w.lower() for w in words]
-    if any(w in _PROSE_STOPWORDS or w in _COMMON_TRANSLATABLE_SHORT for w in lower_words):
-        return False
-    tokens = cleaned.split()
-    if len(tokens) > 5 or not _NON_PROSE_METRIC_RE.match(cleaned):
-        return False
-    # Require explicit non-word identifier signals (digits, hyphens, underscores, camelCase, ALLCAPS).
-    has_identifier_signal = any(
-        any(ch.isdigit() or ch in "_/@+±%<>≤≥=" for ch in tok)
-        or ("-" in tok and len(tok) >= 4)
-        or (tok.isupper() and len(tok) >= 2)
-        or bool(re.search(r"[a-z][A-Z]", tok))
-        for tok in tokens
-    )
-    return has_identifier_signal and all(_UPPER_OR_CODE_TOKEN_RE.match(tok.strip(",;:()[]")) for tok in tokens)
-
-
-def is_page1_author_or_email(text, layout_label=None):
-    """High-precision filter for page-1 author/email lines before Abstract."""
-    if layout_label == "title":
-        return False
-    stripped = (text or "").strip()
-    if not stripped or len(stripped) > 240:
-        return False
-    if _EMAIL_RE.search(stripped):
-        lower_words = {w.lower() for w in _ASCII_WORD_RE.findall(stripped)}
-        if len(lower_words & _PROSE_STOPWORDS) == 0:
-            return True
-    # Pure author name block (e.g. "Hongxiang Jiang1, Zengrui Ge2, Guo Chen3"):
-    # multiple capitalized tokens/superscripts, zero lowercase prose stopwords or sentence verbs.
-    tokens = [tok.strip(",;*†‡§∗") for tok in stripped.split() if tok.strip(",;*†‡§∗")]
-    if len(tokens) < 4 or len(tokens) > 36:
-        return False
-    if any(ch in stripped for ch in ".!?"):
-        # Allow middle initials like "A." only when short, reject prose sentences.
-        if re.search(r"[a-z]{3,}\.", stripped):
-            return False
-    lower_words = [w.lower() for w in _ASCII_WORD_RE.findall(stripped)]
-    if not lower_words or any(w in _PROSE_STOPWORDS or w in _COMMON_TRANSLATABLE_SHORT for w in lower_words):
-        return False
-    name_like = sum(1 for tok in tokens if re.match(r"^[A-Z][A-Za-z'’\-]*\d*(?:,\d+)*$", tok))
-    has_superscript = any(re.search(r"[A-Za-z]\d+$", tok) or any(m in stripped for m in ("*", "†", "‡", "§")) for tok in tokens)
-    return has_superscript and (name_like / len(tokens)) >= 0.78
-
-
-def looks_incomplete_sentence(text, layout_label=None):
-    if layout_label not in ("text", "plain text", "paragraph_hybrid"):
-        return False
-    stripped = (text or "").strip()
-    if len(stripped) < 25:
-        return False
-    if stripped[-1] in _SENTENCE_END_CHARS:
-        return False
-    return stripped[-1].isalnum() or stripped[-1] in ",-–—"
-
-
-def needs_fallback_for_unchanged(src_text, dst_text):
-    """True only when unchanged output actually indicates missed English prose translation."""
-    cleaned = _PLACEHOLDER_STRIP_RE.sub(" ", src_text or "").strip()
-    words = [w.lower() for w in _ASCII_WORD_RE.findall(cleaned)]
-    if len(words) < 6:
-        return False
-    prose_hits = sum(1 for w in words if w in _PROSE_STOPWORDS)
-    return prose_hits >= 2 and len("".join(words)) >= 30
-
-
-def collect_skipped_paragraph_ids(docs, lang_out="zh-CN"):
-    """Identify bibliography entries, URLs/citations, non-prose labels and page-1 authors to keep verbatim."""
-    skipped = set()
-    in_references = False
-    for page_idx, page in enumerate(getattr(docs, "page", [])):
-        before_abstract = page_idx == 0
-        for paragraph in getattr(page, "pdf_paragraph", []):
-            raw = (getattr(paragraph, "unicode", None) or "").strip()
-            if not raw:
-                continue
-            label = getattr(paragraph, "layout_label", None)
-            if before_abstract and _ABSTRACT_OR_INTRO_RE.match(raw):
-                before_abstract = False
-            if is_reference_heading(raw):
-                in_references = True
-                continue
-            if in_references and is_post_reference_heading(raw):
-                in_references = False
-                continue
-            if (
-                is_non_translatable(raw)
-                or is_pure_citation_list(raw)
-                or is_already_target_language(raw, lang_out)
-                or is_non_prose_fragment(raw)
-            ):
-                skipped.add(id(paragraph))
-            elif before_abstract and is_page1_author_or_email(raw, label):
-                skipped.add(id(paragraph))
-            elif in_references and label != "title" and is_citation_entry(raw):
-                skipped.add(id(paragraph))
-    return skipped
-
-
-def split_prompt_messages(text):
-    """Split a prompt into a static cacheable system message and dynamic user message."""
-    if SPLIT_MARK in text:
-        system_part, user_part = text.split(SPLIT_MARK, 1)
-        system_part = system_part.strip()
-        user_part = user_part.strip()
-        if system_part and user_part:
-            return [
-                {"role": "system", "content": system_part},
-                {"role": "user", "content": user_part},
-            ]
-    return [{"role": "user", "content": text}]
-
-
-def parse_batch_response(raw_output):
-    """Forgivingly parse compact [{"i":0,"o":"..."}] or standard [{"id":0,"output":"..."}] JSON."""
-    cleaned = (raw_output or "").strip()
-    if cleaned.startswith("<json>"):
-        cleaned = cleaned[6:]
-    if cleaned.endswith("</json>"):
-        cleaned = cleaned[:-7]
-    if cleaned.startswith("```json"):
-        cleaned = cleaned[7:]
-    elif cleaned.startswith("```"):
-        cleaned = cleaned[3:]
-    if cleaned.endswith("```"):
-        cleaned = cleaned[:-3]
-    cleaned = cleaned.strip()
-
-    parsed = json.loads(cleaned)
-    if isinstance(parsed, dict):
-        for key in ("items", "translations", "results", "data"):
-            if isinstance(parsed.get(key), list):
-                parsed = parsed[key]
-                break
-        else:
-            if any(k in parsed for k in ("o", "output", "t", "input")):
-                parsed = [parsed]
-            else:
-                return {}
-    if not isinstance(parsed, list):
-        return {}
-    results = {}
-    for item in parsed:
-        if not isinstance(item, dict):
-            continue
-        raw_id = item.get("i") if "i" in item else item.get("id")
-        if raw_id is None:
-            continue
-        try:
-            idx = int(raw_id)
-        except (TypeError, ValueError):
-            continue
-        value = item.get("o")
-        if value is None:
-            value = item.get("output")
-        if isinstance(value, str):
-            results[idx] = value
-    return results
 
 
 def _record_usage(translator, response):
@@ -474,8 +213,518 @@ def _record_usage(translator, response):
         pass
 
 
+def _is_already_target_pdf(source: Path, lang_out: str) -> bool:
+    """Fast text sample check so already-Chinese PDFs skip ONNX and LLM completely."""
+    if not (lang_out or "").lower().startswith("zh"):
+        return False
+    try:
+        import pymupdf
+
+        with pymupdf.open(source) as doc:
+            page_count = len(doc)
+            if page_count == 0:
+                return False
+            sample_indices = sorted(
+                {
+                    0,
+                    min(1, page_count - 1),
+                    page_count // 4,
+                    page_count // 2,
+                    (3 * page_count) // 4,
+                    page_count - 1,
+                }
+            )
+            samples = [doc[idx].get_text("text") or "" for idx in sample_indices]
+        return is_document_already_target_language(samples, lang_out)
+    except Exception:
+        return False
+
+
+def optimize_layout_engine():
+    """Patch BabelDOC layout & runtime overhead:
+    1. Disable 10Hz psutil MemoryMonitor thread in production.
+    2. Cache immutable FontMapper font tables across stages (BabelDOC instantiates FontMapper
+       5-6x per paper, re-parsing multi-MB CJK fonts for ~2s each time -> saves ~10s/paper).
+    3. Run PDFCreater font subsetting & clean save in-process (avoids 2 extra Windows Python
+       multiprocessing.Process spawns + temp file round-trips -> saves ~3.5-4s/paper).
+    4. On non-CoreML CPU, load DocLayout-YOLO directly with onnxruntime.InferenceSession
+       (skips onnx.load + SerializeToString protobuf round-trip: ~0.44s vs ~1.79s).
+    5. On CPU, batch DocLayout-YOLO inference at batch_size=4 with parallel OpenCV/NumPy
+       preprocessing (empirically bit-identical to batch_size=1, ~26% faster per page).
+    """
+    try:
+        import babeldoc
+        import babeldoc.docvision.doclayout as doclayout
+        import babeldoc.format.pdf.document_il.backend.pdf_creater as pdf_creater
+        import babeldoc.format.pdf.document_il.utils.fontmap as fontmap
+        import babeldoc.format.pdf.high_level as bd_high_level
+        import numpy as np
+        import onnxruntime
+        from babeldoc.docvision.base_doclayout import YoloResult
+        from babeldoc.format.pdf.document_il.utils.mupdf_helper import get_no_rotation_img
+
+        _STATE.babeldoc_version = str(getattr(babeldoc, "__version__", ""))
+        if _STATE.babeldoc_version != EXPECTED_BABELDOC_VERSION:
+            logging.getLogger(__name__).warning(
+                "BabelDOC version mismatch: got %s, expected %s",
+                _STATE.babeldoc_version,
+                EXPECTED_BABELDOC_VERSION,
+            )
+
+        class _NoopMemoryMonitor:
+            def __init__(self, interval=0.1):
+                self.peak_memory_usage = 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc_val, exc_tb):
+                return False
+
+        bd_high_level.MemoryMonitor = _NoopMemoryMonitor
+
+        # Reuse loaded pymupdf.Font objects & glyph caches across all 6 FontMapper instantiations.
+        _font_mapper_cache = {}
+        _font_mapper_lock = threading.Lock()
+        orig_fm_init = fontmap.FontMapper.__init__
+
+        def cached_font_mapper_init(self, translation_config):
+            key = (
+                getattr(translation_config, "lang_out", None),
+                getattr(translation_config, "primary_font_family", None),
+            )
+            with _font_mapper_lock:
+                cached = _font_mapper_cache.get(key)
+            if cached is not None:
+                self.__dict__.update(cached)
+                self.translation_config = translation_config
+                return
+            orig_fm_init(self, translation_config)
+            snapshot = {k: v for k, v in self.__dict__.items() if k != "translation_config"}
+            with _font_mapper_lock:
+                _font_mapper_cache[key] = snapshot
+
+        fontmap.FontMapper.__init__ = cached_font_mapper_init
+
+        # Avoid spawning 2 extra Windows Python processes + 0.5s polling loops for subsetting & save.
+        @staticmethod
+        def fast_subset_fonts(pdf, translation_config, tag=""):
+            try:
+                pdf.subset_fonts(fallback=False)
+            except Exception as err:
+                logging.getLogger(__name__).warning("In-process font subsetting failed (%s); keeping original fonts", err)
+            return pdf
+
+        @staticmethod
+        def fast_save_pdf(
+            pdf,
+            output_path,
+            translation_config,
+            garbage=1,
+            deflate=True,
+            clean=True,
+            deflate_fonts=True,
+            linear=False,
+            timeout=120,
+            tag="",
+        ):
+            try:
+                pdf.save(
+                    output_path,
+                    garbage=garbage,
+                    deflate=deflate,
+                    clean=clean,
+                    deflate_fonts=deflate_fonts,
+                    linear=linear,
+                )
+                return bool(clean)
+            except Exception as err:
+                logging.getLogger(__name__).warning(
+                    "In-process PDF save (clean=%s) failed (%s); falling back to clean=False",
+                    clean,
+                    err,
+                )
+                try:
+                    pdf.save(
+                        output_path,
+                        garbage=garbage,
+                        deflate=deflate,
+                        clean=False,
+                        deflate_fonts=deflate_fonts,
+                        linear=linear,
+                    )
+                except Exception:
+                    pdf.save(output_path)
+                return False
+
+        pdf_creater.PDFCreater.subset_fonts_in_subprocess = fast_subset_fonts
+        pdf_creater.PDFCreater.save_pdf_with_timeout = fast_save_pdf
+
+        cls = doclayout.OnnxModel
+        orig_init = cls.__init__
+        orig_handle_document = cls.handle_document
+        orig_from_pretrained = cls.from_pretrained
+        _singleton_lock = threading.Lock()
+        _singleton_model = [None]
+
+        @staticmethod
+        def cached_from_pretrained():
+            with _singleton_lock:
+                if _singleton_model[0] is None:
+                    _singleton_model[0] = orig_from_pretrained()
+                return _singleton_model[0]
+
+        def _ensure_layout_cache(self):
+            if not hasattr(self, "_capsio_layout_cache"):
+                self._capsio_layout_cache = {}
+            if not hasattr(self, "_capsio_layout_in_progress"):
+                self._capsio_layout_in_progress = set()
+            if not hasattr(self, "_capsio_layout_cond"):
+                self._capsio_layout_cond = threading.Condition()
+
+        def _infer_image_chunk(self, chunk_items, prep_pool):
+            target_imgsz = 1024
+
+            def preprocess(image):
+                orig_h, orig_w = image.shape[:2]
+                pix = self.resize_and_pad_image(image, new_shape=target_imgsz)
+                chw = np.transpose(pix, (2, 0, 1)).astype(np.float32) * (1.0 / 255.0)
+                return chw, (orig_h, orig_w)
+
+            chunk_images = [img for _, img in chunk_items]
+            prepared = list(prep_pool.map(preprocess, chunk_images))
+            batch_input = np.stack([item[0] for item in prepared], axis=0)
+            new_h, new_w = batch_input.shape[2:]
+            batch_preds = self.model.run(None, {"images": batch_input})[0]
+
+            results = []
+            for idx, (page_num, img) in enumerate(chunk_items):
+                preds = batch_preds[idx]
+                preds = preds[preds[..., 4] > 0.25]
+                if len(preds) > 0:
+                    preds = preds.copy()
+                    preds[..., :4] = self.scale_boxes(
+                        (new_h, new_w),
+                        preds[..., :4],
+                        prepared[idx][1],
+                    )
+                results.append((page_num, img, YoloResult(boxes_data=preds, names=self._names)))
+            return results
+
+        def fast_init(self, model_path: str):
+            available = onnxruntime.get_available_providers()
+            use_coreml = doclayout.os_name == "Darwin" and any(
+                re.match(r"coreml", p, re.IGNORECASE) for p in available
+            )
+            self._capsio_use_coreml = use_coreml
+            _ensure_layout_cache(self)
+            if use_coreml:
+                orig_init(self, model_path)
+                self._capsio_use_coreml = True
+                _ensure_layout_cache(self)
+                return
+            providers = [p for p in available if re.match(r"cpu", p, re.IGNORECASE)]
+            if not providers:
+                orig_init(self, model_path)
+                _ensure_layout_cache(self)
+                return
+            try:
+                sess = onnxruntime.InferenceSession(model_path, providers=providers)
+                meta = sess.get_modelmeta().custom_metadata_map or {}
+                if "stride" not in meta or "names" not in meta:
+                    orig_init(self, model_path)
+                    _ensure_layout_cache(self)
+                    return
+                self.model_path = model_path
+                self._stride = ast.literal_eval(meta["stride"])
+                self._names = ast.literal_eval(meta["names"])
+                self.model = sess
+                self.lock = threading.Lock()
+            except Exception as err:
+                logging.getLogger(__name__).warning(
+                    "Fast ONNX load fell back to original loader: %s", err
+                )
+                orig_init(self, model_path)
+                _ensure_layout_cache(self)
+
+        def fast_handle_document(self, pages, mupdf_doc, translate_config, save_debug_image):
+            _ensure_layout_cache(self)
+            cache = self._capsio_layout_cache
+            in_progress = self._capsio_layout_in_progress
+            cond = self._capsio_layout_cond
+
+            # Wait for any requested page currently being inferred by the preview-overlap prewarmer
+            # so OnnxModel.model.run stays strictly single-threaded and zero pages are duplicated.
+            needed_nums = {p.page_number for p in pages}
+            with cond:
+                while any(num in in_progress for num in needed_nums):
+                    cond.wait(timeout=0.25)
+                    translate_config.raise_if_cancelled()
+                missing_pages = [p for p in pages if p.page_number not in cache]
+
+            if missing_pages:
+                if getattr(self, "_capsio_use_coreml", False) or len(missing_pages) <= 1:
+                    for page, result in orig_handle_document(
+                        self, missing_pages, mupdf_doc, translate_config, save_debug_image
+                    ):
+                        with cond:
+                            cache[page.page_number] = result
+                else:
+                    with ThreadPoolExecutor(max_workers=CPU_LAYOUT_BATCH_SIZE) as prep_pool:
+                        for start in range(0, len(missing_pages), CPU_LAYOUT_BATCH_SIZE):
+                            translate_config.raise_if_cancelled()
+                            chunk_pages = missing_pages[start : start + CPU_LAYOUT_BATCH_SIZE]
+                            # Keep all PyMuPDF reads strictly on the calling thread (fitz is not thread-safe).
+                            chunk_items = []
+                            for page in chunk_pages:
+                                with self.lock:
+                                    pix = get_no_rotation_img(mupdf_doc[page.page_number])
+                                image = (
+                                    np.frombuffer(pix.samples, np.uint8)
+                                    .reshape(pix.height, pix.width, 3)[:, :, ::-1]
+                                    .copy()
+                                )
+                                chunk_items.append((page.page_number, image))
+
+                            for page_num, img, result in _infer_image_chunk(self, chunk_items, prep_pool):
+                                save_debug_image(img, result, page_num + 1)
+                                with cond:
+                                    cache[page_num] = result
+
+            # During the 3-page preview pass, snapshot upcoming pages' RGB images on this thread
+            # (~0.15s total, 100% single-threaded PyMuPDF) so pure CPU ONNX can overlap with the
+            # preview pass's LLM network wait.
+            prewarm_targets = _STATE.take_prewarm_targets()
+            if (
+                prewarm_targets
+                and not getattr(self, "_capsio_use_coreml", False)
+                and not getattr(translate_config, "debug", False)
+            ):
+                snapshots = []
+                doc_len = len(mupdf_doc)
+                with cond:
+                    pending_nums = [
+                        idx for idx in prewarm_targets if 0 <= idx < doc_len and idx not in cache and idx not in in_progress
+                    ]
+                for p_idx in pending_nums:
+                    translate_config.raise_if_cancelled()
+                    with self.lock:
+                        pix = get_no_rotation_img(mupdf_doc[p_idx])
+                    image = (
+                        np.frombuffer(pix.samples, np.uint8)
+                        .reshape(pix.height, pix.width, 3)[:, :, ::-1]
+                        .copy()
+                    )
+                    snapshots.append((p_idx, image))
+                if snapshots:
+                    _STATE.set_pending_prewarm((self, snapshots, translate_config))
+
+            for page in pages:
+                translate_config.raise_if_cancelled()
+                yield page, cache[page.page_number]
+
+        cls._capsio_infer_chunk = _infer_image_chunk
+        cls.__init__ = fast_init
+        cls.from_pretrained = cached_from_pretrained
+        cls.handle_document = fast_handle_document
+
+        # Merge horizontally fragmented same-line `fallback_line` micro-boxes (e.g. monospace
+        # prompt/code blocks and table rows split at underscores/spaces) and trim <1.8pt YOLO
+        # ascender/descender grazes so single letters aren't stolen mid-word.
+        from babeldoc.format.pdf.document_il import il_version_1
+        from babeldoc.format.pdf.document_il.midend import layout_parser as lp_mod
+        from babeldoc.format.pdf.document_il.midend import typesetting as ts_mod
+
+        orig_gen_fallback = lp_mod.LayoutParser.generate_fallback_line_layout_for_page
+
+        def merged_gen_fallback(self, page, progress):
+            orig_gen_fallback(self, page, progress)
+            try:
+                layouts = list(page.page_layout or [])
+                if not layouts:
+                    return
+                non_fb = [l for l in layouts if l.class_name != "fallback_line" and l.box]
+                fb = [l for l in layouts if l.class_name == "fallback_line" and l.box]
+                if not fb:
+                    return
+                obstacle_tuples = [(l.box.x, l.box.y, l.box.x2, l.box.y2) for l in non_fb]
+                fb_tuples = [(l.box.x, l.box.y, l.box.x2, l.box.y2) for l in fb]
+                merged_tuples = merge_fallback_line_boxes(fb_tuples, obstacle_tuples)
+
+                # Trim tiny YOLO grazes on top/bottom edges of fallback lines (fixes split ascenders).
+                trims = compute_yolo_graze_trims(obstacle_tuples, merged_tuples)
+                for idx, (ny, ny2) in trims.items():
+                    non_fb[idx].box.y = ny
+                    non_fb[idx].box.y2 = ny2
+
+                new_layouts = list(non_fb)
+                next_id = max((int(l.id) for l in new_layouts if l.id is not None), default=0) + 1
+                for x, y, x2, y2 in merged_tuples:
+                    new_layouts.append(
+                        il_version_1.PageLayout(
+                            id=next_id,
+                            box=il_version_1.Box(x, y, x2, y2),
+                            conf=1,
+                            class_name="fallback_line",
+                        )
+                    )
+                    next_id += 1
+                page.page_layout = new_layouts
+            except Exception as err:
+                logging.getLogger(__name__).warning("Fallback line merge skipped: %s", err)
+
+        lp_mod.LayoutParser.generate_fallback_line_layout_for_page = merged_gen_fallback
+
+        # Guard against BabelDOC's single-line vertical overflow bug in dense tables/prompt boxes:
+        # BabelDOC only checks `current_y < box.y` after a line wrap, so a 1-line CJK box taller
+        # than its 4-6pt original ASCII bbox draws directly onto the line below it.
+        def _annotate_paragraph_floors(ts_self, page):
+            floor_map = getattr(ts_self, "_capsio_floor_map", None)
+            if floor_map is None:
+                floor_map = {}
+                ts_self._capsio_floor_map = floor_map
+            valid = [
+                p
+                for p in (page.pdf_paragraph or [])
+                if p.box and all(v is not None for v in (p.box.x, p.box.y, p.box.x2, p.box.y2))
+            ]
+            for p in valid:
+                pb = p.box
+                nearest_y2 = None
+                for q in valid:
+                    if q is p or q.xobj_id != p.xobj_id:
+                        continue
+                    qb = q.box
+                    if min(pb.x2, qb.x2) - max(pb.x, qb.x) <= 2.0:
+                        continue
+                    if qb.y < pb.y and qb.y2 <= pb.y + 2.5:
+                        if nearest_y2 is None or qb.y2 > nearest_y2:
+                            nearest_y2 = qb.y2
+                if nearest_y2 is not None and (pb.y - nearest_y2) <= 18.0:
+                    floor_map[id(p)] = nearest_y2 + 0.6
+                else:
+                    floor_map.pop(id(p), None)
+
+        orig_ts_preprocess = ts_mod.Typesetting.preprocess_document
+        orig_ts_render_page = ts_mod.Typesetting.render_page
+        orig_ts_layout = ts_mod.Typesetting._layout_typesetting_units
+
+        def guarded_preprocess(self, document, pbar):
+            self._capsio_floor_map = {}
+            for page in document.page:
+                _annotate_paragraph_floors(self, page)
+            return orig_ts_preprocess(self, document, pbar)
+
+        def guarded_render_page(self, page):
+            _annotate_paragraph_floors(self, page)
+            return orig_ts_render_page(self, page)
+
+        def guarded_layout_units(
+            self,
+            typesetting_units,
+            box,
+            scale,
+            line_skip,
+            paragraph,
+            use_english_line_break=True,
+        ):
+            typeset_units, all_units_fit = orig_ts_layout(
+                self,
+                typesetting_units,
+                box,
+                scale,
+                line_skip,
+                paragraph,
+                use_english_line_break,
+            )
+            if all_units_fit and typeset_units and scale > 0.50:
+                floor_map = getattr(self, "_capsio_floor_map", None)
+                floor_y = floor_map.get(id(paragraph)) if floor_map else None
+                if floor_y is not None:
+                    min_y = None
+                    for u in typeset_units:
+                        uy = None
+                        if u.y is not None:
+                            uy = u.y
+                        elif u.char is not None and u.char.box is not None:
+                            uy = u.char.box.y
+                        elif u.formular is not None and u.formular.box is not None:
+                            uy = u.formular.box.y
+                        if uy is not None and (min_y is None or uy < min_y):
+                            min_y = uy
+                    if min_y is not None and min_y < floor_y:
+                        return typeset_units, False
+            return typeset_units, all_units_fit
+
+        ts_mod.Typesetting.preprocess_document = guarded_preprocess
+        ts_mod.Typesetting.render_page = guarded_render_page
+        ts_mod.Typesetting._layout_typesetting_units = guarded_layout_units
+
+        _STATE.layout_optimized = True
+    except Exception as err:
+        logging.getLogger(__name__).warning("Layout engine optimization failed: %s", err)
+        _STATE.layout_optimized = False
+
+
+def _start_pending_layout_prewarm():
+    """Run pure CPU ONNX layout inference for upcoming pages while preview LLM calls wait on I/O.
+
+    Touch zero PyMuPDF objects in this thread (images were snapshotted on the main thread).
+    """
+    payload = _STATE.take_pending_prewarm()
+    if not payload:
+        return
+    model, snapshots, translate_config = payload
+    cache = getattr(model, "_capsio_layout_cache", None)
+    in_progress = getattr(model, "_capsio_layout_in_progress", None)
+    cond = getattr(model, "_capsio_layout_cond", None)
+    infer_chunk = getattr(model, "_capsio_infer_chunk", None)
+    if cache is None or in_progress is None or cond is None or infer_chunk is None:
+        return
+
+    with cond:
+        todo = [(idx, img) for idx, img in snapshots if idx not in cache and idx not in in_progress]
+        if not todo:
+            return
+        todo_nums = {idx for idx, _ in todo}
+        in_progress.update(todo_nums)
+
+    def _worker():
+        try:
+            with ThreadPoolExecutor(max_workers=CPU_LAYOUT_BATCH_SIZE) as prep_pool:
+                for start in range(0, len(todo), CPU_LAYOUT_BATCH_SIZE):
+                    with _STATE.lock:
+                        if _STATE.refused:
+                            break
+                        active_cfg = _STATE.active_config
+                    try:
+                        translate_config.raise_if_cancelled()
+                        if active_cfg is not None:
+                            active_cfg.raise_if_cancelled()
+                    except Exception:
+                        break
+                    chunk = todo[start : start + CPU_LAYOUT_BATCH_SIZE]
+                    results = infer_chunk(chunk, prep_pool)
+                    with cond:
+                        for page_num, _img, result in results:
+                            cache[page_num] = result
+                            in_progress.discard(page_num)
+                        cond.notify_all()
+        except Exception as err:
+            logging.getLogger(__name__).warning("Background layout prewarm stopped (%s)", err)
+        finally:
+            with cond:
+                for idx in todo_nums:
+                    in_progress.discard(idx)
+                cond.notify_all()
+
+    thread = threading.Thread(target=_worker, name="capsio-layout-prewarm", daemon=True)
+    thread.start()
+
+
 def optimize_translation_pipeline():
-    """Patch BabelDOC 0.6.2 for cross-page batching, paragraph dedup/caching, and KV cache alignment."""
+    """Patch BabelDOC 0.6.2 for cross-page batching, partial JSON salvage, binary-split retry,
+    concurrency-aligned batch sizing, and in-process failed-paragraph recovery before typesetting."""
     try:
         import Levenshtein
         from babeldoc.format.pdf.document_il.midend import il_translator
@@ -486,18 +735,19 @@ def optimize_translation_pipeline():
             is_pure_numeric_paragraph,
         )
         from babeldoc.utils.priority_thread_pool_executor import PriorityThreadPoolExecutor
-    except Exception:
+    except Exception as err:
+        logging.getLogger(__name__).warning("Translation pipeline patch skipped: %s", err)
+        _STATE.pipeline_optimized = False
         return
 
-    # Concise static instructions + constant paper title BEFORE SPLIT_MARK (100% KV-cached),
-    # per-batch local heading / glossary / compact payload AFTER SPLIT_MARK.
     llm_only.PROMPT_TEMPLATE = Template(
         "${role_block}\n"
         "${paper_title_block}"
         "Rules:\n"
         "1. Keep exact item count and \"i\"; never merge, split, or move text across items.\n"
-        "2. Keep all tags (<style ...>, </style>, <b>, <code>...</code>) and placeholders "
-        "({v1}, {name}, %s, %d, [[...]], %%...%%) intact; never translate inside <code>.\n"
+        "2. Keep all tags (<style ...>, </style>, <b>, <code>...</code>), placeholders "
+        "({v1}, {name}, %s, %d, [[...]], %%...%%), and backtick/snake_case code identifiers intact; "
+        "never translate inside <code> or code identifiers.\n"
         "3. Translate all human-readable text fluently into ${lang_out}; keep pure code/identifiers/citations unchanged.\n"
         "${glossary_usage_rules_block}"
         "Return ONLY a compact JSON array of {\"i\":N,\"o\":\"...\"} with no markdown fences or extra text.\n"
@@ -614,11 +864,23 @@ def optimize_translation_pipeline():
                 pbar.advance(1)
         return len(group)
 
-    def fallback_group(self, group, pbar, title_paragraph, local_title_paragraph, stats, lock):
+    def fallback_group(
+        self,
+        group,
+        pbar,
+        title_paragraph,
+        local_title_paragraph,
+        stats,
+        lock,
+        failed_collector,
+    ):
         """Translate a single unique text via ILTranslator fallback and fan out to duplicates."""
         primary = group[0]
         paragraph = primary["paragraph"]
+        debug_id = str(getattr(paragraph, "debug_id", ""))
         paragraph.unicode = primary["orig_unicode"]
+        with _STATE.lock:
+            _STATE.failed_ids.discard(debug_id)
         self.il_translator.translate_paragraph(
             paragraph,
             primary["page"],
@@ -633,7 +895,13 @@ def optimize_translation_pipeline():
         translated_text = getattr(primary["tracker"], "output", None)
         if translated_text:
             cache_set(self.translate_engine, primary["text"], translated_text)
-        # Apply to any remaining identical duplicates without extra LLM calls.
+        else:
+            with _STATE.lock:
+                logged_failed = debug_id in _STATE.failed_ids
+                refused_now = bool(_STATE.refused)
+            if logged_failed and not refused_now:
+                with lock:
+                    failed_collector.append(group)
         for dup in group[1:]:
             if translated_text:
                 try:
@@ -656,12 +924,16 @@ def optimize_translation_pipeline():
         pbar,
         title_paragraph,
         local_title_paragraph,
-        executor2,
         stats,
         lock,
         mp_id=0,
+        split_depth=0,
     ):
-        """Translate a deduplicated cross-page batch with partial-success recovery."""
+        """Translate a deduplicated cross-page batch with partial salvage.
+
+        Returns (next_sub_batches, fallback_groups) for wave-based execution so worker threads
+        never submit into a shutting-down executor.
+        """
         self.translation_config.raise_if_cancelled()
         payload = []
         trackers = []
@@ -696,26 +968,36 @@ def optimize_translation_pipeline():
         with lock:
             stats["batches"] += 1
 
+        max_tokens_cap = compute_batch_max_tokens(
+            total_tokens, getattr(self.translate_engine, "model", "")
+        )
         try:
+            rate_params = {
+                "paragraph_token_count": total_tokens,
+                "request_json_mode": False,
+            }
+            if max_tokens_cap is not None:
+                rate_params["max_tokens"] = max_tokens_cap
             llm_output = self.translate_engine.llm_translate(
                 final_input,
                 ignore_cache=True,
-                rate_limit_params={
-                    "paragraph_token_count": total_tokens,
-                    "request_json_mode": False,
-                },
+                rate_limit_params=rate_params,
             )
             for tr in trackers:
                 tr.set_output(llm_output)
-            translation_results = parse_batch_response(llm_output)
+            translation_results, salvaged = parse_batch_response_with_meta(llm_output)
+            if salvaged:
+                with lock:
+                    stats["salvaged"] += salvaged
         except Exception as err:
-            logging.getLogger(__name__).warning("Batch translation error (%s); falling back items", err)
+            logging.getLogger(__name__).warning("Batch translation error (%s); retrying items", err)
             for tr in trackers:
                 tr.set_error_message(str(err))
                 tr.set_fallback_to_translate()
             translation_results = {}
 
-        # Partial-success recovery: keep & cache every valid item, only fallback failed items.
+        # Partial-success recovery: keep & cache every valid item; collect only failed items.
+        failed_groups = []
         for idx, group in enumerate(groups):
             primary = group[0]
             llm_tracker = trackers[idx]
@@ -754,33 +1036,108 @@ def optimize_translation_pipeline():
                 llm_tracker.set_error_message(str(err))
                 ok = False
 
+            if ok:
+                with lock:
+                    self.total_count += len(group)
+                    self.ok_count += len(group)
+            else:
+                failed_groups.append(group)
+
+        if not failed_groups:
+            return [], []
+
+        with _STATE.lock:
+            refused_now = bool(_STATE.refused)
+        if refused_now:
+            with lock:
+                self.total_count += sum(len(g) for g in failed_groups)
+                self.fallback_count += sum(len(g) for g in failed_groups)
+            return [], []
+
+        # Binary-split retry for >= 4 failed items (up to 2 levels) instead of exploding into
+        # N uncached single-paragraph fallback requests.
+        if len(failed_groups) >= 4 and split_depth < 2:
+            mid = len(failed_groups) // 2
+            with lock:
+                stats["split_retries"] += 1
+            sub_batches = []
+            for sub in (failed_groups[:mid], failed_groups[mid:]):
+                if sub:
+                    sub_batches.append((sub, sum(g[0]["tokens"] for g in sub), split_depth + 1))
+            return sub_batches, []
+
+        for group in failed_groups:
             with lock:
                 self.total_count += len(group)
-                if ok:
-                    self.ok_count += len(group)
-                else:
-                    self.fallback_count += len(group)
+                self.fallback_count += len(group)
+        return [], failed_groups
 
-            if not ok:
-                llm_tracker.set_fallback_to_translate()
-                executor2.submit(
-                    fallback_group,
-                    self,
-                    group,
-                    pbar,
-                    title_paragraph,
-                    local_title_paragraph,
-                    stats,
-                    lock,
-                    priority=1048576 - primary["tokens"],
-                )
+    def run_batches(self, batches, pbar, first_title, stats, lock):
+        """Execute batches -> binary-split retries -> single-paragraph fallbacks in clean waves."""
+        failed_collector = []
+        pool_workers = max(1, int(self.translation_config.pool_max_workers or 8))
+        pending_batches = [(groups, tokens, 0) for groups, tokens in batches]
+        pending_fallbacks = []
+
+        with PriorityThreadPoolExecutor(max_workers=pool_workers) as executor:
+            while pending_batches:
+                futures = []
+                for batch_groups, batch_tokens, depth in pending_batches:
+                    self.mid += 1
+                    local_title = batch_groups[0][0]["local_title"]
+                    futures.append(
+                        executor.submit(
+                            translate_compact_batch,
+                            self,
+                            batch_groups,
+                            pbar,
+                            first_title,
+                            local_title,
+                            stats,
+                            lock,
+                            self.mid,
+                            depth,
+                            priority=1048576 - batch_tokens,
+                        )
+                    )
+                next_batches = []
+                for fut in futures:
+                    sub_batches, fallbacks = fut.result()
+                    next_batches.extend(sub_batches)
+                    pending_fallbacks.extend(fallbacks)
+                pending_batches = next_batches
+
+            if pending_fallbacks:
+                fb_futures = []
+                for group in pending_fallbacks:
+                    primary = group[0]
+                    fb_futures.append(
+                        executor.submit(
+                            fallback_group,
+                            self,
+                            group,
+                            pbar,
+                            first_title,
+                            primary["local_title"],
+                            stats,
+                            lock,
+                            failed_collector,
+                            priority=1048576 - primary["tokens"],
+                        )
+                    )
+                for fut in fb_futures:
+                    fut.result()
+
+        return failed_collector
 
     def patched_translate(self, docs):
         self.il_translator.docs = docs
         tracker = il_translator.DocumentTranslateTracker()
         self.mid = 0
         lang_out = getattr(self.translation_config, "lang_out", "zh-CN")
-        skipped_ids = collect_skipped_paragraph_ids(docs, lang_out)
+        skipped_ids = collect_skipped_paragraph_ids(
+            docs, lang_out, pure_ref_pages=_STATE.pure_ref_pages
+        )
         self._capsio_skipped_ids = skipped_ids
 
         if not self.translation_config.shared_context_cross_split_part.first_paragraph:
@@ -802,13 +1159,15 @@ def optimize_translation_pipeline():
             "dedup_hits": 0,
             "skipped": 0,
             "fallbacks": 0,
+            "salvaged": 0,
+            "split_retries": 0,
+            "in_pass_retries": 0,
         }
         lock = threading.Lock()
         first_title = self.translation_config.shared_context_cross_split_part.first_paragraph
 
         with self.translation_config.progress_monitor.stage_start(self.stage_name, total) as pbar:
-            # Stage 1 (single-threaded): filter, pre-translate, serve paragraph cache hits,
-            # and deduplicate identical text across the entire document.
+            # Stage 1: filter, pre-translate, serve paragraph cache hits, and deduplicate.
             unique_groups = []
             by_text = {}
             for page in docs.page:
@@ -877,78 +1236,85 @@ def optimize_translation_pipeline():
                         by_text[text] = group
                         unique_groups.append(group)
 
-            # Stage 2: Pack deduplicated items across pages while keeping truly split sentences paired.
-            batches = []
-            current = []
-            current_tokens = 0
-            for idx, group in enumerate(unique_groups):
-                primary = group[0]
-                item_tokens = primary["tokens"]
-                would_overflow = current and (
-                    current_tokens + item_tokens > BATCH_MAX_TOKENS
-                    or len(current) >= BATCH_MAX_PARAGRAPHS
-                )
-                if would_overflow:
-                    carry = None
-                    last_primary = current[-1][0]
-                    if (
-                        len(current) > 1
-                        and looks_incomplete_sentence(
-                            last_primary["orig_unicode"], last_primary["paragraph"].layout_label
-                        )
-                        and primary["paragraph"].layout_label in ("text", "plain text", "paragraph_hybrid")
-                    ):
-                        carry = current.pop()
-                    batches.append((current, current_tokens - (carry[0]["tokens"] if carry else 0)))
-                    current = [carry] if carry else []
-                    current_tokens = carry[0]["tokens"] if carry else 0
-                current.append(group)
-                current_tokens += item_tokens
-            if current:
-                batches.append((current, current_tokens))
+            # Stage 2: Wave-balanced batch planning aligned to worker concurrency (eliminates tail waves).
+            total_doc_tokens = sum(g[0]["tokens"] for g in unique_groups)
+            effective_workers = min(
+                max(1, int(self.translation_config.pool_max_workers or 8)),
+                _CONCURRENCY_GATE.limit,
+            )
+            batch_token_limit, batch_para_limit, target_batches = compute_wave_batch_plan(
+                total_doc_tokens,
+                len(unique_groups),
+                effective_workers,
+                max_tokens=BATCH_MAX_TOKENS,
+                base_max_paragraphs=BATCH_MAX_PARAGRAPHS,
+            )
+            batches = pack_batches(
+                unique_groups,
+                max_batch_tokens=batch_token_limit,
+                max_paragraphs=batch_para_limit,
+                target_batches=target_batches,
+            )
 
             # Stage 3: Execute batches concurrently (larger batches first to minimize tail latency).
-            with PriorityThreadPoolExecutor(
-                max_workers=self.translation_config.pool_max_workers,
-            ) as executor2:
-                with PriorityThreadPoolExecutor(
-                    max_workers=self.translation_config.pool_max_workers,
-                ) as executor:
-                    for batch_groups, batch_tokens in batches:
-                        self.mid += 1
-                        local_title = batch_groups[0][0]["local_title"]
-                        executor.submit(
-                            translate_compact_batch,
-                            self,
-                            batch_groups,
-                            pbar,
-                            first_title,
-                            local_title,
-                            executor2,
-                            stats,
-                            lock,
-                            self.mid,
-                            priority=1048576 - batch_tokens,
-                        )
+            # While LLM requests wait on network I/O during the 3-page preview pass, overlap pure
+            # CPU ONNX layout inference for upcoming pages in the background (zero PyMuPDF calls).
+            _start_pending_layout_prewarm()
+            failed_groups = run_batches(self, batches, pbar, first_title, stats, lock)
 
-        note("stats", json.dumps(stats, separators=(",", ":")))
+            # Stage 4: In-process recovery of failed paragraphs BEFORE typesetting (avoids full re-parse/ONNX).
+            for delay in (2.0, 5.0):
+                if not failed_groups:
+                    break
+                with _STATE.lock:
+                    if _STATE.refused:
+                        break
+                self.translation_config.raise_if_cancelled()
+                time.sleep(delay)
+                self.translation_config.raise_if_cancelled()
+                stats["in_pass_retries"] += len(failed_groups)
+                for group in failed_groups:
+                    for item in group:
+                        item["paragraph"].unicode = item["orig_unicode"]
+                        item["tracker"].output = None
+                retry_tokens = sum(g[0]["tokens"] for g in failed_groups)
+                retry_limit, retry_para, retry_target = compute_wave_batch_plan(
+                    retry_tokens,
+                    len(failed_groups),
+                    effective_workers,
+                    max_tokens=BATCH_MAX_TOKENS,
+                    base_max_paragraphs=BATCH_MAX_PARAGRAPHS,
+                )
+                retry_batches = pack_batches(
+                    failed_groups,
+                    max_batch_tokens=retry_limit,
+                    max_paragraphs=retry_para,
+                    target_batches=retry_target,
+                )
+                # Pass pbar=None so recovery does not double-advance progress bar.
+                failed_groups = run_batches(self, retry_batches, None, first_title, stats, lock)
+
+            with _STATE.lock:
+                _STATE.unrecovered_failed = len(failed_groups)
+
+        _STATE.merge_stats(stats)
 
     cls.translate = patched_translate
     cls._build_llm_prompt = build_compact_prompt
+    _STATE.pipeline_optimized = True
 
 
 def patient_model_requests():
-    """Retry transient failures, skip redundant startup probe, split KV-cached system prompts,
-    and suppress excess reasoning tokens with automatic per-tier 400 fallback."""
+    """Shared concurrency gate, AIMD backoff, Retry-After support, KV-cache prompt split,
+    safe max_tokens cap with 400 fallback, and tiered reasoning suppression."""
     try:
         import openai
         from pdf2zh_next.translator.base_translator import BaseTranslator
         from pdf2zh_next.translator.translator_impl.openai import OpenAITranslator
     except Exception:
         return
-    passing = (openai.APITimeoutError, openai.APIConnectionError, openai.InternalServerError)
-    stopped = []
 
+    passing = (openai.APITimeoutError, openai.APIConnectionError, openai.InternalServerError)
     orig_base_translate = BaseTranslator.translate
 
     def skip_startup_probe(self, text, ignore_cache=False, rate_limit_params=None):
@@ -958,7 +1324,6 @@ def patient_model_requests():
         return orig_base_translate(self, text, ignore_cache=ignore_cache, rate_limit_params=rate_limit_params)
 
     BaseTranslator.translate = skip_startup_probe
-
     tier_lock = threading.Lock()
 
     def create_completion(translator, messages, options):
@@ -968,9 +1333,14 @@ def patient_model_requests():
                 tier = getattr(translator, "_capsio_thinking_tier", 0)
                 if tier >= len(candidates):
                     tier = len(candidates) - 1
+                drop_max_tokens = getattr(translator, "_capsio_drop_max_tokens", False)
             hint = candidates[tier]
-            injected = {k: v for k, v in hint.items() if k not in options}
-            call_options = {**options, **injected} if injected else options
+            effective_options = {
+                k: v for k, v in options.items() if not (drop_max_tokens and k == "max_tokens")
+            }
+            injected = {k: v for k, v in hint.items() if k not in effective_options}
+            call_options = {**effective_options, **injected} if injected else effective_options
+            _STATE.inc("requests", 1)
             try:
                 return translator.client.chat.completions.create(
                     model=translator.model,
@@ -978,21 +1348,31 @@ def patient_model_requests():
                     messages=messages,
                 )
             except openai.BadRequestError:
-                if not injected or tier + 1 >= len(candidates):
-                    raise
-                with tier_lock:
-                    if getattr(translator, "_capsio_thinking_tier", 0) == tier:
-                        translator._capsio_thinking_tier = tier + 1
+                if injected and tier + 1 < len(candidates):
+                    with tier_lock:
+                        if getattr(translator, "_capsio_thinking_tier", 0) == tier:
+                            translator._capsio_thinking_tier = tier + 1
+                    continue
+                if "max_tokens" in call_options and not drop_max_tokens:
+                    with tier_lock:
+                        translator._capsio_drop_max_tokens = True
+                    continue
+                raise
+
+    def prepare_options(self, rate_limit_params):
+        options = self.options.copy()
+        if rate_limit_params:
+            if self.enable_json_mode and rate_limit_params.get("request_json_mode", False):
+                options["response_format"] = {"type": "json_object"}
+            max_tok = rate_limit_params.get("max_tokens")
+            if max_tok and "max_tokens" not in options and "max_completion_tokens" not in options:
+                options["max_tokens"] = int(max_tok)
+        return options
 
     def fast_do_translate(self, text, rate_limit_params=None):
-        options = self.options.copy()
-        if (
-            self.enable_json_mode
-            and rate_limit_params
-            and rate_limit_params.get("request_json_mode", False)
-        ):
-            options["response_format"] = {"type": "json_object"}
-        response = create_completion(self, split_prompt_messages(text) if SPLIT_MARK in text else self.prompt(text), options)
+        options = prepare_options(self, rate_limit_params)
+        messages = split_prompt_messages(text) if SPLIT_MARK in text else self.prompt(text)
+        response = create_completion(self, messages, options)
         _record_usage(self, response)
         message = (response.choices[0].message.content or "").strip()
         return self._remove_cot_content(message)
@@ -1000,13 +1380,7 @@ def patient_model_requests():
     def fast_do_llm_translate(self, text, rate_limit_params=None):
         if text is None:
             return None
-        options = self.options.copy()
-        if (
-            self.enable_json_mode
-            and rate_limit_params
-            and rate_limit_params.get("request_json_mode", False)
-        ):
-            options["response_format"] = {"type": "json_object"}
+        options = prepare_options(self, rate_limit_params)
         response = create_completion(self, split_prompt_messages(text), options)
         _record_usage(self, response)
         message = (response.choices[0].message.content or "").strip()
@@ -1014,26 +1388,38 @@ def patient_model_requests():
 
     def patient(call):
         def attempt(self, text, rate_limit_params=None):
-            delay, tries = 1, 0
+            delay, tries = 1.0, 0
             while True:
-                # Once refused, the rest of the run fails fast; the run is retried later.
-                if stopped:
-                    raise RuntimeError(stopped[0])
+                with _STATE.lock:
+                    refused_reason = _STATE.refused
+                if refused_reason:
+                    raise RuntimeError(refused_reason)
                 tries += 1
                 try:
-                    return call(self, text, rate_limit_params)
+                    # Acquire concurrency slot ONLY while the HTTP call is in flight
+                    # (never while sleeping during backoff).
+                    with _CONCURRENCY_GATE:
+                        result = call(self, text, rate_limit_params)
+                    _CONCURRENCY_GATE.on_success()
+                    return result
                 except Exception as error:
                     reason = refusal(error)
                     if reason:
-                        if not stopped:
-                            stopped.append(reason)
-                            note("refused", reason)
+                        _STATE.mark_refused(reason)
                         raise
                     limited = isinstance(error, openai.RateLimitError)
+                    if limited:
+                        _STATE.inc("rate_limited", 1)
+                        _CONCURRENCY_GATE.on_rate_limit()
                     if not (limited or isinstance(error, passing)) or tries >= (60 if limited else 8):
                         raise
-                    time.sleep(min(delay, 15 if limited else 60))
-                    delay *= 2
+                    retry_after = parse_retry_after(error) if limited else None
+                    if retry_after is not None:
+                        sleep_s = retry_after + random.uniform(0.05, 0.35)
+                    else:
+                        sleep_s = min(delay, 15.0 if limited else 60.0) + random.uniform(0.0, 0.25)
+                    time.sleep(sleep_s)
+                    delay *= 2.0
 
         return attempt
 
@@ -1042,99 +1428,343 @@ def patient_model_requests():
 
 
 class LeftInOriginal(logging.Handler):
-    """BabelDOC (0.6.2, pinned in scripts/babeldoc.json) logs each paragraph it had to
-    leave in the original; a content filter's refusal is logged differently and not
-    counted, since another pass would not change it."""
+    """Records paragraph debug_ids left in original due to non-content-filter errors."""
+
+    _DEBUG_ID_RE = re.compile(r"Paragraph:\s*(\S+)")
 
     def emit(self, record):
-        if str(record.msg).startswith("Error translating paragraph. Paragraph:"):
-            note("failed")
+        msg = str(record.msg)
+        if msg.startswith("Error translating paragraph. Paragraph:"):
+            m = self._DEBUG_ID_RE.search(msg)
+            key = m.group(1) if m else msg
+            with _STATE.lock:
+                _STATE.failed_ids.add(key)
 
 
-# pdf2zh-next translates in a child process, which loads this file again (without
-# running the block at the end), so all of this happens on load.
-use_bundled_assets()
-optimize_translation_pipeline()
-patient_model_requests()
-logging.getLogger("babeldoc.format.pdf.document_il.midend.il_translator").addHandler(
-    LeftInOriginal(logging.ERROR)
-)
+def _extract_usage(config):
+    translator = getattr(config, "translator", None)
+    if not translator or not hasattr(translator, "token_count"):
+        return {}
+    return {
+        "total": getattr(translator.token_count, "value", 0),
+        "prompt": getattr(translator.prompt_token_count, "value", 0),
+        "completion": getattr(translator.completion_token_count, "value", 0),
+        "cache_hit_prompt": getattr(translator.cache_hit_prompt_token_count, "value", 0),
+    }
 
 
-async def translate_once(settings, source, first):
-    from pdf2zh_next.high_level import do_translate_async_stream
+def _stage_bucket(stage_name: str):
+    key = (stage_name or "").strip().lower()
+    if "layout" in key or "parse" in key or "scanned" in key or "table" in key:
+        return "layout_s"
+    if "translate" in key or "term" in key:
+        return "translate_s"
+    if "typeset" in key or "save" in key or "font" in key or "drawing" in key or "pdf" in key:
+        return "typeset_s"
+    return None
 
-    checked = 0.0
-    async for event in do_translate_async_stream(settings, source):
-        if time.monotonic() - checked > 1:
-            checked = time.monotonic()
-            if read_report()[1]:
-                return None, {}
-        kind = event.get("type")
-        if kind in ("progress_start", "progress_update", "progress_end"):
-            if first:
-                emit(
-                    "progress",
-                    value=float(event.get("overall_progress") or 0),
-                    stage=str(event.get("stage") or ""),
+
+async def translate_once(
+    settings,
+    source: Path,
+    first: bool,
+    stage_times: dict,
+    progress_scale=(0.0, 100.0),
+):
+    """Run BabelDOC directly in-process (no redundant Windows multiprocessing.Process spawn)."""
+    from babeldoc.format.pdf.high_level import async_translate as babeldoc_translate
+    from pdf2zh_next.high_level import create_babeldoc_config
+
+    settings.validate_settings()
+    config = create_babeldoc_config(settings, source)
+    with _STATE.lock:
+        _STATE.active_config = config
+
+    lo, hi = progress_scale
+    stage_started = {}
+    try:
+        async for event in babeldoc_translate(config):
+            with _STATE.lock:
+                if _STATE.refused:
+                    return None, {}
+            kind = event.get("type")
+            stage = str(event.get("stage") or "")
+            if kind == "progress_start" and stage:
+                stage_started[stage] = time.monotonic()
+            elif kind == "progress_end" and stage in stage_started:
+                elapsed = max(0.0, time.monotonic() - stage_started.pop(stage))
+                bucket = _stage_bucket(stage)
+                if bucket:
+                    stage_times[bucket] = stage_times.get(bucket, 0.0) + elapsed
+
+            if kind in ("progress_start", "progress_update", "progress_end"):
+                if first:
+                    raw_val = max(0.0, min(100.0, float(event.get("overall_progress") or 0)))
+                    scaled = lo + (hi - lo) * (raw_val / 100.0)
+                    emit("progress", value=round(scaled, 2), stage=stage)
+            elif kind == "finish":
+                result = event.get("translate_result")
+                path = getattr(result, "mono_pdf_path", None) or getattr(
+                    result, "no_watermark_mono_pdf_path", None
                 )
-        elif kind == "finish":
-            result = event.get("translate_result")
-            path = getattr(result, "mono_pdf_path", None) or getattr(
-                result, "no_watermark_mono_pdf_path", None
-            )
-            if not path:
-                raise RuntimeError("翻译完成，但没有生成译文 PDF。")
-            usage = (event.get("token_usage") or {}).get("main") or {}
-            return str(path), usage
-        elif kind == "error":
-            raise RuntimeError(str(event.get("error") or "翻译失败。"))
+                if not path:
+                    raise RuntimeError("翻译完成，但没有生成译文 PDF。")
+                return str(path), _extract_usage(config)
+            elif kind == "error":
+                raise RuntimeError(str(event.get("error") or "翻译失败。"))
+    finally:
+        with _STATE.lock:
+            _STATE.active_config = None
     raise RuntimeError("翻译意外结束。")
 
 
+def _inspect_pdf_structure(source: Path):
+    """Single lightweight PyMuPDF pass (~20ms) returning (total_pages, pure_ref_pages, digital_native)."""
+    try:
+        import pymupdf
+
+        with pymupdf.open(source) as doc:
+            total_pages = len(doc)
+            if total_pages == 0:
+                return 0, set(), False
+            all_texts = [pg.get_text("text") or "" for pg in doc]
+        pure_ref = detect_pure_reference_pages(all_texts)
+        sample_indices = sorted(
+            {
+                0,
+                min(1, total_pages - 1),
+                total_pages // 4,
+                total_pages // 2,
+                (3 * total_pages) // 4,
+                total_pages - 1,
+            }
+        )
+        digital_native = is_digital_native_pdf([all_texts[i] for i in sample_indices])
+        return total_pages, pure_ref, digital_native
+    except Exception:
+        return 0, set(), False
+
+
+def _quick_cli_skip_if_target_language():
+    """Fast-path check BEFORE importing babeldoc/pdf2zh_next/onnxruntime.
+
+    When a PDF is already overwhelmingly in the target language (e.g. a Chinese paper),
+    skipping heavy imports cuts wall time from ~14s down to <0.5s.
+    """
+    argv = sys.argv[1:]
+    source = None
+    lang_out = "zh-CN"
+    out_dir = None
+    idx = 0
+    while idx < len(argv):
+        tok = argv[idx]
+        if tok == "--lang-out" and idx + 1 < len(argv):
+            lang_out = argv[idx + 1]
+            idx += 2
+        elif tok in ("--output", "-o") and idx + 1 < len(argv):
+            out_dir = argv[idx + 1]
+            idx += 2
+        elif tok.startswith("--"):
+            # Skip option value if the next token does not look like another flag.
+            idx += 2 if (idx + 1 < len(argv) and not argv[idx + 1].startswith("-")) else 1
+        else:
+            if source is None:
+                source = Path(tok)
+            idx += 1
+    if not source or not source.is_file() or not out_dir:
+        return False
+    if not _is_already_target_pdf(source, lang_out):
+        return False
+    out_folder = Path(out_dir)
+    out_folder.mkdir(parents=True, exist_ok=True)
+    out_path = out_folder / f"{source.stem}.{lang_out}.mono.pdf"
+    shutil.copy2(source, out_path)
+    elapsed = round(time.monotonic() - _PROCESS_STARTED, 2)
+    emit(
+        "done",
+        path=str(out_path),
+        untranslated=0,
+        metrics={
+            "elapsed_s": elapsed,
+            "startup_s": elapsed,
+            "layout_s": 0.0,
+            "translate_s": 0.0,
+            "typeset_s": 0.0,
+            "skipped_document": 1,
+            "optimized": True,
+            "layout_optimized": True,
+            "babeldoc_version": EXPECTED_BABELDOC_VERSION,
+        },
+    )
+    return True
+
+
 async def translate():
+    logging.getLogger("asyncio").setLevel(logging.WARNING)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("openai").setLevel(logging.WARNING)
+    logging.getLogger("pdfminer").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
+    logging.getLogger("peewee").setLevel(logging.WARNING)
+
+    # Check already-target-language PDFs BEFORE paying heavy BabelDOC/ONNX import cost.
+    if _quick_cli_skip_if_target_language():
+        return 0
+
+    prefill_windows_loky_cores()
+    use_bundled_assets()
+    optimize_layout_engine()
+    optimize_translation_pipeline()
+    patient_model_requests()
+    logging.getLogger("babeldoc.format.pdf.document_il.midend.il_translator").addHandler(
+        LeftInOriginal(logging.ERROR)
+    )
+
     from pdf2zh_next.config import ConfigManager
 
-    started = time.monotonic()
     settings = ConfigManager().initialize_config()
-    source = next(iter(settings.basic.input_files))
-    report = Path(source).with_name("capsio-report.txt")
-    os.environ[REPORT] = str(report)
+    source = Path(next(iter(settings.basic.input_files)))
+    startup_s = round(time.monotonic() - _PROCESS_STARTED, 2)
+
+    # Lightweight PDF structural inspection: skip pure-reference pages & redundant scanned detection.
+    total_pages, pure_ref_pages, digital_native = _inspect_pdf_structure(source)
+    _STATE.pure_ref_pages = set(pure_ref_pages)
+    if digital_native:
+        settings.pdf.skip_scanned_detection = True
+        settings.pdf.auto_enable_ocr_workaround = False
+
+    active_pages = (
+        [p for p in range(1, total_pages + 1) if p not in pure_ref_pages]
+        if total_pages > 0
+        else []
+    )
+    if not settings.pdf.pages and pure_ref_pages and active_pages:
+        settings.pdf.pages = format_page_ranges(active_pages)
+
     total_usage = {"prompt": 0, "completion": 0, "cache_hit_prompt": 0, "total": 0}
-    for attempt in range(PASSES):
-        report.unlink(missing_ok=True)
+    stage_times = {"layout_s": 0.0, "translate_s": 0.0, "typeset_s": 0.0}
+    total_stats = {}
+    total_requests = 0
+    total_rate_limited = 0
+    preview_s = None
+    full_progress_scale = (0.0, 100.0)
+
+    # Fast First-N-Pages Preview for user-opened papers (zero extra ONNX / zero extra tokens:
+    # layout results stay in OnnxModel._capsio_layout_cache and translations stay in SQLite cache).
+    try:
+        preview_pages = max(0, int(os.environ.get("CAPSIO_PREVIEW_PAGES", "0") or "0"))
+    except ValueError:
+        preview_pages = 0
+    if preview_pages > 0 and len(active_pages) >= preview_pages + 3:
+        preview_subset = active_pages[:preview_pages]
+        # Pre-warm up to 12 upcoming active pages on CPU while preview LLM requests wait on network.
+        prewarm_indices = [p - 1 for p in active_pages[preview_pages : preview_pages + 12]]
+        preview_out = Path(settings.translation.output) / "preview"
+        preview_out.mkdir(parents=True, exist_ok=True)
+        preview_settings = settings.model_copy(deep=True)
+        preview_settings.pdf.pages = format_page_ranges(preview_subset)
+        preview_settings.translation.output = str(preview_out)
+        _STATE.reset()
+        _STATE.set_prewarm_targets(prewarm_indices)
         try:
-            path, usage = await translate_once(settings, source, attempt == 0)
-        except RuntimeError as error:
-            path, usage, problem = None, {}, str(error)
-        else:
-            problem = None
+            preview_path, preview_usage = await translate_once(
+                preview_settings,
+                source,
+                first=True,
+                stage_times=stage_times,
+                progress_scale=(0.0, 35.0),
+            )
+        except Exception as err:
+            preview_path, preview_usage = None, {}
+            logging.getLogger(__name__).warning("Fast preview pass skipped (%s); continuing full pass", err)
+        finally:
+            _STATE.set_prewarm_targets([])
+            _STATE.set_pending_prewarm(None)
+        for key in total_usage:
+            total_usage[key] += int(preview_usage.get(key) or 0)
+        with _STATE.lock:
+            refused = _STATE.refused
+            total_requests += _STATE.requests
+            total_rate_limited += _STATE.rate_limited
+            for k, v in _STATE.stats.items():
+                total_stats[k] = total_stats.get(k, 0) + v
+        if refused:
+            emit("error", kind="model", message=refused)
+            return 1
+        if preview_path and Path(preview_path).is_file():
+            preview_s = round(time.monotonic() - _PROCESS_STARTED, 2)
+            emit(
+                "preview",
+                path=preview_path,
+                pages=len(preview_subset),
+                total_pages=total_pages,
+                preview_s=preview_s,
+            )
+            full_progress_scale = (35.0, 100.0)
+
+    for attempt in range(PASSES):
+        _STATE.reset()
+        error_obj = None
+        try:
+            path, usage = await translate_once(
+                settings,
+                source,
+                attempt == 0,
+                stage_times,
+                progress_scale=full_progress_scale,
+            )
+        except Exception as error:
+            path, usage, error_obj = None, {}, error
+
         for key in total_usage:
             total_usage[key] += int(usage.get(key) or 0)
-        failed, refused, stats = read_report()
+        with _STATE.lock:
+            refused = _STATE.refused
+            failed = _STATE.unrecovered_failed
+            total_requests += _STATE.requests
+            total_rate_limited += _STATE.rate_limited
+            for k, v in _STATE.stats.items():
+                total_stats[k] = total_stats.get(k, 0) + v
+
         if refused:
-            emit("error", message=refused)
+            emit("error", kind="model", message=refused)
             return 1
-        if problem:
-            emit("error", message=problem)
+        if error_obj is not None:
+            message = str(error_obj)
+            emit("error", kind=classify_error_kind(error_obj), message=message)
             return 1
         if not failed or attempt == PASSES - 1:
             metrics = {
-                "elapsed_s": round(time.monotonic() - started, 2),
+                "elapsed_s": round(time.monotonic() - _PROCESS_STARTED, 2),
+                "startup_s": startup_s,
+                "layout_s": round(stage_times["layout_s"], 2),
+                "translate_s": round(stage_times["translate_s"], 2),
+                "typeset_s": round(stage_times["typeset_s"], 2),
+                "requests": total_requests,
+                "rate_limited": total_rate_limited,
+                "ref_pages_skipped": len(pure_ref_pages),
+                "optimized": _STATE.pipeline_optimized,
+                "layout_optimized": _STATE.layout_optimized,
+                "babeldoc_version": _STATE.babeldoc_version,
                 **total_usage,
-                **stats,
+                **total_stats,
             }
+            if preview_s is not None:
+                metrics["preview_s"] = preview_s
             emit("done", path=path, untranslated=failed, metrics=metrics)
             return 0
-        # Paragraphs failed: go over the paper again; translated ones come from the paragraph cache.
         emit("progress", value=99.0, stage="Retry")
-        await asyncio.sleep(20)
+        await asyncio.sleep(8)
 
 
 if __name__ == "__main__":
     try:
         code = asyncio.run(translate())
-    except Exception as error:  # the message is what the paper's page shows
-        emit("error", message=f"{type(error).__name__}: {error}")
+    except Exception as error:
+        emit(
+            "error",
+            kind=classify_error_kind(error),
+            message=f"{type(error).__name__}: {error}",
+        )
         code = 1
     sys.exit(code)

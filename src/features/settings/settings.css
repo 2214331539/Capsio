@@ -279,6 +279,32 @@
   border: 1px solid var(--sf-border-subtle);
   border-radius: var(--sf-radius-lg);
 }
+.settings-team.is-focused {
+  border-color: var(--sf-text-primary);
+  box-shadow: 0 0 0 1px var(--sf-text-primary);
+}
+.settings-team-group-title {
+  margin: 4px 0 0;
+  font-size: var(--sf-font-size-sm);
+  font-weight: 600;
+  color: var(--sf-text-secondary);
+}
+.settings-team-notice {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--sf-radius);
+  font-size: var(--sf-font-size-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.settings-team-notice.is-error {
+  background: color-mix(in srgb, var(--sf-status-danger) 10%, transparent);
+  color: var(--sf-status-danger);
+}
+.settings-team-notice.is-warn {
+  background: color-mix(in srgb, var(--sf-status-warning) 12%, transparent);
+  color: var(--sf-text-primary);
+}
 .settings-team header {
   display: flex;
   align-items: center;

@@ -1,4 +1,10 @@
-import { useRef, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import {
+  useRef,
+  type DragEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+} from 'react';
 import { EmptyState } from '../../components/EmptyState';
 import {
   FileText,
@@ -90,6 +96,7 @@ export function LibraryTable({
   /** Drag, drop, clipboard and menu handlers shared with the folder tree. */
   fileEvents: {
     onContextMenu(event: MouseEvent<HTMLElement>): void;
+    onPointerDown?(event: PointerEvent<HTMLElement>): void;
     onDragStart(event: DragEvent<HTMLElement>): void;
     onDragEnd(event: DragEvent<HTMLElement>): void;
     onDragOver(event: DragEvent<HTMLElement>): void;
@@ -281,7 +288,6 @@ export function LibraryTable({
                 aria-selected={chosen}
                 data-tree-id={entry.path}
                 data-library-row={entry.path}
-                draggable={!readOnly}
                 onClick={(event) =>
                   pick(entry.path, event.shiftKey, event.ctrlKey || event.metaKey)
                 }

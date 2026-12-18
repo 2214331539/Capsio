@@ -110,3 +110,17 @@ it('configures an independent translation model without altering the default AI 
   expect(store.getState().data?.settings.model.model).toBe('deepseek-reasoner');
   expect(store.getState().data?.settings.defaultModelProfileId).toBe('deepseek');
 });
+
+it('defaults auto-translation to new papers, shows BYOK cost tip, and saves policy changes', async () => {
+  const { store, user } = await setup();
+  const mode = screen.getByRole('combobox', { name: '后台自动翻译' }) as HTMLSelectElement;
+  expect(mode.value).toBe('new');
+  expect(screen.getByText(/提示：当前后台自动翻译正跟随自带密钥/)).toBeTruthy();
+
+  await user.selectOptions(mode, 'open');
+  await waitFor(() => expect(store.getState().data?.settings.translationAutoMode).toBe('open'));
+  expect(screen.queryByText(/提示：当前后台自动翻译正跟随自带密钥/)).toBeNull();
+
+  await user.selectOptions(mode, 'all');
+  await waitFor(() => expect(store.getState().data?.settings.translationAutoMode).toBe('all'));
+});

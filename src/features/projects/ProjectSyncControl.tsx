@@ -45,15 +45,25 @@ export function ProjectSyncControl({
   project,
   automatic = false,
   trigger = 'status',
+  defaultOpen = false,
 }: {
   project: Project;
   automatic?: boolean;
   /** `share` shows a plain “Share” entry; problems are reported through notifications. */
   trigger?: 'status' | 'share';
+  /** Opens the sync/conflict details modal immediately (e.g. from a sync notification). */
+  defaultOpen?: boolean;
 }) {
   const store = useWorkspaceStore();
   const sync = useProjectSync(project.id, store, automatic);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
+  const refreshSync = sync.refresh;
+  useEffect(() => {
+    if (defaultOpen) {
+      setOpen(true);
+      void refreshSync();
+    }
+  }, [defaultOpen, refreshSync]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [members, setMembers] = useState<CollaborationMember[] | null>(null);

@@ -132,16 +132,11 @@ pub(super) fn latexmk_args(
 
 /// The packages stored in the persistent runtimes dir or compiled into the installer by `scripts/prepare-tectonic.mjs`.
 pub(super) fn seed_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<PathBuf> {
-    let bundled = app
-        .path()
-        .resource_dir()
-        .ok()
-        .map(|dir| dir.join("tectonic-cache"));
-    let development = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("release-resources")
-        .join("tectonic-cache");
+    let id = crate::platform::runtimes::RuntimeId::TectonicCache;
+    let bundled = crate::platform::runtimes::bundled_dir_for(app, id);
+    let development = crate::platform::runtimes::dev_dir_for(id);
     crate::platform::runtimes::resolve_dir(
-        crate::platform::runtimes::RuntimeId::TectonicCache,
+        id,
         bundled.as_deref(),
         Some(development.as_path()),
     )

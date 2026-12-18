@@ -196,6 +196,7 @@ fn copy_verified(
             let entry = entry.map_err(err)?;
             // Lock files are process coordination, never user data.
             if entry.file_name() == ".workspace.lock"
+                || entry.file_name() == ".capsio-storage.lock"
                 || entry.file_name() == ".scientify-storage.lock"
             {
                 continue;
@@ -609,8 +610,9 @@ impl Locator {
             .truncate(false)
             .read(true)
             .write(true)
-            .open(self.installation.join(".scientify-storage.lock"))
+            .open(self.installation.join(".capsio-storage.lock"))
             .map_err(err)?;
+        let _ = fs::remove_file(self.installation.join(".scientify-storage.lock"));
         lock.try_lock_exclusive()
             .map_err(|_| "另一个 Capsio 正在迁移数据。".to_string())?;
         let mut location = self.location()?;
@@ -643,7 +645,7 @@ impl Locator {
             let staging = target
                 .parent()
                 .ok_or("目标路径无效")?
-                .join(format!(".scientify-move-{}", uuid::Uuid::new_v4()));
+                .join(format!(".capsio-move-{}", uuid::Uuid::new_v4()));
             fs::create_dir(&staging).map_err(err)?;
             let mappings = if first {
                 vec![
@@ -1006,7 +1008,7 @@ mod tests {
                 entry
                     .file_name()
                     .to_string_lossy()
-                    .starts_with(".scientify-move-")
+                    .starts_with(".capsio-move-")
             })
             .collect();
         assert!(leftovers.is_empty());

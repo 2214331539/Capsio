@@ -1,6 +1,6 @@
 import type { TreeItem } from '../../components/workspace/TreeView';
 import { locale, t } from '../../i18n';
-import type { LibraryScan } from '../../platform/library';
+import type { LibraryScan, PaperReference } from '../../platform/library';
 
 export const parent = (path: string) => path.split('/').slice(0, -1).join('/');
 export const filename = (path: string) => path.split(/[\\/]/).at(-1) ?? path;
@@ -24,26 +24,44 @@ export function buildLibraryTree(
   scan: LibraryScan,
   showNotes: boolean,
   query: string,
-  readOnly: boolean,
-): { tree: TreeItem[]; collator: Intl.Collator } {
+  _readOnly: boolean,
+  references: Record<string, PaperReference> = {},
+): {
+  tree: TreeItem[];
+  collator: Intl.Collator;
+  matchedPaths: string[];
+  matchedSet: Set<string>;
+  matchAncestors: Set<string>;
+} {
   const visible = scan.entries.filter((e) => showNotes || !e.note);
-  const matches = new Set<string>();
-  for (const e of visible)
-    if (!query || e.path.toLocaleLowerCase().includes(query.toLocaleLowerCase())) {
-      matches.add(e.path);
-      let p = parent(e.path);
-      while (p) {
-        matches.add(p);
-        p = parent(p);
+  const term = query.trim().toLocaleLowerCase();
+  const fingerprints = new Map(scan.papers.map((paper) => [paper.id, paper.fingerprint]));
+  const directMatches = new Set<string>();
+  const matchAncestors = new Set<string>();
+  if (term) {
+    for (const entry of visible) {
+      const reference = entry.paperId
+        ? references[fingerprints.get(entry.paperId) ?? '']
+        : undefined;
+      const fields = [entry.path, reference?.title, ...(reference?.authors ?? []), reference?.year];
+      if (fields.some((text) => text && text.toLocaleLowerCase().includes(term))) {
+        directMatches.add(entry.path);
+        let p = parent(entry.path);
+        while (p) {
+          matchAncestors.add(p);
+          p = parent(p);
+        }
       }
     }
+  }
   const nodes = new Map<string, TreeItem>();
-  for (const entry of visible.filter((e) => matches.has(e.path)))
+  for (const entry of visible)
     nodes.set(entry.path, {
       id: entry.path,
       label: entry.name,
       tooltip: entry.path,
-      draggable: !readOnly,
+      // Internal moves use pointer drag so mouse wheel scrolling works while holding a paper.
+      draggable: false,
       ...(entry.directory ? { children: [] } : {}),
     });
   const tree: TreeItem[] = [];
@@ -63,7 +81,18 @@ export function buildLibraryTree(
     for (const item of items) if (item.children) arrange(item.children);
   };
   arrange(tree);
-  return { tree, collator };
+  // Collect matched paths in top-to-bottom visual tree order for prev/next stepping.
+  const matchedPaths: string[] = [];
+  if (directMatches.size) {
+    const walk = (items: TreeItem[]) => {
+      for (const item of items) {
+        if (directMatches.has(item.id)) matchedPaths.push(item.id);
+        if (item.children) walk(item.children);
+      }
+    };
+    walk(tree);
+  }
+  return { tree, collator, matchedPaths, matchedSet: directMatches, matchAncestors };
 }
 
 export function resolveTransferPaths(scan: LibraryScan, paths: Iterable<string>): string[] {

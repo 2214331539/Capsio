@@ -86,10 +86,6 @@ interface Props {
   selectedSkills?: AgentSkillRef[];
   onSelectSkill?: (skill: AgentSkillRef) => void;
   onRemoveSkill?: (index: number) => void;
-  /** Active reading/workspace context pill above the prompt; lets users see & toggle context mounting. */
-  contextLabel?: string;
-  includeContext?: boolean;
-  onToggleContext?: () => void;
   shortcuts?: ShortcutSettings;
 }
 
@@ -128,9 +124,6 @@ export function AssistantComposer({
   selectedSkills = [],
   onSelectSkill,
   onRemoveSkill,
-  contextLabel,
-  includeContext = true,
-  onToggleContext,
   shortcuts,
 }: Props) {
   const [dragging, setDragging] = useState(false);
@@ -254,27 +247,6 @@ export function AssistantComposer({
       <div className="sf-ai-drop" aria-hidden="true">
         {t('松开添加到这条消息')}
       </div>
-      {contextLabel ? (
-        <div className="sf-ai-context-row">
-          <button
-            type="button"
-            className="sf-ai-context-chip"
-            data-active={includeContext ? 'true' : 'false'}
-            aria-pressed={includeContext}
-            title={
-              includeContext
-                ? t('发送时会附带当前页面上下文，点击暂停附带')
-                : t('已暂停附带当前页面上下文，点击恢复')
-            }
-            onClick={() => onToggleContext?.()}
-          >
-            <span className="sf-ai-context-dot" aria-hidden="true" />
-            <span className="sf-ai-context-text">
-              {includeContext ? contextLabel : t('未附带：{label}', { label: contextLabel })}
-            </span>
-          </button>
-        </div>
-      ) : null}
       {commandsOpen ? (
         <div className="sf-ai-command-menu sf-popover" data-state="open" data-native-overlay="true">
           <div className="sf-ai-command-heading">

@@ -63,6 +63,8 @@ pub fn engine_path() -> Result<PathBuf, String> {
     let directory = exe.parent().ok_or("应用目录不可用。")?;
     let name = format!("codex{}", std::env::consts::EXE_SUFFIX);
     let bundled = [
+        directory.join("engines").join("codex"),
+        directory.join("..").join("Resources").join("engines").join("codex"),
         directory.join("codex"),
         directory.join("..").join("Resources").join("codex"),
     ]

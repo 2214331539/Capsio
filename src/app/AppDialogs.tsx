@@ -23,13 +23,13 @@ import { SettingsDialog } from '../features/settings/Settings';
 
 export type AppDialog =
   | { kind: 'project'; project?: Project; mode?: NewProjectMode }
+  | { kind: 'collaboration'; projectId?: string }
   | {
       kind:
         | 'data'
         | 'profile'
         | 'search'
         | 'about'
-        | 'collaboration'
         | 'shortcuts'
         | 'models'
         | 'translation'
@@ -99,6 +99,9 @@ export function AppDialogs({
         <SettingsDialog
           backend={backend}
           initialSection={settingsSection[dialog.kind as keyof typeof settingsSection]}
+          {...(dialog.kind === 'collaboration' && dialog.projectId
+            ? { focusProjectId: dialog.projectId }
+            : {})}
           onClose={() => setDialog(null)}
         />
       ) : null}

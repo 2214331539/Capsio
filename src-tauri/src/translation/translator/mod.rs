@@ -15,7 +15,7 @@ use crate::ipc::trusted;
 use crate::literature::library::LibraryState;
 use crate::AppState;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
@@ -33,6 +33,7 @@ mod commands;
 pub use commands::*;
 
 const RUNNER: &str = include_str!("translator_run.py");
+const RUNNER_CORE: &str = include_str!("translator_core.py");
 const PROMPT: &str = "学术文献英译中专家：译文准确流畅。\
 保留作者/机构/期刊/图表号/文献引用(如Smith et al.,2015)、基因蛋白缩写、拉丁学名、单位及全部公式占位符标签不变；术语统一；仅输出译文。";
 const CLAIMS: &str = ".claims.json";
@@ -69,6 +70,13 @@ pub struct Status {
     /// Paused: what stopped it (see [`Pause`]), so the pane can offer the way out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pause: Option<&'static str>,
+    /// True when a local first-pages preview PDF is already readable while full translation finishes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preview_ready: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preview_pages: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    total_pages: Option<u32>,
 }
 
 impl Status {
@@ -81,6 +89,9 @@ impl Status {
             pause: None,
             reason: None,
             resume_in: None,
+            preview_ready: None,
+            preview_pages: None,
+            total_pages: None,
         }
     }
     fn translating(progress: f64, stage: Option<String>) -> Self {
@@ -88,6 +99,19 @@ impl Status {
             stage,
             ..Self::new("translating", progress)
         }
+    }
+    fn translating_with_preview(
+        progress: f64,
+        stage: Option<String>,
+        preview: Option<(u32, u32)>,
+    ) -> Self {
+        let mut status = Self::translating(progress, stage);
+        if let Some((pages, total)) = preview {
+            status.preview_ready = Some(true);
+            status.preview_pages = Some(pages);
+            status.total_pages = Some(total);
+        }
+        status
     }
     fn paused(pause: &Pause, resume_in: Duration) -> Self {
         Self {
@@ -152,12 +176,22 @@ enum Failure {
     Stopped,
 }
 
+struct RunningJob {
+    job: Job,
+    progress: f64,
+    stage: Option<String>,
+    preview: Option<(u32, u32)>,
+    stop: Arc<AtomicBool>,
+}
+
 #[derive(Default)]
 struct Inner {
     queue: VecDeque<Job>,
-    running: Option<(Job, f64, Option<String>, Arc<AtomicBool>)>,
+    running: Option<RunningJob>,
     /// Papers someone opened in translation, most recently requested first.
     wanted: Vec<String>,
+    /// Background jobs preempted by a user-opened paper so they return cleanly to the queue.
+    preempted: HashSet<String>,
     first_seen: HashMap<String, Instant>,
     paused_until: Option<Instant>,
     /// Why the work is paused, as the pane says it.
@@ -177,13 +211,20 @@ impl Inner {
     }
 
     /// Promotes `fingerprint` to the front of wanted papers and the pending queue.
-    /// Returns true if priority order changed.
-    fn prioritize_wanted(&mut self, fingerprint: String) -> bool {
+    /// If `direct_job` is supplied and the paper is not yet queued or running, inserts it
+    /// directly at the front so opening a paper starts immediately without waiting for `pass()`.
+    /// If a non-wanted background paper is currently running, preempts it cleanly (its finished
+    /// paragraphs stay in the SQLite paragraph cache).
+    fn prioritize_wanted_with_job(&mut self, fingerprint: String, direct_job: Option<Job>) -> bool {
         let already_front = self.wanted.first().is_some_and(|fp| fp == &fingerprint);
         if !already_front {
             self.wanted.retain(|fp| fp != &fingerprint);
             self.wanted.insert(0, fingerprint.clone());
         }
+        let is_running_same = self
+            .running
+            .as_ref()
+            .is_some_and(|r| r.job.fingerprint == fingerprint);
         let mut queue_changed = false;
         if let Some(pos) = self
             .queue
@@ -196,8 +237,35 @@ impl Inner {
                     queue_changed = true;
                 }
             }
+        } else if !is_running_same {
+            if let Some(job) = direct_job {
+                self.queue.push_front(job);
+                queue_changed = true;
+            }
         }
-        !already_front || queue_changed
+        let preempted = self.preempt_background_for(&fingerprint);
+        !already_front || queue_changed || preempted
+    }
+
+    #[cfg(test)]
+    fn prioritize_wanted(&mut self, fingerprint: String) -> bool {
+        self.prioritize_wanted_with_job(fingerprint, None)
+    }
+
+    /// Stops a currently running background (non-wanted) job so the user's opened paper runs next.
+    fn preempt_background_for(&mut self, wanted_fingerprint: &str) -> bool {
+        let should_preempt = self.running.as_ref().is_some_and(|r| {
+            r.job.fingerprint != wanted_fingerprint && !self.is_wanted(&r.job.fingerprint)
+        });
+        if should_preempt {
+            if let Some(r) = self.running.as_ref() {
+                if !r.stop.swap(true, Ordering::SeqCst) {
+                    self.preempted.insert(r.job.fingerprint.clone());
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     fn remove_wanted(&mut self, fingerprint: &str) {
@@ -245,16 +313,11 @@ fn base_url(model: &Model) -> Result<String, String> {
 
 /// The engine in the persistent runtimes store, the installer, or (while developing) `release-resources`.
 fn engine<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Engine> {
-    let bundled = app
-        .path()
-        .resource_dir()
-        .ok()
-        .map(|dir| dir.join("babeldoc"));
-    let development = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("release-resources")
-        .join("babeldoc");
+    let id = crate::platform::runtimes::RuntimeId::Babeldoc;
+    let bundled = crate::platform::runtimes::bundled_dir_for(app, id);
+    let development = crate::platform::runtimes::dev_dir_for(id);
     let dir = crate::platform::runtimes::resolve_dir(
-        crate::platform::runtimes::RuntimeId::Babeldoc,
+        id,
         bundled.as_deref(),
         Some(development.as_path()),
     )?;
@@ -455,12 +518,21 @@ pub(crate) fn refresh_model<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     wake(app);
 }
 
-fn notify<R: tauri::Runtime>(app: &tauri::AppHandle<R>, job: &Job, status: Status) {
+fn notify<R: tauri::Runtime>(app: &tauri::AppHandle<R>, job: &Job, mut status: Status) {
     if let Ok(mut inner) = app.state::<TranslatorState>().inner.lock() {
-        if let Some((running, progress, stage, _)) = inner.running.as_mut() {
-            if running.fingerprint == job.fingerprint {
-                *progress = status.progress;
-                *stage = status.stage.clone();
+        if let Some(running) = inner.running.as_mut() {
+            if running.job.fingerprint == job.fingerprint {
+                running.progress = status.progress;
+                running.stage = status.stage.clone();
+                if let (Some(pages), Some(total)) = (status.preview_pages, status.total_pages) {
+                    running.preview = Some((pages, total));
+                } else if status.state == "translating" {
+                    if let Some((pages, total)) = running.preview {
+                        status.preview_ready = Some(true);
+                        status.preview_pages = Some(pages);
+                        status.total_pages = Some(total);
+                    }
+                }
             }
         }
     }
@@ -524,10 +596,7 @@ fn pass<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         }
         (
             inner.wanted.clone(),
-            inner
-                .running
-                .as_ref()
-                .map(|(job, _, _, _)| job.target.clone()),
+            inner.running.as_ref().map(|r| r.job.target.clone()),
             inner.paused_until.is_some(),
         )
     };
@@ -539,24 +608,52 @@ fn pass<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         local.failures.clear();
         remembered = true;
     }
+    // Auto-translation policy:
+    // - "open": only translate papers the user explicitly opened.
+    // - "new" (default): translate opened papers + newly imported papers (skip pre-existing old PDFs).
+    // - "all": translate opened + newly imported + pre-existing old PDFs.
+    let auto_mode = data["settings"]["translationAutoMode"]
+        .as_str()
+        .unwrap_or("new");
     let mut first: Vec<Job> = Vec::new();
     let mut arrived: Vec<Job> = Vec::new();
     let mut older: Vec<Job> = Vec::new();
     let mut finished: Vec<String> = Vec::new();
     let mut claims: Vec<(PathBuf, BTreeMap<String, String>)> = Vec::new();
+    struct ProjectScan {
+        id: String,
+        folder: PathBuf,
+        pdfs: Vec<(PathBuf, String)>,
+    }
+    let mut project_scans: Vec<ProjectScan> = Vec::new();
+    let mut existing_by_fp: HashMap<String, PathBuf> = HashMap::new();
     let at = now();
     for project in data["projects"].as_array().into_iter().flatten() {
         let Some(id) = project["id"].as_str() else {
             continue;
         };
+        let Ok(Some((folder, pdfs))) = library.translation_candidates(id) else {
+            continue;
+        };
+        // Collect finished translations across every readable project for instant cross-project reuse.
+        for (_, fingerprint) in &pdfs {
+            let target = folder.join(format!("{fingerprint}.pdf"));
+            if target.is_file() {
+                existing_by_fp.entry(fingerprint.clone()).or_insert(target);
+            }
+        }
         if crate::collaboration::permissions::require_write(&state.storage, id, "library").is_err()
         {
             continue;
         }
-        let Ok(Some((folder, pdfs))) = library.translation_candidates(id) else {
-            continue;
-        };
-        let known = local.known.entry(id.to_string()).or_insert_with(|| {
+        project_scans.push(ProjectScan {
+            id: id.to_string(),
+            folder,
+            pdfs,
+        });
+    }
+    for ProjectScan { id, folder, pdfs } in project_scans {
+        let known = local.known.entry(id.clone()).or_insert_with(|| {
             remembered = true;
             pdfs.iter().map(|(_, fp)| fp.clone()).collect()
         });
@@ -568,9 +665,25 @@ fn pass<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
                 finished.push(fingerprint);
                 continue;
             }
+            // Cross-project reuse: if another project already translated the identical PDF, copy atomically.
+            if let Some(donor) = existing_by_fp.get(&fingerprint) {
+                if copy_atomic(donor, &target).is_ok() {
+                    finished.push(fingerprint);
+                    continue;
+                }
+            }
             let wanted_rank = wanted.iter().position(|fp| fp == &fingerprint);
             let wanted = wanted_rank.is_some();
+            let is_known = known.contains(&fingerprint);
             if !wanted {
+                let allowed_bg = match auto_mode {
+                    "open" => false,
+                    "all" => true,
+                    _ => !is_known,
+                };
+                if !allowed_bg {
+                    continue;
+                }
                 if local.failures.get(&fingerprint).copied().unwrap_or(0) >= ATTEMPTS {
                     continue;
                 }
@@ -592,7 +705,7 @@ fn pass<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
                 continue;
             }
             let job = Job {
-                project: id.to_string(),
+                project: id.clone(),
                 fingerprint: fingerprint.clone(),
                 source,
                 target,
@@ -605,7 +718,7 @@ fn pass<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             ours.insert(fingerprint, mark.to_string());
             if wanted {
                 first.push(job);
-            } else if known.contains(&job.fingerprint) {
+            } else if is_known {
                 older.push(job);
             } else {
                 arrived.push(job);
@@ -687,7 +800,13 @@ fn work<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
             match job {
                 Some(job) => {
                     let stop = Arc::new(AtomicBool::new(false));
-                    inner.running = Some((job.clone(), 0.0, None, stop.clone()));
+                    inner.running = Some(RunningJob {
+                        job: job.clone(),
+                        progress: 0.0,
+                        stage: None,
+                        preview: None,
+                        stop: stop.clone(),
+                    });
                     Some((job, stop))
                 }
                 None => {
@@ -716,8 +835,9 @@ fn work<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
         if !skip {
             // Mark the claim as running before the work starts.
             wake(&app);
+            let preview_pages = if wanted { 3 } else { 0 };
             let outcome = match model(&app) {
-                Ok(model) => translate(&app, &job, &model, &stop),
+                Ok(model) => translate(&app, &job, &model, &stop, preview_pages),
                 Err(message) => {
                     log(&base(&app), &format!("model: {message}"));
                     Err(Failure::Model(message))
@@ -734,7 +854,9 @@ fn work<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
 
 fn settle<R: tauri::Runtime>(app: &tauri::AppHandle<R>, job: &Job, outcome: Result<(), Failure>) {
     let translator = app.state::<TranslatorState>();
-    let set_aside = replaced(&base(app), &job.fingerprint);
+    let base_dir = base(app);
+    let _ = std::fs::remove_file(preview_path(&base_dir, &job.fingerprint));
+    let set_aside = replaced(&base_dir, &job.fingerprint);
     match outcome {
         Ok(()) => {
             let _ = std::fs::remove_file(&set_aside);
@@ -777,7 +899,25 @@ fn settle<R: tauri::Runtime>(app: &tauri::AppHandle<R>, job: &Job, outcome: Resu
             };
             notify(app, job, status);
         }
-        Err(Failure::Stopped) => {}
+        Err(Failure::Stopped) => {
+            let was_preempted = translator
+                .inner
+                .lock()
+                .map(|mut inner| {
+                    let hit = inner.preempted.remove(&job.fingerprint);
+                    if hit
+                        && !job.target.is_file()
+                        && !inner.queue.iter().any(|q| q.target == job.target)
+                    {
+                        inner.queue.push_back(job.clone());
+                    }
+                    hit
+                })
+                .unwrap_or(false);
+            if was_preempted {
+                notify(app, job, Status::new("waiting", 0.0));
+            }
+        }
     }
 }
 
@@ -786,6 +926,7 @@ fn translate<R: tauri::Runtime>(
     job: &Job,
     model: &Model,
     stop: &AtomicBool,
+    preview_pages: u32,
 ) -> Result<(), Failure> {
     let base = base(app);
     let engine = engine(app).ok_or_else(|| Failure::Model("翻译组件缺失。".into()))?;
@@ -797,6 +938,14 @@ fn translate<R: tauri::Runtime>(
         })?;
     notify(app, job, Status::new("translating", 0.0));
     let mut active_model = model.clone();
+    let emit_progress = |value, stage| notify(app, job, Status::translating(value, stage));
+    let emit_preview = |pages, total| {
+        notify(
+            app,
+            job,
+            Status::translating_with_preview(35.0, None, Some((pages, total))),
+        )
+    };
     let mut result = run_engine(
         &dir.join(&engine.executable),
         &dir.join("assets"),
@@ -804,15 +953,17 @@ fn translate<R: tauri::Runtime>(
         job,
         &active_model,
         stop,
-        |value, stage| notify(app, job, Status::translating(value, stage)),
+        preview_pages,
+        emit_progress,
+        emit_preview,
     );
     if stop.load(Ordering::SeqCst) {
         return Err(Failure::Stopped);
     }
     // If a saved official model id was retired or removed from the user's plan, query
     // `/v1/models` once and retry seamlessly with an active official model if one exists.
-    if let Err(ref message) = result {
-        if active_model.official && model_unavailable(message) {
+    if let Err(ref err) = result {
+        if active_model.official && model_unavailable(&err.message) {
             match tauri::async_runtime::block_on(crate::ai::resolve_official_fallback(
                 &active_model.endpoint,
                 &active_model.api_key,
@@ -838,7 +989,9 @@ fn translate<R: tauri::Runtime>(
                         job,
                         &active_model,
                         stop,
-                        |value, stage| notify(app, job, Status::translating(value, stage)),
+                        preview_pages,
+                        emit_progress,
+                        emit_preview,
                     );
                     if stop.load(Ordering::SeqCst) {
                         return Err(Failure::Stopped);
@@ -848,10 +1001,10 @@ fn translate<R: tauri::Runtime>(
                     if let Ok(mut inner) = app.state::<TranslatorState>().inner.lock() {
                         inner.official_fallback = None;
                     }
-                    result = Err(
-                        "model_not_found: 官方模型暂未开放或已下架，请在“设置 → 翻译”更换翻译模型。"
-                            .into(),
-                    );
+                    result = Err(RunError::classified(
+                        "model_not_found: 官方模型暂未开放或已下架，请在“设置 → 翻译”更换翻译模型。",
+                        Some("model".into()),
+                    ));
                 }
                 Err(reason) => {
                     log(&base, &format!("official fallback lookup failed: {reason}"));
@@ -859,20 +1012,25 @@ fn translate<R: tauri::Runtime>(
             }
         }
     }
-    result.map_err(|message| {
+    result.map_err(|err| {
         let shown = if active_model.api_key.is_empty() {
-            message.clone()
+            err.message.clone()
         } else {
-            message.replace(&active_model.api_key, "[key]")
+            err.message.replace(&active_model.api_key, "[key]")
         };
         log(&base, &format!("{}: {shown}", job.fingerprint));
-        if message.contains("401") && active_model.official {
+        if err.message.contains("401") && active_model.official {
             if let Ok(mut inner) = app.state::<TranslatorState>().inner.lock() {
                 inner.stale_token = Some(active_model.api_key.clone());
             }
         }
-        if model_trouble(&message) {
-            Failure::Model(message)
+        let is_model = match err.kind.as_deref() {
+            Some("model") => true,
+            Some("paper") => false,
+            _ => model_trouble(&err.message),
+        };
+        if is_model {
+            Failure::Model(err.message)
         } else {
             Failure::Paper
         }
@@ -887,12 +1045,16 @@ fn status(state: &TranslatorState, target: &Path, fingerprint: &str, failures: u
     let Ok(inner) = state.inner.lock() else {
         return Status::new("waiting", 0.0);
     };
-    if let Some((_, progress, stage, _)) = inner
+    if let Some(running) = inner
         .running
         .as_ref()
-        .filter(|(job, _, _, _)| job.fingerprint == fingerprint)
+        .filter(|r| r.job.fingerprint == fingerprint)
     {
-        return Status::translating(*progress, stage.clone());
+        return Status::translating_with_preview(
+            running.progress,
+            running.stage.clone(),
+            running.preview,
+        );
     }
     let queued = inner
         .queue
@@ -920,9 +1082,22 @@ fn status(state: &TranslatorState, target: &Path, fingerprint: &str, failures: u
     }
 }
 
+/// Where a local first-pages preview PDF is stored (strictly outside synced `.scientify/translations`).
+pub(super) fn preview_path(base: &Path, fingerprint: &str) -> PathBuf {
+    base.join("previews").join(format!("{fingerprint}.pdf"))
+}
+
 /// Where a translation being redone waits, on this device only, until the new one is done.
 fn replaced(base: &Path, fingerprint: &str) -> PathBuf {
     base.join("replaced").join(format!("{fingerprint}.pdf"))
+}
+
+fn copy_atomic(from: &Path, to: &Path) -> std::io::Result<()> {
+    if let Some(folder) = to.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let partial = to.with_extension("partial");
+    std::fs::copy(from, &partial).and_then(|_| std::fs::rename(&partial, to))
 }
 
 fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -1070,7 +1245,13 @@ mod tests {
         let state = TranslatorState::default();
         {
             let mut inner = state.inner.lock().unwrap();
-            inner.running = Some((job("a"), 40.0, None, Arc::new(AtomicBool::new(false))));
+            inner.running = Some(RunningJob {
+                job: job("a"),
+                progress: 40.0,
+                stage: None,
+                preview: None,
+                stop: Arc::new(AtomicBool::new(false)),
+            });
             inner.queue = VecDeque::from([job("b"), job("c")]);
         }
         let target = |name: &str| dir.path().join(format!("{name}.pdf"));
@@ -1208,7 +1389,9 @@ mod tests {
             &job,
             &model,
             &AtomicBool::new(false),
+            3,
             |value, stage| println!("progress {value:.0} {:?}", stage),
+            |pages, total| println!("preview ready: {pages}/{total}"),
         )
         .unwrap();
         println!(
@@ -1244,10 +1427,39 @@ mod tests {
         .unwrap();
         assert_eq!(read_events(&log).1, Some(Ok("C:/w/p.pdf".into())));
         assert_eq!(untranslated(&log), 3);
+        // Incremental reader parses appended chunks and preserves structured error kind.
+        let mut inc = EventReader::default();
+        std::fs::write(&log, "{\"type\": \"progress\", \"value\": 15.0, \"stage\": \"Parse Page Layout\"}\n").unwrap();
+        inc.poll(&log);
+        assert_eq!(inc.progress, Some((15.0, Some("Parse Page Layout".into()))));
+        {
+            let mut f = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
+            writeln!(f, "{{\"type\": \"error\", \"kind\": \"paper\", \"message\": \"malformed xref 404\"}}").unwrap();
+        }
+        inc.finish(&log);
+        assert_eq!(
+            inc.end,
+            Some(Err(RunError::classified("malformed xref 404", Some("paper".into()))))
+        );
+        let mut prev = EventReader::default();
+        std::fs::write(
+            &log,
+            "{\"type\": \"preview\", \"path\": \"C:/w/preview.pdf\", \"pages\": 3, \"total_pages\": 10}\n",
+        )
+        .unwrap();
+        prev.poll(&log);
+        assert_eq!(
+            prev.preview,
+            Some(PreviewEvent {
+                path: "C:/w/preview.pdf".into(),
+                pages: 3,
+                total_pages: 10,
+            })
+        );
     }
 
     #[test]
-    fn prioritizing_wanted_paper_promotes_it_to_front_of_queue() {
+    fn prioritizing_wanted_paper_promotes_it_and_preempts_background_job() {
         let mut inner = Inner::default();
         let make = |fp: &str| Job {
             project: "p".into(),
@@ -1255,10 +1467,20 @@ mod tests {
             source: PathBuf::from(format!("{fp}.pdf")),
             target: PathBuf::from(format!("{fp}.out.pdf")),
         };
+        let bg_stop = Arc::new(AtomicBool::new(false));
+        inner.running = Some(RunningJob {
+            job: make("bg"),
+            progress: 25.0,
+            stage: None,
+            preview: None,
+            stop: bg_stop.clone(),
+        });
         inner.queue.push_back(make("a"));
         inner.queue.push_back(make("b"));
         inner.queue.push_back(make("c"));
         assert!(inner.prioritize_wanted("c".into()));
+        assert!(bg_stop.load(Ordering::SeqCst));
+        assert!(inner.preempted.contains("bg"));
         assert_eq!(inner.wanted, vec!["c".to_string()]);
         assert_eq!(
             inner
@@ -1268,6 +1490,9 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["c", "a", "b"]
         );
-        assert!(!inner.prioritize_wanted("c".into()));
+        // Direct job insertion puts an unqueued wanted paper straight at queue front.
+        assert!(inner.prioritize_wanted_with_job("urgent".into(), Some(make("urgent"))));
+        assert_eq!(inner.queue.front().unwrap().fingerprint, "urgent");
+        assert!(!inner.prioritize_wanted("urgent".into()));
     }
 }

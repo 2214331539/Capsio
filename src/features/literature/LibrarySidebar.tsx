@@ -3,9 +3,20 @@ import type {
   DragEvent as ReactDragEvent,
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
   RefObject,
 } from 'react';
-import { FolderOpen, FolderPlus, MoreHorizontal, Newspaper, Search, Trash2 } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  FolderOpen,
+  FolderPlus,
+  MoreHorizontal,
+  Newspaper,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { Button, Input } from '../../components/primitives';
 import { confirmAction } from '../../components/prompts';
 import { TreeView, type TreeItem } from '../../components/workspace/TreeView';
@@ -23,6 +34,7 @@ export type LibraryDraft = {
 
 export type LibraryFileEvents = {
   onContextMenu: (e: ReactMouseEvent<HTMLElement>) => void;
+  onPointerDown?: (e: ReactPointerEvent<HTMLElement>) => void;
   onDragStart: (e: ReactDragEvent<HTMLElement>) => void;
   onDragEnd: () => void;
   onDragOver: (e: ReactDragEvent<HTMLElement>) => void;
@@ -42,11 +54,13 @@ export function createLibraryFileEvents({
   selectedBundle,
   setSelectedPaths,
   setDropTarget,
+  setDropCopy,
   setClipboard,
   showMenu,
   transferMany,
   importFiles,
   startRename,
+  onPointerDown,
 }: {
   busy: boolean;
   readOnly: boolean;
@@ -58,17 +72,20 @@ export function createLibraryFileEvents({
   selectedBundle(path: string): string[];
   setSelectedPaths(paths: Set<string>): void;
   setDropTarget(target: string | null): void;
+  setDropCopy(copy: boolean): void;
   setClipboard(value: { paths: string[]; copy: boolean } | null): void;
   showMenu(path: string, x: number, y: number): Promise<void>;
   transferMany(paths: string[], folder: string, copy: boolean): Promise<void>;
   importFiles(files: File[], folder: string, hasDirectory?: boolean): Promise<boolean>;
   startRename(path?: string): void;
+  onPointerDown?: (e: ReactPointerEvent<HTMLElement>) => void;
 }): LibraryFileEvents {
   return {
     onContextMenu: (e) => {
       e.preventDefault();
       void showMenu(pathFromElement(e.target), e.clientX, e.clientY);
     },
+    ...(onPointerDown ? { onPointerDown } : {}),
     onDragStart: (e) => {
       if (busy || !scan.root) {
         e.preventDefault();
@@ -84,24 +101,30 @@ export function createLibraryFileEvents({
     onDragEnd: () => {
       drag.current = [];
       setDropTarget(null);
+      setDropCopy(false);
     },
     onDragOver: (e) => {
       if (drag.current.length || e.dataTransfer.types.includes('Files')) {
         e.preventDefault();
         const path = pathFromElement(e.target);
         const entry = scan.entries.find((item) => item.path === path);
+        const isCopy = !drag.current.length || !!(e.ctrlKey || e.metaKey);
         setDropTarget(entry?.directory ? path : parent(path));
-        e.dataTransfer.dropEffect =
-          busy || !scan.root ? 'none' : drag.current.length && !e.ctrlKey ? 'move' : 'copy';
+        setDropCopy(isCopy);
+        e.dataTransfer.dropEffect = busy || !scan.root ? 'none' : isCopy ? 'copy' : 'move';
       }
     },
     onDragLeave: (e) => {
-      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTarget(null);
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+        setDropTarget(null);
+        setDropCopy(false);
+      }
     },
     onDrop: (e) => {
       e.preventDefault();
       if (readOnly) return;
       setDropTarget(null);
+      setDropCopy(false);
       const dest = pathFromElement(e.target);
       const entry = scan.entries.find((v) => v.path === dest);
       const folder = entry?.directory ? dest : parent(dest);
@@ -151,8 +174,13 @@ export function LibrarySidebar({
   width,
   scan,
   tree,
+  treeRef,
   searchOpen,
   query,
+  matchedSet,
+  activeMatchPath,
+  matchIndex,
+  matchCount,
   searchRef,
   searchTriggerRef,
   activeIsRecommendations,
@@ -163,11 +191,13 @@ export function LibrarySidebar({
   selected,
   selectedPaths,
   dropTarget,
+  dropCopy,
   collapsed,
   fileEvents,
   onSetSearchOpen,
   onSetQuery,
-  onClearCollapsed,
+  onStepMatch,
+  onClearQuery,
   onChoose,
   onOpenRecommendations,
   onShowMenu,
@@ -186,8 +216,13 @@ export function LibrarySidebar({
   width: number;
   scan: LibraryScan;
   tree: TreeItem[];
+  treeRef: RefObject<HTMLDivElement | null>;
   searchOpen: boolean;
   query: string;
+  matchedSet: ReadonlySet<string>;
+  activeMatchPath: string | null;
+  matchIndex: number;
+  matchCount: number;
   searchRef: RefObject<HTMLInputElement | null>;
   searchTriggerRef: RefObject<HTMLButtonElement | null>;
   activeIsRecommendations: boolean;
@@ -198,11 +233,13 @@ export function LibrarySidebar({
   selected: string;
   selectedPaths: Set<string>;
   dropTarget: string | null;
+  dropCopy: boolean;
   collapsed: Set<string>;
   fileEvents: LibraryFileEvents;
   onSetSearchOpen(open: boolean): void;
   onSetQuery(query: string): void;
-  onClearCollapsed(): void;
+  onStepMatch(delta: 1 | -1): void;
+  onClearQuery(): void;
   onChoose(): void;
   onOpenRecommendations(): void;
   onShowMenu(path: string, x: number, y: number): void;
@@ -234,15 +271,26 @@ export function LibrarySidebar({
               placeholder={t('搜索文件名和路径')}
               value={query}
               onFocus={(e) => e.currentTarget.select()}
-              onChange={(e) => {
-                onSetQuery(e.target.value);
-                if (e.target.value) onClearCollapsed();
-              }}
+              onChange={(e) => onSetQuery(e.target.value)}
               onBlur={() => onSetSearchOpen(false)}
               onKeyDown={(e) => {
+                if (e.key === 'ArrowDown' || (e.key === 'F3' && !e.shiftKey)) {
+                  if (matchCount > 0) {
+                    e.preventDefault();
+                    onStepMatch(1);
+                  }
+                  return;
+                }
+                if (e.key === 'ArrowUp' || (e.key === 'F3' && e.shiftKey)) {
+                  if (matchCount > 0) {
+                    e.preventDefault();
+                    onStepMatch(-1);
+                  }
+                  return;
+                }
                 if (e.key === 'Enter' || e.key === 'Escape') {
                   e.preventDefault();
-                  if (e.key === 'Escape') onSetQuery('');
+                  if (e.key === 'Escape') onClearQuery();
                   onSetSearchOpen(false);
                   requestAnimationFrame(() => {
                     if (!searchRef.current) searchTriggerRef.current?.focus();
@@ -270,6 +318,7 @@ export function LibrarySidebar({
                 variant="ghost"
                 iconOnly
                 aria-label={t('搜索文献')}
+                aria-pressed={query.trim().length > 0}
                 ref={searchTriggerRef}
                 onClick={() => onSetSearchOpen(true)}
               >
@@ -310,7 +359,51 @@ export function LibrarySidebar({
             </>
           )}
         </div>
+        {query.trim() ? (
+          <div className="library-search-strip" role="status" aria-label={t('文献搜索结果')}>
+            <span className="library-search-count">
+              {matchCount > 0
+                ? t('{current}/{total} 项匹配', { current: matchIndex + 1, total: matchCount })
+                : t('无匹配文献')}
+            </span>
+            <div className="library-search-nav">
+              <Button
+                variant="ghost"
+                iconOnly
+                size="sm"
+                aria-label={t('上一个匹配')}
+                disabled={matchCount <= 1}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onStepMatch(-1)}
+              >
+                <ChevronUp size={13} />
+              </Button>
+              <Button
+                variant="ghost"
+                iconOnly
+                size="sm"
+                aria-label={t('下一个匹配')}
+                disabled={matchCount <= 1}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onStepMatch(1)}
+              >
+                <ChevronDown size={13} />
+              </Button>
+              <Button
+                variant="ghost"
+                iconOnly
+                size="sm"
+                aria-label={t('清除搜索')}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={onClearQuery}
+              >
+                <X size={13} />
+              </Button>
+            </div>
+          </div>
+        ) : null}
         <div
+          ref={treeRef}
           className={`local-file-tree${dropTarget !== null ? ' is-file-dragging' : ''}`}
           {...fileEvents}
           onClick={(event) => {
@@ -337,6 +430,8 @@ export function LibrarySidebar({
             selectedIds={selectedPaths}
             onSelectionChange={onSelectionChange}
             dropTargetId={dropTarget}
+            highlightedIds={matchedSet}
+            activeHighlightId={activeMatchPath}
             collapsed={collapsed}
             onToggle={onToggleCollapse}
             onOpen={onOpen}
@@ -344,7 +439,7 @@ export function LibrarySidebar({
           />
           {dropTarget !== null && (
             <div className="library-drop-hint">
-              {t('复制到 {folder}', {
+              {t(dropCopy ? '复制到 {folder}' : '移动到 {folder}', {
                 folder: dropTarget || filename(scan.root ?? t('文献库')),
               })}
             </div>

@@ -69,18 +69,45 @@ impl RuntimeId {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Codex => "Codex Agent 引擎",
-            Self::Babeldoc => "BabelDOC 全文翻译",
-            Self::Yita => "Yita 划词翻译",
-            Self::TectonicCache => "Tectonic LaTeX 宏包",
+            Self::Babeldoc => "PDF 全文翻译引擎",
+            Self::Yita => "划词快译引擎",
+            Self::TectonicCache => "LaTeX 排版宏包",
+        }
+    }
+
+    pub const fn bundled_rel_paths(self) -> &'static [&'static str] {
+        match self {
+            Self::Codex => &["engines/codex", "codex"],
+            Self::Babeldoc => &["engines/pdf-translate", "babeldoc"],
+            Self::Yita => &["engines/quick-translate", "yita"],
+            Self::TectonicCache => &["engines/latex-cache", "tectonic-cache"],
+        }
+    }
+
+    pub const fn dev_rel_paths(self) -> &'static [&'static str] {
+        match self {
+            Self::Codex => &["codex"],
+            Self::Babeldoc => &["babeldoc"],
+            Self::Yita => &["quick-translate", "yita"],
+            Self::TectonicCache => &["tectonic-cache"],
+        }
+    }
+
+    pub const fn remote_keys(self) -> &'static [&'static str] {
+        match self {
+            Self::Codex => &["codex"],
+            Self::Babeldoc => &["pdf-translate", "babeldoc"],
+            Self::Yita => &["quick-translate", "yita"],
+            Self::TectonicCache => &["latex-cache", "tectonic-cache"],
         }
     }
 
     pub fn parse(raw: &str) -> Option<Self> {
         match raw.trim() {
             "codex" => Some(Self::Codex),
-            "babeldoc" => Some(Self::Babeldoc),
-            "yita" => Some(Self::Yita),
-            "tectonic-cache" => Some(Self::TectonicCache),
+            "babeldoc" | "pdf-translate" => Some(Self::Babeldoc),
+            "yita" | "quick-translate" => Some(Self::Yita),
+            "tectonic-cache" | "latex-cache" => Some(Self::TectonicCache),
             _ => None,
         }
     }
@@ -314,14 +341,7 @@ pub fn inspect_dir(id: RuntimeId, dir: &Path) -> Option<InstalledStamp> {
             })
         }
         RuntimeId::Yita => {
-            let exe_name = if cfg!(windows) {
-                "Yita.Desktop.exe"
-            } else {
-                "Yita.Desktop"
-            };
-            if !dir.join(exe_name).is_file() {
-                return None;
-            }
+            quick_translate_executable(dir)?;
             let stamp = fs::read_to_string(dir.join("capsio-source.sha256"))
                 .ok()
                 .map(|s| s.trim().to_string())
@@ -583,23 +603,59 @@ pub fn preserve_bundled_runtimes<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         return;
     };
     for id in RuntimeId::ALL {
-        let bundled = resource_dir.join(id.as_str());
-        if bundled.is_dir() {
-            if let Err(err) = preserve_one(id, &bundled, &root) {
-                eprintln!("[capsio-runtimes] preserve {} skipped: {err}", id.as_str());
-            }
+        let Some(bundled) = find_bundled_in(&resource_dir, id) else {
+            continue;
+        };
+        if let Err(err) = preserve_one(id, &bundled, &root) {
+            eprintln!("[capsio-runtimes] preserve {} skipped: {err}", id.as_str());
         }
     }
 }
 
-fn bundled_dir_for<R: tauri::Runtime>(app: &tauri::AppHandle<R>, id: RuntimeId) -> Option<PathBuf> {
-    app.path().resource_dir().ok().map(|dir| dir.join(id.as_str()))
+pub fn quick_translate_executable(dir: &Path) -> Option<PathBuf> {
+    let names: &[&str] = if cfg!(windows) {
+        &["capsio-translate.exe", "Yita.Desktop.exe"]
+    } else {
+        &["capsio-translate", "Yita.Desktop"]
+    };
+    names
+        .iter()
+        .map(|name| dir.join(name))
+        .find(|candidate| candidate.is_file())
 }
 
-fn dev_dir_for(id: RuntimeId) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("release-resources")
-        .join(id.as_str())
+pub fn find_bundled_in(resource_dir: &Path, id: RuntimeId) -> Option<PathBuf> {
+    id.bundled_rel_paths()
+        .iter()
+        .map(|rel| resource_dir.join(rel))
+        .find(|dir| dir.is_dir())
+}
+
+pub fn bundled_dir_for<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    id: RuntimeId,
+) -> Option<PathBuf> {
+    let resource_dir = app.path().resource_dir().ok()?;
+    find_bundled_in(&resource_dir, id)
+        .or_else(|| Some(resource_dir.join(id.bundled_rel_paths()[0])))
+}
+
+pub fn dev_dir_for(id: RuntimeId) -> PathBuf {
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("release-resources");
+    id.dev_rel_paths()
+        .iter()
+        .map(|rel| base.join(rel))
+        .find(|dir| dir.is_dir())
+        .unwrap_or_else(|| base.join(id.dev_rel_paths()[0]))
+}
+
+fn remote_artifact_for(
+    target_map: &HashMap<String, RemoteArtifact>,
+    id: RuntimeId,
+) -> Option<&RemoteArtifact> {
+    id.remote_keys()
+        .iter()
+        .find_map(|key| target_map.get(*key))
 }
 
 fn is_allowed_download_url(raw: &str, allow_loopback_http: bool) -> Result<reqwest::Url, String> {
@@ -751,7 +807,7 @@ fn build_report<R: tauri::Runtime>(
             let dev = dev_dir_for(id);
             let resolved =
                 resolve_with_root(id, root.as_deref(), bundled.as_deref(), Some(dev.as_path()));
-            let remote = remote_target.and_then(|map| map.get(id.as_str()));
+            let remote = remote_target.and_then(|map| remote_artifact_for(map, id));
             let (source, installed_version, installed_stamp, missing) = match resolved {
                 Some((_, src, stamp)) => (
                     src.to_string(),
@@ -1027,7 +1083,7 @@ pub async fn runtimes_sync(
     let mut updated = Vec::new();
     let mut skipped = Vec::new();
     for id in selected {
-        let Some(artifact) = target_map.get(id.as_str()) else {
+        let Some(artifact) = remote_artifact_for(target_map, id) else {
             skipped.push(id.as_str().to_string());
             continue;
         };
@@ -1279,5 +1335,51 @@ mod tests {
             "0.178.0"
         );
         let _ = server.join();
+    }
+
+    #[test]
+    fn resolves_engines_layout_and_quick_translate_executables_with_legacy_fallback() {
+        let tmp = tempdir().unwrap();
+        let res = tmp.path().join("resources");
+        let qt = res.join("engines").join("quick-translate");
+        fs::create_dir_all(&qt).unwrap();
+        let new_exe = if cfg!(windows) {
+            "capsio-translate.exe"
+        } else {
+            "capsio-translate"
+        };
+        fs::write(qt.join(new_exe), b"fake-translate").unwrap();
+        fs::write(qt.join("capsio-source.sha256"), b"abcdef1234567890").unwrap();
+
+        assert_eq!(find_bundled_in(&res, RuntimeId::Yita), Some(qt.clone()));
+        let stamp = inspect_dir(RuntimeId::Yita, &qt).unwrap();
+        assert_eq!(stamp.stamp, "abcdef1234567890");
+        assert_eq!(
+            quick_translate_executable(&qt).unwrap().file_name().unwrap(),
+            new_exe
+        );
+
+        // Legacy install directory layout and Yita.Desktop binary still resolve cleanly.
+        let legacy_res = tmp.path().join("legacy-resources");
+        let legacy_qt = legacy_res.join("yita");
+        fs::create_dir_all(&legacy_qt).unwrap();
+        let old_exe = if cfg!(windows) {
+            "Yita.Desktop.exe"
+        } else {
+            "Yita.Desktop"
+        };
+        fs::write(legacy_qt.join(old_exe), b"legacy-translate").unwrap();
+        assert_eq!(
+            find_bundled_in(&legacy_res, RuntimeId::Yita),
+            Some(legacy_qt.clone())
+        );
+        assert!(inspect_dir(RuntimeId::Yita, &legacy_qt).is_some());
+        assert_eq!(
+            quick_translate_executable(&legacy_qt)
+                .unwrap()
+                .file_name()
+                .unwrap(),
+            old_exe
+        );
     }
 }

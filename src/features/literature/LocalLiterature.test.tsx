@@ -479,25 +479,103 @@ it.each(['a.pdf', 'a.notes.md'])(
   },
 );
 
-it('replaces the entire directory toolbar during search and restores it on Enter, blur or Escape', async () => {
-  const { Host, user } = await fixture();
+it('highlights matching literature in place without hiding other folders, and supports stepping and clearing', async () => {
+  const { Host, scan, user } = await fixture();
+  scan.entries.unshift(entry('Reading', true));
   render(<Host />);
   await screen.findByRole('treeitem', { name: 'a.pdf' });
   await user.click(screen.getByRole('button', { name: '搜索文献' }));
   await user.type(screen.getByRole('textbox', { name: '搜索文献' }), 'a.pdf{Enter}');
   expect(screen.queryByRole('textbox', { name: '搜索文献' })).toBeNull();
   expect(screen.getByRole('button', { name: '新建文件夹' })).toBeTruthy();
-  expect(screen.queryByRole('treeitem', { name: 'b.pdf' })).toBeNull();
+  // Non-matching files and folders stay visible so the matched paper can be moved directly.
+  const matched = screen.getByRole('treeitem', { name: 'a.pdf' });
+  const other = screen.getByRole('treeitem', { name: 'b.pdf' });
+  const folder = screen.getByRole('treeitem', { name: 'Reading' });
+  expect(matched.getAttribute('data-search-match')).toBe('true');
+  expect(matched.getAttribute('data-search-current')).toBe('true');
+  expect(other.getAttribute('data-search-match')).toBeNull();
+  expect(folder).toBeTruthy();
+  expect(screen.getByRole('status', { name: '文献搜索结果' }).textContent).toContain('1/1');
   await user.click(screen.getByRole('button', { name: '搜索文献' }));
   expect((screen.getByRole('textbox', { name: '搜索文献' }) as HTMLInputElement).value).toBe(
     'a.pdf',
   );
   await user.click(screen.getByRole('complementary', { name: '本地文献目录' }));
   expect(screen.queryByRole('textbox', { name: '搜索文献' })).toBeNull();
-  await user.click(screen.getByRole('button', { name: '搜索文献' }));
-  await user.keyboard('{Escape}');
-  expect(screen.getByRole('treeitem', { name: 'b.pdf' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: '搜索文献' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '清除搜索' }));
+  expect(
+    screen.getByRole('treeitem', { name: 'a.pdf' }).getAttribute('data-search-match'),
+  ).toBeNull();
+  expect(screen.queryByRole('status', { name: '文献搜索结果' })).toBeNull();
+});
+
+it('allows mouse wheel scrolling while pointer-dragging a paper and moves it on release', async () => {
+  const { Host, library, project, scan } = await fixture();
+  scan.entries.unshift(entry('Reading', true));
+  const { container } = render(<Host />);
+  const paper = await screen.findByRole('treeitem', { name: 'a.pdf' });
+  const folder = screen.getByRole('treeitem', { name: 'Reading' });
+  const treeEl = container.querySelector('.local-file-tree') as HTMLDivElement;
+
+  Object.defineProperty(treeEl, 'scrollHeight', { value: 1200, configurable: true });
+  Object.defineProperty(treeEl, 'clientHeight', { value: 300, configurable: true });
+  treeEl.scrollTop = 100;
+  vi.spyOn(treeEl, 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    top: 0,
+    right: 240,
+    bottom: 300,
+    width: 240,
+    height: 300,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  });
+  const origElementsFromPoint = document.elementsFromPoint;
+  document.elementsFromPoint = vi.fn(() => [folder, treeEl]);
+  try {
+    fireEvent.pointerDown(paper, { button: 0, clientX: 60, clientY: 120 });
+    fireEvent.pointerMove(window, { clientX: 60, clientY: 140 });
+    expect(document.body.classList.contains('is-library-pointer-dragging')).toBe(true);
+    expect(within(treeEl).getByText('移动到 Reading')).toBeTruthy();
+
+    fireEvent.wheel(window, { deltaY: 120, deltaMode: 0 });
+    expect(treeEl.scrollTop).toBe(220);
+
+    fireEvent.pointerUp(window, { clientX: 60, clientY: 140 });
+    await waitFor(() =>
+      expect(library.command).toHaveBeenCalledWith(project.id, {
+        op: 'transfer',
+        path: 'a.pdf',
+        destination: 'Reading/a.pdf',
+        copy: false,
+      }),
+    );
+    expect(document.body.classList.contains('is-library-pointer-dragging')).toBe(false);
+  } finally {
+    document.elementsFromPoint = origElementsFromPoint;
+  }
+});
+
+it('opens a visual folder picker from context menu Move-to and moves the paper into the chosen folder', async () => {
+  const { Host, library, project, scan, user } = await fixture();
+  scan.entries.unshift(entry('Reading', true));
+  render(<Host />);
+  const paper = await screen.findByRole('treeitem', { name: 'a.pdf' });
+  fireEvent.contextMenu(paper);
+  await user.click(await screen.findByRole('menuitem', { name: '移动到' }));
+  const modal = await screen.findByRole('dialog', { name: '移动到文件夹' });
+  await user.click(within(modal).getByRole('option', { name: /Reading/ }));
+  await user.click(within(modal).getByRole('button', { name: '移动到“Reading”' }));
+  await waitFor(() =>
+    expect(library.command).toHaveBeenCalledWith(project.id, {
+      op: 'transfer',
+      path: 'a.pdf',
+      destination: 'Reading/a.pdf',
+      copy: false,
+    }),
+  );
 });
 
 it('rejects directory drops without starting a partial import', async () => {

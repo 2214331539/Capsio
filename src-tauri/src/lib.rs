@@ -91,9 +91,12 @@ async fn workspace_save<R: tauri::Runtime>(
         {
             translation::yita::refresh(&app);
         }
-        if ["model", "translationModel"].iter().any(|key| {
-            current.as_ref().map(|data| &data["settings"][key]) != Some(&saved["settings"][key])
-        }) {
+        if ["model", "translationModel", "translationAutoMode"]
+            .iter()
+            .any(|key| {
+                current.as_ref().map(|data| &data["settings"][key]) != Some(&saved["settings"][key])
+            })
+        {
             translation::translator::refresh_model(&app);
         }
         Ok(saved)

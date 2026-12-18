@@ -76,6 +76,7 @@ export type WebSources = {
 };
 /** The proxy every connection goes through: the system's, none, or an http://host:port. */
 export type NetworkSettings = { proxy: 'system' | 'none' | 'manual'; proxyUrl?: string };
+export type TranslationAutoMode = 'open' | 'new' | 'all';
 export type TranslationSettings = {
   enabled: boolean;
   sourceLanguage: string;
@@ -110,6 +111,7 @@ export type Workspace = {
     modelProfiles?: ModelProfile[];
     defaultModelProfileId?: string;
     translationModel?: ModelSettings;
+    translationAutoMode?: TranslationAutoMode;
     model: {
       endpoint: string;
       model: string;

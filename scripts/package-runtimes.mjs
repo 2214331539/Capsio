@@ -1,9 +1,9 @@
-// Packages Capsio's heavy runtimes (codex, babeldoc, yita, tectonic-cache) from
+// Packages Capsio's heavy runtimes (codex, babeldoc, quick-translate, tectonic-cache) from
 // src-tauri/release-resources/ into content-stamped .tar.gz archives under
 // .release/runtimes/<target>/ with SHA-256 checksums and a platform manifest.
 //
 // Usage:
-//   node scripts/package-runtimes.mjs [codex] [babeldoc] [yita] [tectonic-cache]
+//   node scripts/package-runtimes.mjs [codex] [babeldoc] [quick-translate] [tectonic-cache]
 //
 // Pair with `node scripts/publish-runtimes.mjs` to upload only changed component
 // archives to OSS so lean app updates (~20 MB) never re-download unchanged runtimes.
@@ -64,13 +64,26 @@ function inspectComponent(id) {
       : pkg || stamp.slice(0, 8);
     return { id, dir, version, stamp, tag: stamp.slice(0, 12) };
   }
-  if (id === 'yita') {
-    const exe = join(dir, process.platform === 'win32' ? 'Yita.Desktop.exe' : 'Yita.Desktop');
-    const stampPath = join(dir, 'capsio-source.sha256');
-    if (!existsSync(exe) || !existsSync(stampPath)) return null;
+  if (id === 'quick-translate' || id === 'yita') {
+    const resolvedDir = existsSync(join(RESOURCES, 'quick-translate'))
+      ? join(RESOURCES, 'quick-translate')
+      : join(RESOURCES, 'yita');
+    const candidates =
+      process.platform === 'win32'
+        ? ['capsio-translate.exe', 'Yita.Desktop.exe']
+        : ['capsio-translate', 'Yita.Desktop'];
+    const exe = candidates.map((name) => join(resolvedDir, name)).find((p) => existsSync(p));
+    const stampPath = join(resolvedDir, 'capsio-source.sha256');
+    if (!exe || !existsSync(stampPath)) return null;
     const stamp = readFileSync(stampPath, 'utf8').trim();
     if (!stamp) return null;
-    return { id, dir, version: stamp.slice(0, 10), stamp, tag: stamp.slice(0, 12) };
+    return {
+      id: 'quick-translate',
+      dir: resolvedDir,
+      version: stamp.slice(0, 10),
+      stamp,
+      tag: stamp.slice(0, 12),
+    };
   }
   if (id === 'tectonic-cache') {
     const seedPath = join(dir, 'seed.json');
@@ -87,8 +100,11 @@ function sha256File(file) {
   return createHash('sha256').update(readFileSync(file)).digest('hex');
 }
 
-const ALL_IDS = ['codex', 'babeldoc', 'yita', 'tectonic-cache'];
-const requested = process.argv.slice(2).filter((arg) => !arg.startsWith('--'));
+const ALL_IDS = ['codex', 'babeldoc', 'quick-translate', 'tectonic-cache'];
+const requested = process.argv
+  .slice(2)
+  .filter((arg) => !arg.startsWith('--'))
+  .map((arg) => (arg === 'yita' ? 'quick-translate' : arg));
 const force = process.argv.includes('--force');
 const selected = requested.length ? requested : ALL_IDS;
 for (const id of selected) {

@@ -8,11 +8,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const root = resolve(import.meta.dirname, '..');
 mkdirSync(join(root, '.test-artifacts'), { recursive: true });
-const data = mkdtempSync(join(root, '.test-artifacts/yita-process-'));
+const data = mkdtempSync(join(root, '.test-artifacts/quick-translate-process-'));
 const binary = join(
   root,
-  'src-tauri/release-resources/yita',
-  process.platform === 'win32' ? 'Yita.Desktop.exe' : 'Yita.Desktop',
+  'src-tauri/release-resources/quick-translate',
+  process.platform === 'win32' ? 'capsio-translate.exe' : 'capsio-translate',
 );
 const child = spawn(binary, [], {
   env: { ...process.env, CAPSIO_TRANSLATION_DATA: data },

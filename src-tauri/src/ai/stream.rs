@@ -164,7 +164,25 @@ pub(crate) async fn complete_stream(
     text: &mut String,
     channel: &Channel<ChatEvent>,
 ) -> Result<(), StreamError> {
-    let response = send(completion_call(request, false, true)?).await?;
+    let response = if request.disable_thinking {
+        let tiers = thinking_suppression_tiers(request.connection.provider, &request.model);
+        let mut chosen = None;
+        for (idx, patch) in tiers.iter().enumerate() {
+            match send(completion_call_with_patch(request, false, true, patch.as_ref())?).await {
+                Ok(resp) => {
+                    chosen = Some(resp);
+                    break;
+                }
+                Err(err) if err.status == 400 && patch.is_some() && idx + 1 < tiers.len() => {
+                    continue;
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        chosen.ok_or_else(|| StreamError::from("模型请求失败。"))?
+    } else {
+        send(completion_call(request, false, true)?).await?
+    };
     let mut size = 0usize;
     let mut consume = |data: &str| -> Result<bool, String> {
         size += data.len();
@@ -320,7 +338,7 @@ mod tests {
             (Provider::Openai, "text/event-stream", "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\ndata: {\"error\":{\"message\":\"secret\"}}\n\n", "partial", false),
         ] {
             let (endpoint, server) = super::super::tests::server_mime(vec![("200 OK", mime, body)]);
-            let request = AIRequest { max_tokens: None, temperature: None, connection: Connection { endpoint, provider, api_key: Some("test-secret".into()) }, model: "test-model".into(), messages: vec![Message { role: Role::User, content: "test".into() }] };
+            let request = AIRequest { max_tokens: None, temperature: None, disable_thinking: false, connection: Connection { endpoint, provider, api_key: Some("test-secret".into()) }, model: "test-model".into(), messages: vec![Message { role: Role::User, content: "test".into() }] };
             let mut text = String::new();
             let result = tauri::async_runtime::block_on(complete_stream(&request, &mut text, &Channel::new(|_| Ok(()))));
             assert_eq!(text, expected);
@@ -349,6 +367,7 @@ mod tests {
         let request = AIRequest {
             max_tokens: None,
             temperature: None,
+            disable_thinking: false,
             connection: Connection {
                 endpoint: format!("http://{}", listener.local_addr().unwrap()),
                 provider: Provider::Openai,

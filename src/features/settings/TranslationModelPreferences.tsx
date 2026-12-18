@@ -8,6 +8,7 @@ import type {
   ModelProfile,
   ModelSettings,
   ModelSettings as AISettings,
+  TranslationAutoMode,
 } from '../../domain/workspace';
 import { collaboration } from '../../platform/collaboration';
 import { nativeCredentials, type CredentialBackend } from '../../platform/credentials';
@@ -80,6 +81,7 @@ export function TranslationModelPreferences({
       }
     : null;
   const configured = settings?.translationModel;
+  const autoMode: TranslationAutoMode = settings?.translationAutoMode ?? 'new';
   const matchedProfile = configured
     ? profiles.find((profile) => sameModel(profile, configured))
     : undefined;
@@ -88,6 +90,27 @@ export function TranslationModelPreferences({
     : matchedProfile
       ? `profile:${matchedProfile.id}`
       : CUSTOM_OPTION;
+  const followingByokDefault =
+    !configured &&
+    !!defaultModel &&
+    defaultModel.serviceId !== 'capsio' &&
+    defaultModel.provider !== 'ollama' &&
+    defaultModel.provider !== 'chatgpt';
+
+  async function applyAutoMode(next: TranslationAutoMode) {
+    setSaving(true);
+    setError('');
+    try {
+      const saved = await store.getState().update((workspace) => {
+        workspace.settings.translationAutoMode = next;
+      });
+      if (!saved) throw new Error(store.getState().error ?? t('模型配置保存失败'));
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setSaving(false);
+    }
+  }
 
   useEffect(() => {
     void collaboration
@@ -282,6 +305,35 @@ export function TranslationModelPreferences({
           </option>
         </Dropdown>
       </div>
+      <div className="setting-row">
+        <div>
+          <strong>{t('后台自动翻译')}</strong>
+          <p>
+            {autoMode === 'open'
+              ? t('仅在你点击打开某篇论文译文时才开始翻译，最省额度。')
+              : autoMode === 'all'
+                ? t('自动翻译全部文献库中未翻译的论文（含导入前已有旧论文）。')
+                : t('自动翻译新导入的论文；已有旧论文仅在打开译文时翻译。')}
+          </p>
+        </div>
+        <Dropdown
+          aria-label={t('后台自动翻译')}
+          disabled={busy || saving || !data}
+          value={autoMode}
+          onChange={(event) => void applyAutoMode(event.target.value as TranslationAutoMode)}
+        >
+          <option value="open">{t('仅在打开译文时翻译')}</option>
+          <option value="new">{t('自动翻译新导入的论文（推荐）')}</option>
+          <option value="all">{t('自动翻译全部论文')}</option>
+        </Dropdown>
+      </div>
+      {followingByokDefault && autoMode !== 'open' ? (
+        <p className="muted">
+          {t(
+            '提示：当前后台自动翻译正跟随自带密钥的默认 AI 模型，建议为翻译单独指定响应快、成本更低的模型（如 deepseek-chat 或 flash 系列）。',
+          )}
+        </p>
+      ) : null}
       <div className="sf-native-translator-actions">
         <Button
           type="button"

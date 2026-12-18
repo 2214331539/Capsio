@@ -222,11 +222,16 @@ public sealed class WindowsUiAutomationWorkerClient : IWindowsUiAutomationWorker
     internal static string? ResolveWorkerPath(string baseDirectory, string? configured = null)
     {
         if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured)) return configured;
-        var packaged = Path.Combine(baseDirectory, "Native", "WindowsUIA", "Yita.UIA.Worker.exe");
-        if (File.Exists(packaged)) return packaged;
-        foreach (var name in new[] { "Yita.UIA.Worker.exe", "Yita.Native.Windows.UIA.Worker.exe" })
+        foreach (var relative in new[]
         {
-            var candidate = Path.Combine(baseDirectory, name);
+            Path.Combine("Native", "WindowsUIA", "capsio-translate-uia.exe"),
+            "capsio-translate-uia.exe",
+            Path.Combine("Native", "WindowsUIA", "Yita.UIA.Worker.exe"),
+            "Yita.UIA.Worker.exe",
+            "Yita.Native.Windows.UIA.Worker.exe",
+        })
+        {
+            var candidate = Path.Combine(baseDirectory, relative);
             if (File.Exists(candidate)) return candidate;
         }
 

@@ -4,8 +4,8 @@
     "resources": {
       "release-resources/babeldoc/": null,
       "release-resources/codex/": null,
-      "release-resources/tectonic-cache/": null,
-      "release-resources/yita/": null
+      "release-resources/quick-translate/": null,
+      "release-resources/tectonic-cache/": null
     }
   }
 }

@@ -57,6 +57,13 @@ export function PaperTranslation({
   const [problem, setProblem] = useState('');
   const [scrollSync, setScrollSync] = useState<boolean>(() => isPdfScrollSyncEnabled());
   const done = status?.state === 'done';
+  const previewReady = status?.state === 'translating' && !!status.previewReady;
+  const showReader = (done || previewReady) && !!paper;
+  const readerRevision = done
+    ? 'full'
+    : previewReady
+      ? `preview-${status?.previewPages ?? 3}`
+      : 'none';
   useEffect(() => listenPdfScrollSyncToggle(setScrollSync), []);
   useEffect(() => {
     if (!paperId) return;
@@ -86,10 +93,11 @@ export function PaperTranslation({
     }, POLL);
     return () => window.clearInterval(timer);
   }, [engine, projectId, paperId, done]);
-  const backend = useMemo(
-    () => ({ readPdf: () => engine.pdf(projectId, paperId) }),
-    [engine, projectId, paperId],
-  );
+  const backend = useMemo(() => {
+    // Recreating `backend` when `readerRevision` changes triggers PdfReader to reload full PDF in place.
+    void readerRevision;
+    return { readPdf: () => engine.pdf(projectId, paperId) };
+  }, [engine, projectId, paperId, readerRevision]);
   async function run(action: () => Promise<void>) {
     setProblem('');
     try {
@@ -101,7 +109,14 @@ export function PaperTranslation({
   // For a translation that came out incomplete: translated paragraphs come from this
   // device's cache, so mostly the missing ones are paid for again.
   async function retranslate() {
-    if (!(await confirmAction(t('重新翻译这篇论文？会再消耗一些点数。')))) return;
+    if (
+      !(await confirmAction(
+        t(
+          '重新翻译这篇论文？同一模型下已译段落会复用本地缓存，仅补译遗漏部分；若需换风格或重译全文，可先在「设置 → 翻译」切换翻译模型。',
+        ),
+      ))
+    )
+      return;
     await run(async () => setStatus(await engine.retranslate(projectId, paperId)));
   }
   const name = t('{title}（译文）', { title });
@@ -110,13 +125,23 @@ export function PaperTranslation({
     [onLocate],
   );
 
+  const previewPages = status?.previewPages ?? 3;
+  const previewProgress = Math.max(0, Math.min(99, Math.round(status?.progress ?? 35)));
+
   return (
     <section className="paper-translation" aria-label={t('全文翻译')}>
-      {done && paper ? (
+      {showReader && paper ? (
         <div className="paper-translation-reader">
           <div className="paper-translation-bar">
             {problem ? (
               <span role="alert">{problem}</span>
+            ) : previewReady ? (
+              <span className="paper-translation-preview-status" role="status">
+                {t('前 {pages} 页已就绪，正在后台翻译其余页面 {progress}%', {
+                  pages: previewPages,
+                  progress: previewProgress,
+                })}
+              </span>
             ) : onLocate ? (
               <span className="paper-translation-tip">
                 {isMacOS() ? t('⌘ + 点击定位原文') : t('Ctrl + 点击定位原文')}
@@ -134,31 +159,35 @@ export function PaperTranslation({
                 {t('同步滚动')}
               </Button>
             ) : null}
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() =>
-                void run(async () => {
-                  if (await engine.save(projectId, paperId, name)) toast(t('已导出译文'));
-                })
-              }
-            >
-              <Download size={14} aria-hidden="true" />
-              {t('导出 PDF')}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              iconOnly
-              aria-label={t('在文件管理器中显示')}
-              tooltip={t('在文件管理器中显示')}
-              onClick={() => void run(() => engine.reveal(projectId, paperId))}
-            >
-              <FolderOpen size={14} />
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => void retranslate()}>
-              {t('重新翻译')}
-            </Button>
+            {done ? (
+              <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() =>
+                    void run(async () => {
+                      if (await engine.save(projectId, paperId, name)) toast(t('已导出译文'));
+                    })
+                  }
+                >
+                  <Download size={14} aria-hidden="true" />
+                  {t('导出 PDF')}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  aria-label={t('在文件管理器中显示')}
+                  tooltip={t('在文件管理器中显示')}
+                  onClick={() => void run(() => engine.reveal(projectId, paperId))}
+                >
+                  <FolderOpen size={14} />
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => void retranslate()}>
+                  {t('重新翻译')}
+                </Button>
+              </>
+            ) : null}
           </div>
           <Suspense fallback={<p className="muted">{t('正在打开阅读器…')}</p>}>
             <PdfReader

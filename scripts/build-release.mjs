@@ -27,6 +27,7 @@ const passwordFile = join(homedir(), '.tauri', `${keyName}-updater.password.dpap
 const mac = process.platform === 'darwin';
 const leanOnly = process.argv.includes('--lean');
 const buildBoth = process.argv.includes('--both');
+const forceNsis = process.argv.includes('--nsis');
 
 if (!existsSync(key)) throw new Error(`No update signing key at ${key}.`);
 
@@ -51,29 +52,52 @@ const env = {
 };
 const tauri = join('node_modules', '@tauri-apps', 'cli', 'tauri.js');
 
-function runBuild(lean) {
-  const args = [
-    tauri,
-    'build',
-    '--bundles',
-    mac ? (lean ? 'app' : 'app,dmg') : 'nsis',
-    '--config',
-    'src-tauri/tauri.updater.conf.json',
-  ];
+function runTauriBuild(lean, noBundle = false) {
+  const args = [tauri, 'build'];
+  if (noBundle) {
+    args.push('--no-bundle');
+  } else {
+    args.push('--bundles', mac ? (lean ? 'app' : 'app,dmg') : 'nsis');
+  }
+  args.push('--config', 'src-tauri/tauri.updater.conf.json');
   if (lean) args.push('--config', 'src-tauri/tauri.lean.conf.json');
   args.push('--', '--locked');
-  console.log(`\nBuilding Capsio (${lean ? 'lean updater' : 'full installer'})...`);
+  console.log(
+    `\nBuilding Capsio (${lean ? 'lean updater' : noBundle ? 'release binary' : 'full installer'})...`,
+  );
   const build = spawnSync(process.execPath, args, { stdio: 'inherit', env });
   if (build.status !== 0) process.exit(build.status ?? 1);
-  const stageArgs = ['scripts/stage-release.mjs'];
-  if (lean) stageArgs.push('--lean');
-  const stage = spawnSync(process.execPath, stageArgs, { stdio: 'inherit' });
-  if (stage.status !== 0) process.exit(stage.status ?? 1);
+  if (!noBundle) {
+    const stageArgs = ['scripts/stage-release.mjs'];
+    if (lean) stageArgs.push('--lean');
+    const stage = spawnSync(process.execPath, stageArgs, { stdio: 'inherit' });
+    if (stage.status !== 0) process.exit(stage.status ?? 1);
+  }
+}
+
+function runCustomWindowsInstaller() {
+  console.log('\nPackaging Capsio Obsidian Pro custom Windows installer...');
+  const pack = spawnSync(process.execPath, ['scripts/package-custom-installer.mjs'], {
+    stdio: 'inherit',
+  });
+  if (pack.status !== 0) process.exit(pack.status ?? 1);
 }
 
 if (buildBoth) {
-  runBuild(false);
-  runBuild(true);
+  if (!mac && !forceNsis) {
+    // Lean NSIS updater (~20 MB signed) builds target/release/capsio.exe first, then our
+    // custom Obsidian Pro Zstd SFX wraps the full offline setup in seconds.
+    runTauriBuild(true);
+    runCustomWindowsInstaller();
+  } else {
+    runTauriBuild(false);
+    runTauriBuild(true);
+  }
+} else if (leanOnly) {
+  runTauriBuild(true);
+} else if (!mac && !forceNsis) {
+  runTauriBuild(false, true);
+  runCustomWindowsInstaller();
 } else {
-  runBuild(leanOnly);
+  runTauriBuild(false);
 }

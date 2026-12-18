@@ -130,7 +130,7 @@ export function RuntimesPanel() {
         </div>
       </div>
       <p className="sf-runtimes-hint">
-        {t('各引擎独立保存，应用小版本更新时不会重复下载或重装 BabelDOC/NumPy。')}
+        {t('各引擎独立保存，应用小版本更新时不会重复下载或重装重型依赖。')}
       </p>
       {error ? (
         <p className="sf-update-status error-text" role="alert">

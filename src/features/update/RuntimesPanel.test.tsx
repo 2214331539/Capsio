@@ -47,7 +47,7 @@ const baseReport: RuntimesReport = {
     },
     {
       id: 'babeldoc',
-      label: 'BabelDOC 全文翻译',
+      label: 'PDF 全文翻译引擎',
       source: 'managed',
       installedVersion: '0.6.2 (Python 3.11.15)',
       installedStamp: 'abc123',
@@ -105,7 +105,7 @@ it('checks remote component updates and hot-updates only the outdated engine', a
   render(<RuntimesPanel />);
 
   expect(await screen.findByText('Codex Agent 引擎')).toBeTruthy();
-  expect(screen.getByText('BabelDOC 全文翻译')).toBeTruthy();
+  expect(screen.getByText('PDF 全文翻译引擎')).toBeTruthy();
 
   await user.click(screen.getByRole('button', { name: '检查组件更新' }));
   expect(mocks.getRuntimesStatus).toHaveBeenLastCalledWith(true);

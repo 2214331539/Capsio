@@ -240,6 +240,8 @@ internal sealed class MacHelperClient : IMacHelperClient
         var root = (Path.GetFileName(directory) == "MacOS" || isResourceRuntime) && Path.GetFileName(contents) == "Contents"
             && app?.EndsWith(".app", StringComparison.Ordinal) == true
             ? Path.Combine(contents!, "Helpers") : directory;
+        var capsio = Path.Combine(root, "CapsioTranslateHelper.app", "Contents", "MacOS", "CapsioTranslateHelper");
+        if (File.Exists(capsio)) return capsio;
         return Path.Combine(root, "Yita.Native.Mac.Helper.app", "Contents", "MacOS", "Yita.Native.Mac.Helper");
     }
 

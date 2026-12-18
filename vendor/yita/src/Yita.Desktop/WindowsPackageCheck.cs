@@ -16,8 +16,14 @@ internal static class WindowsPackageCheck
             if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("YITA_UIA_WORKER_PATH")))
                 throw new InvalidOperationException("Package validation cannot use a worker override.");
             var worker = WindowsUiAutomationWorkerClient.ResolveWorkerPath(AppContext.BaseDirectory);
-            var expected = Path.Combine(AppContext.BaseDirectory, "Native", "WindowsUIA", "Yita.UIA.Worker.exe");
-            if (worker != expected) throw new InvalidOperationException("The isolated published UIA worker is missing.");
+            var expected = new[]
+            {
+                Path.Combine(AppContext.BaseDirectory, "capsio-translate-uia.exe"),
+                Path.Combine(AppContext.BaseDirectory, "Native", "WindowsUIA", "capsio-translate-uia.exe"),
+                Path.Combine(AppContext.BaseDirectory, "Native", "WindowsUIA", "Yita.UIA.Worker.exe"),
+            };
+            if (worker is null || !expected.Contains(worker, StringComparer.OrdinalIgnoreCase))
+                throw new InvalidOperationException("The isolated published UIA worker is missing.");
             var info = new ProcessStartInfo(worker)
             {
                 UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,

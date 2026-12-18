@@ -403,7 +403,7 @@
   font-size: var(--sf-font-size-sm);
 }
 /* How to find a place in the original, or a problem, on the left; the buttons stay whole. */
-.paper-translation-bar > :is(.paper-translation-tip, [role='alert']) {
+.paper-translation-bar > :is(.paper-translation-tip, .paper-translation-preview-status, [role='alert']) {
   min-width: 0;
   margin-right: auto;
   overflow: hidden;
@@ -412,6 +412,10 @@
 }
 .paper-translation-tip {
   color: var(--sf-text-muted);
+}
+.paper-translation-preview-status {
+  color: var(--sf-text-secondary);
+  font-weight: 500;
 }
 .paper-translation-bar > .sf-button {
   flex: none;
@@ -546,4 +550,189 @@
 }
 .local-library {
   position: relative;
+}
+
+/* Compact match navigation strip shown below the directory toolbar while searching. */
+.library-search-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  flex-shrink: 0;
+  min-height: 26px;
+  padding: 2px 4px 2px 8px;
+  border-bottom: 1px solid var(--sf-border-subtle);
+  background: color-mix(in srgb, var(--sf-mark) 22%, var(--sf-surface-chrome));
+  font-size: var(--sf-font-size-xs);
+  color: var(--sf-text-secondary);
+}
+.library-search-count {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.library-search-nav {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  flex-shrink: 0;
+}
+.library-search-nav .sf-button {
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0;
+}
+.literature-sidebar.is-docked .library-root-toolbar > .sf-button[aria-pressed='true'] {
+  opacity: 1;
+  color: var(--sf-text-primary);
+  background: var(--sf-surface-selected);
+}
+
+/* Pointer-drag floating pill: keeps mouse wheel scrolling responsive on Windows WebView2. */
+body.is-library-pointer-dragging {
+  user-select: none;
+  cursor: grabbing;
+}
+body.is-library-pointer-dragging * {
+  cursor: grabbing !important;
+}
+.library-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 80;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 300px;
+  padding: 5px 10px;
+  border: 1px solid var(--sf-border-control);
+  border-radius: var(--sf-radius);
+  background: var(--sf-surface-raised);
+  box-shadow: var(--sf-shadow-popover);
+  color: var(--sf-text-primary);
+  font-size: var(--sf-font-size-xs);
+  line-height: 1.4;
+}
+.library-drag-ghost > svg {
+  flex-shrink: 0;
+  color: var(--sf-text-secondary);
+}
+.library-drag-ghost-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.library-drag-ghost-dest {
+  flex-shrink: 0;
+  padding-left: 6px;
+  border-left: 1px solid var(--sf-border-subtle);
+  color: var(--sf-text-muted);
+  white-space: nowrap;
+}
+
+/* Right-click "移动到" folder picker modal. */
+.library-move-modal {
+  width: min(440px, calc(100vw - 32px));
+}
+.library-move-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.library-move-summary {
+  margin: 0;
+  font-size: var(--sf-font-size-sm);
+  color: var(--sf-text-secondary);
+  line-height: 1.5;
+}
+.library-move-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 260px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--sf-border-subtle);
+  border-radius: var(--sf-radius);
+  background: var(--sf-surface-sunken);
+}
+.library-move-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--sf-radius-sm);
+  background: transparent;
+  color: var(--sf-text-primary);
+  font: inherit;
+  font-size: var(--sf-font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.library-move-option:hover:not(:disabled) {
+  background: var(--sf-surface-hover);
+}
+.library-move-option.is-selected {
+  background: var(--sf-surface-selected);
+  font-weight: 500;
+}
+.library-move-option > svg:first-child {
+  flex-shrink: 0;
+  color: var(--sf-text-muted);
+}
+.library-move-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.library-move-tag {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--sf-surface-hover);
+  color: var(--sf-text-muted);
+  font-size: 10.5px;
+  font-weight: 400;
+}
+.library-move-check {
+  flex-shrink: 0;
+  color: var(--sf-text-primary);
+}
+.library-move-empty {
+  margin: 0;
+  padding: 16px 8px;
+  text-align: center;
+  color: var(--sf-text-muted);
+  font-size: var(--sf-font-size-sm);
+}
+.library-move-create {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.library-move-create > input {
+  flex: 1;
+  min-width: 0;
+}
+.library-move-footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 4px;
+}
+.library-move-footer > .spacer {
+  flex: 1;
 }

@@ -79,10 +79,11 @@ if args.bundle:
         raise SystemExit('Unexpected minimum macOS version')
     binary = app / 'Contents/MacOS' / metadata['CFBundleExecutable']
     # Codex ships as upstream's whole package in the resources (agent/process.rs engine_path).
-    engine = app / 'Contents/Resources/codex/bin/codex'
+    engine = app / 'Contents/Resources/engines/codex/bin/codex'
     latex = app / 'Contents/MacOS/tectonic'
-    translator = app / 'Contents/Resources/babeldoc/python/bin/python3.11'
-    for executable in [binary, engine, latex]:
+    translator = app / 'Contents/Resources/engines/pdf-translate/python/bin/python3.11'
+    quick_translate = app / 'Contents/Resources/engines/quick-translate/capsio-translate'
+    for executable in [binary, engine, latex, quick_translate]:
         arch = run('lipo', '-archs', str(executable), capture_output=True).stdout.strip()
         if arch != 'arm64':
             raise SystemExit(f'Wrong architecture in {executable}: {arch}')

@@ -123,3 +123,86 @@ pub(super) fn ollama_messages(messages: &[Message]) -> Vec<Value> {
         })
         .collect()
 }
+
+/// Ordered thinking/reasoning suppression patches (cheapest first, `None` fallback last)
+/// matching `translator_core.py` for one-shot tasks like selection translation and paper screening.
+pub(super) fn thinking_suppression_tiers(provider: Provider, model: &str) -> Vec<Option<Value>> {
+    let name = model.trim().to_ascii_lowercase();
+    if name.is_empty() {
+        return vec![None];
+    }
+    match provider {
+        Provider::Openai => {
+            if name.starts_with("gpt-5.1")
+                || name.starts_with("gpt-5.2")
+                || name.starts_with("gpt-5.3")
+                || name.starts_with("gpt-5.4")
+                || name.starts_with("gpt-6")
+                || name.starts_with("gemini-3")
+                || (name.contains("gemini-2.5") && name.contains("flash"))
+            {
+                vec![
+                    Some(json!({"reasoning_effort": "none"})),
+                    Some(json!({"reasoning_effort": "minimal"})),
+                    Some(json!({"reasoning_effort": "low"})),
+                    None,
+                ]
+            } else if name.starts_with("gpt-5") {
+                vec![
+                    Some(json!({"reasoning_effort": "minimal"})),
+                    Some(json!({"reasoning_effort": "low"})),
+                    None,
+                ]
+            } else if name.starts_with("o1")
+                || name.starts_with("o3")
+                || name.starts_with("o4")
+                || name.starts_with("gemini-2.5")
+            {
+                vec![Some(json!({"reasoning_effort": "low"})), None]
+            } else if (name.contains("deepseek") && !name.contains("reasoner"))
+                || name.starts_with("glm-")
+                || name.starts_with("doubao-")
+            {
+                vec![Some(json!({"thinking": {"type": "disabled"}})), None]
+            } else if name.starts_with("qwen3") || name.starts_with("qwen-") {
+                vec![Some(json!({"enable_thinking": false})), None]
+            } else {
+                vec![None]
+            }
+        }
+        Provider::Gemini => {
+            if name.starts_with("gemini-2.5") || name.starts_with("gemini-3") {
+                vec![
+                    Some(json!({"generationConfig": {"thinkingConfig": {"thinkingBudget": 0}}})),
+                    None,
+                ]
+            } else {
+                vec![None]
+            }
+        }
+        Provider::Ollama => {
+            if name.starts_with("qwen3") || name.starts_with("deepseek-r1") || name.starts_with("qwq")
+            {
+                vec![Some(json!({"think": false})), None]
+            } else {
+                vec![None]
+            }
+        }
+        Provider::Anthropic => vec![None],
+    }
+}
+
+/// Deep-merges a small JSON object patch into an outgoing request payload without clobbering sibling keys.
+pub(super) fn merge_body_patch(target: &mut Value, patch: &Value) {
+    if let (Some(dst), Some(src)) = (target.as_object_mut(), patch.as_object()) {
+        for (key, value) in src {
+            if let (Some(existing), true) = (dst.get_mut(key), value.is_object()) {
+                if existing.is_object() {
+                    merge_body_patch(existing, value);
+                    continue;
+                }
+            }
+            dst.insert(key.clone(), value.clone());
+        }
+    }
+}

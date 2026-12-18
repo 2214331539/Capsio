@@ -78,7 +78,7 @@ export function Notifications({
   projectId?: string;
   onOpenRemote(project: CollaborationProject, team: boolean): Promise<void>;
   onOpenSource(source: WorkContext): void;
-  onSyncSettings(): void;
+  onSyncSettings(projectId?: string): void;
 }) {
   const store = useWorkspaceStore();
   const data = useStore(store, (s) => s.data);
@@ -190,7 +190,7 @@ export function Notifications({
           count: sync.conflicts.length,
         }),
         detail: t('本机版本已另存为冲突副本'),
-        actions: [{ label: t('查看'), run: () => (close(), onSyncSettings()) }],
+        actions: [{ label: t('查看'), run: () => (close(), onSyncSettings(project.id)) }],
       });
     else if (sync.lastError)
       items.push({
@@ -200,7 +200,7 @@ export function Notifications({
         title: t('「{name}」同步失败', { name: project.name }),
         detail: sync.lastError,
         network: true,
-        actions: [{ label: t('查看'), run: () => (close(), onSyncSettings()) }],
+        actions: [{ label: t('查看'), run: () => (close(), onSyncSettings(project.id)) }],
       });
   }
   const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString();

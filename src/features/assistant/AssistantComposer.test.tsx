@@ -229,3 +229,23 @@ it('lets the attachment row fold away after the last attachment is removed', () 
   expect(view.container.querySelector('.sf-collapse')?.getAttribute('data-open')).toBe('false');
   expect(screen.queryByRole('button', { name: '移除附件' })).toBeNull();
 });
+
+it('does not render a default context capsule above the prompt input', () => {
+  const { container } = render(
+    <AssistantComposer
+      prompt=""
+      disabled={false}
+      isBusy={false}
+      canInterrupt={false}
+      model="fixture"
+      endpoint="local"
+      onPromptChange={vi.fn()}
+      onSend={vi.fn()}
+      onInterrupt={vi.fn()}
+      onModelMenu={vi.fn()}
+      modelMenuOpen={false}
+    />,
+  );
+  expect(container.querySelector('.sf-ai-context-chip')).toBeNull();
+  expect(container.querySelector('.sf-ai-context-row')).toBeNull();
+});

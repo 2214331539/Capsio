@@ -405,52 +405,6 @@
   gap: 5px;
   padding: 5px 8px 0;
 }
-.sf-ai-context-row {
-  display: flex;
-  align-items: center;
-  padding: 6px 10px 0;
-}
-.sf-ai-context-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  padding: 2px 8px;
-  border: 1px solid var(--sf-border-subtle);
-  border-radius: 999px;
-  background: var(--sf-surface-sunken);
-  color: var(--sf-text-secondary);
-  font: inherit;
-  font-size: var(--sf-font-size-xs);
-  line-height: 1.5;
-  cursor: pointer;
-  transition:
-    background-color var(--sf-motion-feedback) var(--sf-ease-standard),
-    color var(--sf-motion-feedback) var(--sf-ease-standard),
-    opacity var(--sf-motion-feedback) var(--sf-ease-standard);
-}
-.sf-ai-context-chip:hover {
-  background: var(--sf-surface-hover);
-  color: var(--sf-text-primary);
-}
-.sf-ai-context-chip[data-active='false'] {
-  opacity: 0.65;
-}
-.sf-ai-context-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: var(--sf-status-success);
-}
-.sf-ai-context-chip[data-active='false'] .sf-ai-context-dot {
-  background: var(--sf-text-muted);
-}
-.sf-ai-context-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .sf-ai-attachment {
   display: inline-flex;
   align-items: center;

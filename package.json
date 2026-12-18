@@ -43,6 +43,8 @@
     "autobug:worker": "node scripts/autobug-worker.mjs",
     "release:lean": "node scripts/build-release.mjs --lean",
     "release:both": "node scripts/build-release.mjs --both",
+    "installer:win": "node scripts/package-custom-installer.mjs",
+    "installer:preview": "node scripts/package-custom-installer.mjs --preview",
     "runtimes:package": "node scripts/package-runtimes.mjs",
     "runtimes:publish": "node scripts/publish-runtimes.mjs"
   },

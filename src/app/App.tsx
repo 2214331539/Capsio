@@ -609,7 +609,12 @@ function AppWindow({
                 projectId={project?.id}
                 onOpenRemote={openRemoteProject}
                 onOpenSource={(source) => emit('capsio-open-source', source)}
-                onSyncSettings={() => openDialog({ kind: 'collaboration' })}
+                onSyncSettings={(syncProjectId) =>
+                  openDialog({
+                    kind: 'collaboration',
+                    ...(syncProjectId ? { projectId: syncProjectId } : {}),
+                  })
+                }
               />
             ) : null
           }

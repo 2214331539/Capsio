@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from 'zustand';
-import { X } from 'lucide-react';
+import { FileText, X } from 'lucide-react';
 import { useSidebarSlot } from '../../components/layout/SidebarSlot';
 import { toast } from '../../components/feedback';
 import { Button } from '../../components/primitives';
@@ -68,6 +68,7 @@ import {
 } from './local-session';
 import { useBrowserTabs } from './useBrowserTabs';
 import { useLibraryMutations } from './useLibraryMutations';
+import { useLibraryPointerDrag } from './useLibraryPointerDrag';
 import '../../components/workspace/files.css';
 import './local-literature.css';
 
@@ -158,6 +159,7 @@ export function LocalLiterature({
   }, [requestedRecommendations]);
   const [query, setQuery] = useState(''),
     [searchOpen, setSearchOpen] = useState(false),
+    [matchIndex, setMatchIndex] = useState(0),
     [showNotes, setShowNotes] = useState(false),
     [collapsed, setCollapsed] = useState(new Set<string>());
   const [selected, setSelected] = useState(''),
@@ -166,6 +168,7 @@ export function LocalLiterature({
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [dropCopy, setDropCopy] = useState(false);
   const [importProgress, setImportProgress] = useState('');
   // Files are being dragged over the page from outside.
   const [pageDrag, setPageDrag] = useState(false);
@@ -177,6 +180,7 @@ export function LocalLiterature({
   const [draft, setDraft] = useState<LibraryDraft | null>(null);
   const [dialog, setDialog] = useState<LiteratureDialog>(null);
   const search = useRef<HTMLInputElement>(null),
+    treeRef = useRef<HTMLDivElement>(null),
     host = useRef<HTMLDivElement>(null),
     alive = useRef(true),
     generation = useRef(0),
@@ -586,7 +590,32 @@ export function LocalLiterature({
     () => ({ readPdf: (id) => library.pdf(project.id, id) }),
     [library, project.id],
   );
-  const { tree, collator } = buildLibraryTree(scan, showNotes, query, readOnly);
+  const { tree, collator, matchedPaths, matchedSet, matchAncestors } = useMemo(
+    () => buildLibraryTree(scan, showNotes, query, readOnly, references),
+    [scan, showNotes, query, readOnly, references],
+  );
+  const matchAncestorsKey = [...matchAncestors].sort().join('\0');
+  useEffect(() => {
+    setMatchIndex(0);
+  }, [query]);
+  useEffect(() => {
+    if (!query.trim() || !matchAncestorsKey) return;
+    const ancestors = matchAncestorsKey.split('\0').filter(Boolean);
+    setCollapsed((current) => {
+      let changed = false;
+      const next = new Set(current);
+      for (const ancestor of ancestors) {
+        if (next.delete(ancestor)) changed = true;
+      }
+      return changed ? next : current;
+    });
+  }, [query, matchAncestorsKey]);
+  const safeMatchIndex = matchedPaths.length ? matchIndex % matchedPaths.length : 0;
+  const activeMatchPath = matchedPaths.length ? matchedPaths[safeMatchIndex] : null;
+  function stepMatch(delta: 1 | -1) {
+    if (!matchedPaths.length) return;
+    setMatchIndex((current) => (current + delta + matchedPaths.length) % matchedPaths.length);
+  }
   const target = menu?.path ?? selected;
   const targetEntry = scan.entries.find((e) => e.path === target);
   const targetFolder = targetEntry?.directory ? target : parent(target);
@@ -603,9 +632,12 @@ export function LocalLiterature({
       y: Math.min(y, window.innerHeight - 360),
     });
   }
-  function command(kind: 'move' | 'relink', path = target) {
+  function openMoveDialog(path = target) {
     setMenu(null);
-    setDialog({ kind, path, value: path });
+    const paths = selectedBundle(path);
+    if (!paths.length) return;
+    setError('');
+    setDialog({ kind: 'move', paths });
   }
   /** Names an existing row where it stands in the tree; Enter keeps the name, Esc drops it. */
   function startRename(path = target) {
@@ -672,6 +704,28 @@ export function LocalLiterature({
       }
     });
   }
+  const { pointerDrag, onPointerDown } = useLibraryPointerDrag({
+    busy,
+    readOnly,
+    scan,
+    selectedPaths,
+    collapsed,
+    treeRef,
+    selectedBundle,
+    setSelectedPaths,
+    setDropTarget,
+    setDropCopy,
+    onExpandFolder: (folder) =>
+      setCollapsed((current) => {
+        if (!current.has(folder)) return current;
+        const next = new Set(current);
+        next.delete(folder);
+        return next;
+      }),
+    transferMany: async (paths, folder, copy) => {
+      await transferMany(paths, folder, copy);
+    },
+  });
   const fileEvents = createLibraryFileEvents({
     busy,
     readOnly,
@@ -683,11 +737,15 @@ export function LocalLiterature({
     selectedBundle,
     setSelectedPaths,
     setDropTarget,
+    setDropCopy,
     setClipboard,
     showMenu,
-    transferMany,
+    transferMany: async (paths, folder, copy) => {
+      await transferMany(paths, folder, copy);
+    },
     importFiles,
     startRename,
+    onPointerDown,
   });
   const resources = (
     <LibrarySidebar
@@ -695,8 +753,13 @@ export function LocalLiterature({
       width={width}
       scan={scan}
       tree={tree}
+      treeRef={treeRef}
       searchOpen={searchOpen}
       query={query}
+      matchedSet={matchedSet}
+      activeMatchPath={activeMatchPath}
+      matchIndex={safeMatchIndex}
+      matchCount={matchedPaths.length}
       searchRef={search}
       searchTriggerRef={searchTrigger}
       activeIsRecommendations={active?.kind === 'recommendations'}
@@ -707,11 +770,16 @@ export function LocalLiterature({
       selected={selected}
       selectedPaths={selectedPaths}
       dropTarget={dropTarget}
+      dropCopy={dropCopy}
       collapsed={collapsed}
       fileEvents={fileEvents}
       onSetSearchOpen={setSearchOpen}
       onSetQuery={setQuery}
-      onClearCollapsed={() => setCollapsed(new Set())}
+      onStepMatch={stepMatch}
+      onClearQuery={() => {
+        setQuery('');
+        setMatchIndex(0);
+      }}
       onChoose={() => void choose()}
       onOpenRecommendations={openRecommendations}
       onShowMenu={(path, x, y) => void showMenu(path, x, y)}
@@ -768,6 +836,11 @@ export function LocalLiterature({
   const batchShown = useRef({ count: 0, pdfs: 0 });
   if (batch.length > 1) batchShown.current = { count: batch.length, pdfs: batchPdfs.length };
   const batchFolders = listBatchFolders(scan, batch, collator);
+  const moveDialogFolders = listBatchFolders(
+    scan,
+    dialog?.kind === 'move' ? dialog.paths : [],
+    collator,
+  );
   /** The paper behind a PDF or its note file, opened into the library when it is not yet. */
   async function paperAt(path: string) {
     return (
@@ -939,6 +1012,7 @@ export function LocalLiterature({
         showNotes={showNotes}
         clipboard={clipboard}
         batchFolders={batchFolders}
+        moveDialogFolders={moveDialogFolders}
         moveMenu={moveMenu}
         menu={menu}
         target={target}
@@ -950,6 +1024,20 @@ export function LocalLiterature({
         droppingInto={droppingInto}
         onCloseMoveMenu={() => setMoveMenu(null)}
         onMoveBatchTo={(folder) => void transferMany(batch, folder, false)}
+        onMoveDialogTo={(paths, folder) => {
+          void transferMany(paths, folder, false).then((success) => {
+            if (success && alive.current) setDialog(null);
+          });
+        }}
+        onCreateFolderInMove={async (parentFolder, name) => {
+          const path = join(parentFolder, name);
+          if (scan.entries.some((entry) => entry.path.toLowerCase() === path.toLowerCase())) {
+            setError(t('此位置已存在文件或文件夹“{name}”。', { name }));
+            return null;
+          }
+          const ok = await mutate({ op: 'mkdir', path });
+          return ok ? path : null;
+        }}
         onCloseMenu={() => setMenu(null)}
         onStartFolder={startFolder}
         onStartRename={() => startRename()}
@@ -961,7 +1049,7 @@ export function LocalLiterature({
           setClipboard({ paths: selectedBundle(target), copy: true });
           setMenu(null);
         }}
-        onCommandMove={() => command('move')}
+        onCommandMove={() => openMoveDialog()}
         onPaste={() => {
           if (clipboard) void transferMany(clipboard.paths, targetFolder, clipboard.copy);
           setMenu(null);
@@ -974,20 +1062,48 @@ export function LocalLiterature({
         onDeleteTarget={(path) => void mutate({ op: 'delete', path })}
         onToggleShowNotes={() => setShowNotes((value) => !value)}
         onDetach={() => void detach()}
-        onDialogChange={(value) => setDialog((current) => (current ? { ...current, value } : null))}
+        onDialogChange={(value) =>
+          setDialog((current) => (current?.kind === 'relink' ? { ...current, value } : current))
+        }
         onCloseDialog={() => setDialog(null)}
         onSubmitDialog={() => {
-          if (!dialog) return;
-          const path = dialog.value;
-          const operation: LibraryOperation =
-            dialog.kind === 'relink'
-              ? { op: 'relink', id: dialog.path, path }
-              : { op: 'transfer', path: dialog.path, destination: path, copy: false };
+          if (dialog?.kind !== 'relink') return;
+          const operation: LibraryOperation = {
+            op: 'relink',
+            id: dialog.path,
+            path: dialog.value,
+          };
           void mutate(operation).then((success) => {
             if (success && alive.current) setDialog(null);
           });
         }}
       />
+      {pointerDrag
+        ? createPortal(
+            <div
+              className="library-drag-ghost"
+              aria-hidden="true"
+              style={{
+                transform: `translate3d(${pointerDrag.x + 14}px, ${pointerDrag.y + 12}px, 0)`,
+              }}
+            >
+              <FileText size={13} />
+              <span className="library-drag-ghost-name">
+                {pointerDrag.paths.length > 1
+                  ? t('已选 {count} 项', { count: pointerDrag.paths.length })
+                  : filename(pointerDrag.paths[0])}
+              </span>
+              {pointerDrag.target !== null ? (
+                <span className="library-drag-ghost-dest">
+                  {t(pointerDrag.copy ? '复制到 {folder}' : '移动到 {folder}', {
+                    folder: pointerDrag.target || filename(scan.root ?? t('文献库')),
+                  })}
+                </span>
+              ) : null}
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

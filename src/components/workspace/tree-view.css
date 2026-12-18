@@ -17,6 +17,21 @@
   color: var(--sf-text-primary);
   background: var(--sf-surface-selected);
 }
+.sf-tree .sf-tree-row[data-search-match='true'] {
+  color: var(--sf-text-primary);
+  background: color-mix(in srgb, var(--sf-mark) 45%, transparent);
+}
+.sf-tree .sf-tree-row[data-search-match='true']:hover {
+  background: color-mix(in srgb, var(--sf-mark) 65%, transparent);
+}
+.sf-tree .sf-tree-row[aria-selected='true'][data-search-match='true'] {
+  background: color-mix(in srgb, var(--sf-mark) 60%, var(--sf-surface-selected));
+}
+.sf-tree .sf-tree-row[data-search-current='true'] {
+  color: var(--sf-text-primary);
+  background: color-mix(in srgb, var(--sf-mark) 78%, transparent);
+  box-shadow: inset 2px 0 0 var(--sf-status-warning);
+}
 .sf-tree-disclosure,
 .sf-tree-icon {
   display: inline-flex;

@@ -9,6 +9,8 @@ target/
 src-tauri/gen/
 apps/android/src-tauri/gen/
 apps/android/src-tauri/target/
+apps/windows-installer/gen/
+apps/windows-installer/target/
 apps/android/keystore.properties
 apps/android/*.jks
 apps/android/*.keystore
@@ -36,3 +38,5 @@ vendor/yita/**/obj/
 vendor/yita/**/TestResults/
 .autobug-worker.json
 .autobug-worktrees/
+__pycache__/
+*.pyc

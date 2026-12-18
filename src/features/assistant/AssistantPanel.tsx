@@ -888,15 +888,6 @@ export function AssistantPanel({
         onRemoveAttachment={(index) =>
           setAttachments((current) => (current ?? []).filter((_, item) => item !== index))
         }
-        contextLabel={
-          context.title && context.resourceId
-            ? context.page
-              ? `${context.title} · ${t('第 {page} 页', { page: context.page })}`
-              : context.title
-            : undefined
-        }
-        includeContext={includeContext}
-        onToggleContext={() => setIncludeContext((value) => !value)}
         onSend={() => void send()}
         onInterrupt={() => void interruptAgent()}
         modelMenuOpen={menu?.kind === 'models'}

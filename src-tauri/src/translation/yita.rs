@@ -30,20 +30,15 @@ pub struct YitaState {
 }
 
 fn executable<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
-    let name = if cfg!(windows) {
-        "Yita.Desktop.exe"
-    } else {
-        "Yita.Desktop"
-    };
-    let bundled = app.path().resource_dir().ok().map(|dir| dir.join("yita"));
-    let development = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("release-resources/yita");
+    let id = crate::platform::runtimes::RuntimeId::Yita;
+    let bundled = crate::platform::runtimes::bundled_dir_for(app, id);
+    let development = crate::platform::runtimes::dev_dir_for(id);
     if let Some(dir) = crate::platform::runtimes::resolve_dir(
-        crate::platform::runtimes::RuntimeId::Yita,
+        id,
         bundled.as_deref(),
         Some(development.as_path()),
     ) {
-        let candidate = dir.join(name);
-        if candidate.is_file() {
+        if let Some(candidate) = crate::platform::runtimes::quick_translate_executable(&dir) {
             return Ok(candidate);
         }
     }
@@ -71,7 +66,7 @@ fn launchable<R: tauri::Runtime>(
     let copies = app
         .state::<crate::platform::data_location::DataLocation>()
         .container
-        .join("yita");
+        .join("quick-translate");
     let dir = crate::translation::translator::runnable(dir, Path::new(name), &stamp, &copies)?;
     Ok(dir.join(name))
 }
@@ -319,8 +314,17 @@ async fn model_request<R: tauri::Runtime>(
             &endpoint,
         )?,
     };
-    let request = serde_json::from_value(json!({"provider":provider,"endpoint":endpoint,"apiKey":key,"model":model["model"],"messages":body["messages"],"max_tokens":body["max_tokens"],"temperature":body["temperature"]}))
-        .map_err(|_| "翻译请求格式错误。")?;
+    let request = serde_json::from_value(json!({
+        "provider": provider,
+        "endpoint": endpoint,
+        "apiKey": key,
+        "model": model["model"],
+        "messages": body["messages"],
+        "max_tokens": body["max_tokens"],
+        "temperature": body["temperature"],
+        "disableThinking": true
+    }))
+    .map_err(|_| "翻译请求格式错误。")?;
     Ok((request, official))
 }
 
@@ -572,6 +576,97 @@ mod tests {
         ))
         .unwrap();
         assert!(official.is_none());
+    }
+
+    #[test]
+    fn quick_translation_suppresses_thinking_and_falls_back_on_400() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let temp = tempfile::tempdir().unwrap();
+        let storage =
+            Arc::new(capsio_core::storage::Storage::open(temp.path().join("data")).unwrap());
+        let mut data = capsio_core::workspace::empty();
+        data["revision"] = json!(1);
+        data["settings"]["model"] =
+            json!({"provider":"openai","endpoint":endpoint,"model":"deepseek-flash"});
+        storage.save(data, 0).unwrap();
+        let app = tauri::test::mock_builder()
+            .manage(crate::AppState {
+                files: Arc::new(capsio_core::research::ResearchFiles::new(
+                    storage.directory().into(),
+                )),
+                storage,
+                legacy: temp.path().join("legacy"),
+            })
+            .build(crate::app_context())
+            .unwrap();
+        let model = configuration(app.handle()).unwrap()["model"].clone();
+        let (request, _) = tauri::async_runtime::block_on(model_request(
+            app.handle(),
+            &json!({"model": model, "messages": [{"role": "user", "content": "hello"}]}),
+            None,
+        ))
+        .unwrap();
+        assert!(request.disable_thinking);
+        let server = std::thread::spawn(move || {
+            let mut seen_bodies = Vec::new();
+            for attempt in 0..2 {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut bytes = Vec::new();
+                let mut chunk = [0u8; 4096];
+                loop {
+                    let length = socket.read(&mut chunk).unwrap();
+                    assert_ne!(length, 0);
+                    bytes.extend_from_slice(&chunk[..length]);
+                    let raw = String::from_utf8_lossy(&bytes);
+                    if let Some((headers, body)) = raw.split_once("\r\n\r\n") {
+                        let size: usize = headers
+                            .lines()
+                            .find_map(|line| {
+                                line.to_ascii_lowercase()
+                                    .strip_prefix("content-length: ")
+                                    .and_then(|v| v.parse().ok())
+                            })
+                            .unwrap();
+                        if body.len() >= size {
+                            seen_bodies.push(
+                                serde_json::from_str::<Value>(&body[..size]).unwrap(),
+                            );
+                            break;
+                        }
+                    }
+                }
+                if attempt == 0 {
+                    let err = "{\"error\":\"unsupported field\"}";
+                    write!(
+                        socket,
+                        "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{err}",
+                        err.len()
+                    )
+                    .unwrap();
+                } else {
+                    let body = "data: {\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\n\ndata: [DONE]\n\n";
+                    write!(
+                        socket,
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .unwrap();
+                }
+            }
+            seen_bodies
+        });
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        tauri::async_runtime::block_on(complete(request, "thinking-test", &sender)).unwrap();
+        let delta = receiver.try_recv().unwrap();
+        assert_eq!(delta["text"], "你好");
+        let seen = server.join().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert_eq!(seen[0]["thinking"]["type"], "disabled");
+        assert!(seen[1].get("thinking").is_none());
     }
 }
 

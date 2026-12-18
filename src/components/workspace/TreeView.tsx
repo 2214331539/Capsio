@@ -45,6 +45,8 @@ interface Props {
   selectedIds?: ReadonlySet<string>;
   onSelectionChange?: (ids: Set<string>, activeId: string) => void;
   dropTargetId?: string | null;
+  highlightedIds?: ReadonlySet<string>;
+  activeHighlightId?: string | null;
   collapsed: ReadonlySet<string>;
   onToggle: (id: string) => void;
   onOpen: (id: string) => void;
@@ -60,6 +62,8 @@ export function TreeView({
   selectedIds,
   onSelectionChange,
   dropTargetId,
+  highlightedIds,
+  activeHighlightId,
   collapsed,
   onToggle,
   onOpen,
@@ -120,6 +124,13 @@ export function TreeView({
   useEffect(() => {
     committed.current = false;
   }, [draft?.error]);
+  useEffect(() => {
+    if (!activeHighlightId) return;
+    elements.current.get(activeHighlightId)?.scrollIntoView?.({
+      block: 'center',
+      behavior: reducedMotion() ? 'auto' : 'smooth',
+    });
+  }, [activeHighlightId]);
   const renderDraft = (depth: number, icon?: ReactNode) =>
     draft ? (
       <div
@@ -231,6 +242,8 @@ export function TreeView({
             role="treeitem"
             data-tree-id={item.id}
             data-drop-target={item.id === dropTargetId ? 'true' : undefined}
+            data-search-match={highlightedIds?.has(item.id) ? 'true' : undefined}
+            data-search-current={activeHighlightId === item.id ? 'true' : undefined}
             draggable={item.draggable}
             className="sf-tree-row"
             ref={(element) => {

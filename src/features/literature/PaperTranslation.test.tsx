@@ -141,3 +141,25 @@ it('exports a finished translation or shows where it is', async () => {
   );
   expect(engine.reveal).toHaveBeenCalledWith('p', 'a');
 });
+
+it('shows the PDF reader immediately once first-pages preview is ready, then upgrades on done', async () => {
+  const { engine, send } = fakeEngine({ state: 'translating', progress: 15 });
+  render(<PaperTranslation projectId="p" paper={paper} title="Paper" engine={engine} />);
+  expect(await screen.findByText('正在翻译 15%')).toBeTruthy();
+
+  send({
+    state: 'translating',
+    progress: 52,
+    previewReady: true,
+    previewPages: 3,
+    totalPages: 10,
+  });
+  expect(await screen.findByLabelText('Translated PDF')).toBeTruthy();
+  expect(screen.getByText('前 3 页已就绪，正在后台翻译其余页面 52%')).toBeTruthy();
+  // Export & Retranslate stay hidden until full translation finishes.
+  expect(screen.queryByRole('button', { name: '导出 PDF' })).toBeNull();
+
+  send({ state: 'done', progress: 100 });
+  expect(await screen.findByRole('button', { name: '导出 PDF' })).toBeTruthy();
+  expect(screen.queryByText(/前 3 页已就绪/)).toBeNull();
+});
