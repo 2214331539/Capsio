@@ -5,6 +5,14 @@ import tailwindcss from '@tailwindcss/vite';
 function manualChunks(id: string): string | undefined {
   if (!id.includes('node_modules')) return undefined;
   const normalized = id.replace(/\\/g, '/');
+  // Split React core explicitly so heavy lazy chunks (e.g. Tiptap) never swallow react/react-dom
+  // and drag them into the initial entry bundle.
+  if (/\/node_modules\/(?:react|react-dom|scheduler)\//.test(normalized)) {
+    return 'vendor-react';
+  }
+  if (normalized.includes('/lucide-react/')) {
+    return 'vendor-icons';
+  }
   if (normalized.includes('/@tiptap/') || normalized.includes('/prosemirror-')) {
     return 'vendor-tiptap';
   }

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from '../src/server.mjs';
+import { assertTranslationRequest } from '../src/billing/proxy.mjs';
 import { signToken } from '../src/jwt.mjs';
 
 const config = {
@@ -86,5 +87,59 @@ test('server routes dispatch health, client-policy, auth guards, account, projec
 
     const adminWithoutHeader = await fetch(`${base}/admin/api/overview`);
     assert.equal(adminWithoutHeader.status, 403);
+
+    const preflight = await fetch(`${base}/v1/projects`, { method: 'OPTIONS' });
+    assert.equal(preflight.status, 204);
+    assert.match(preflight.headers.get('access-control-allow-methods') ?? '', /PATCH/);
+    assert.match(preflight.headers.get('access-control-allow-headers') ?? '', /x-capsio-version/);
   });
+});
+
+test('500 errors scrub internal database details while assertTranslationRequest blocks non-translation abuse', async () => {
+  const failingDb = {
+    async query() {
+      throw new Error('FATAL: password authentication failed for user "postgres"');
+    },
+  };
+  await withServer(failingDb, async (base) => {
+    const res = await fetch(`${base}/v1/health`);
+    assert.equal(res.status, 500);
+    const body = await res.json();
+    assert.equal(body.error, '服务器内部错误。');
+    assert.ok(!body.error.includes('postgres'));
+  });
+
+  // Legitimate single-turn translation payloads pass.
+  assert.doesNotThrow(() =>
+    assertTranslationRequest({
+      messages: [
+        { role: 'system', content: 'Translate to Chinese.' },
+        { role: 'user', content: 'Hello world' },
+      ],
+    }),
+  );
+
+  // Tool calls, multi-turn chats, assistant turns, and image inputs are blocked on the 600 RPM translation lane.
+  assert.throws(
+    () => assertTranslationRequest({ tools: [{ type: 'function', function: { name: 'exec' } }] }),
+    (err) => err?.status === 400 && err?.code === 'translation_only_endpoint',
+  );
+  assert.throws(
+    () =>
+      assertTranslationRequest({
+        messages: [
+          { role: 'user', content: 'hi' },
+          { role: 'assistant', content: 'hello' },
+          { role: 'user', content: 'write code' },
+        ],
+      }),
+    (err) => err?.status === 400 && err?.code === 'translation_only_endpoint',
+  );
+  assert.throws(
+    () =>
+      assertTranslationRequest({
+        messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:...' } }] }],
+      }),
+    (err) => err?.status === 400 && err?.code === 'translation_only_endpoint',
+  );
 });

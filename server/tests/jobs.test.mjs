@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reapPendingBlobs } from '../src/jobs.mjs';
+import { purgeExpiredRecords, reapPendingBlobs } from '../src/jobs.mjs';
 
 const ossConfig = {
   oss: {
@@ -71,4 +71,19 @@ test('reapPendingBlobs still marks database rows deleted when OSS is unconfigure
   const count = await reapPendingBlobs(db, null, new Date('2026-12-01T12:00:00Z'));
   assert.equal(count, 1);
   assert.deepEqual(marked, ['b-1']);
+});
+
+test('purgeExpiredRecords cleans expired admin_sessions, refresh_tokens, auth_codes, and 90d bug_events', async () => {
+  const executed = [];
+  const db = {
+    async query(sql) {
+      executed.push(sql);
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  await purgeExpiredRecords(db, new Date('2026-12-18T00:00:00Z'));
+  assert.ok(executed.some((sql) => sql.includes('DELETE FROM admin_sessions')));
+  assert.ok(executed.some((sql) => sql.includes('DELETE FROM refresh_tokens')));
+  assert.ok(executed.some((sql) => sql.includes('DELETE FROM auth_codes')));
+  assert.ok(executed.some((sql) => sql.includes('DELETE FROM bug_events')));
 });

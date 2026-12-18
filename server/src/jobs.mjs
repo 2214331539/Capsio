@@ -54,11 +54,22 @@ export async function reapPendingBlobs(db, config, now = new Date(), ttlMs = PEN
   return reaped;
 }
 
+/** Purge expired auth credentials and old telemetry events so tables do not grow unbounded. */
+export async function purgeExpiredRecords(db, now = new Date()) {
+  const bugCutoff = new Date(now.getTime() - 90 * 24 * 3600_000);
+  await db.query('DELETE FROM admin_sessions WHERE expires_at <= $1', [now]);
+  await db.query('DELETE FROM refresh_tokens WHERE expires_at <= $1', [now]);
+  await db.query('DELETE FROM auth_codes WHERE expires_at <= $1', [now]);
+  await db
+    .query('DELETE FROM bug_events WHERE created_at <= $1', [bugCutoff])
+    .catch((error) => console.error('jobs purge bug_events', error?.message ?? error));
+}
+
 export async function runJobs(db, configOrNow = new Date(), maybeNow) {
   const config = configOrNow instanceof Date ? null : configOrNow;
   const now = configOrNow instanceof Date ? configOrNow : (maybeNow ?? new Date());
   await expireGrants(db, now);
-  await db.query('DELETE FROM admin_sessions WHERE expires_at <= $1', [now]);
+  await purgeExpiredRecords(db, now);
   await reapPendingBlobs(db, config, now);
   try {
     await runAutoBugMaintenance(db, now);

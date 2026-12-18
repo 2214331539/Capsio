@@ -91,6 +91,7 @@ export default function PdfReader({
   onQuote,
   counterpart,
   version,
+  active = true,
 }: {
   assetId: string;
   title: string;
@@ -110,9 +111,13 @@ export default function PdfReader({
   /** Which version of the paper this is, when its translation shares its highlights: each
    *  shows the other's highlights on the same sentences. */
   version?: 'original' | 'translation';
+  /** False while kept alive in the background behind another open tab. */
+  active?: boolean;
 }) {
   const scroll = useRef<HTMLDivElement>(null);
   const pages = useRef<HTMLDivElement>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const onContextRef = useRef(onContext);
   onContextRef.current = onContext;
   const positionKey = JSON.stringify([projectId, assetId]);
@@ -365,6 +370,15 @@ export default function PdfReader({
       }),
     [paperId],
   );
+  useEffect(
+    () =>
+      on('capsio-pdf-find', (target) => {
+        if (!activeRef.current || !document || target?.assetId !== assetId) return;
+        setBarQuiet(false);
+        setFindOpen(true);
+      }),
+    [assetId, document],
+  );
   // A place asked for from the other version: scroll to it and mark it for a moment.
   const [spot, setSpot] = useState<(PdfSpot & { at: number }) | null>(null);
   useEffect(() => {
@@ -520,7 +534,10 @@ export default function PdfReader({
     const observer = new ResizeObserver((entries) => {
       // ResizeObserver reports the content box, already excluding padding
       // and the scrollbar gutter. Subtracting them again shrinks the page.
-      const next = Math.max(1, Math.floor(entries[0].contentRect.width));
+      // Ignore hidden/collapsed measurements (e.g. kept-alive inactive tabs).
+      const rawWidth = Math.floor(entries[0].contentRect.width);
+      if (rawWidth < 32) return;
+      const next = rawWidth;
       const column = pages.current;
       clearTimeout(settle);
       if (!column?.querySelector('.pdf-page-frame')) {
@@ -597,18 +614,38 @@ export default function PdfReader({
     },
     [],
   );
+  // Restore scroll offset & refresh AI context immediately when a kept-alive tab becomes active again.
+  const wasActive = useRef(active);
+  useLayoutEffect(() => {
+    if (active && !wasActive.current) {
+      pendingScroll.current = { ...position.current };
+      restore(true);
+      const text = texts.current.get(current.current.page) ?? '';
+      onContextRef.current({
+        projectId,
+        workspace: 'literature',
+        title,
+        resourceId: paperId,
+        page: current.current.page,
+        text: text || undefined,
+      });
+    }
+    wasActive.current = active;
+  }, [active, paperId, projectId, restore, title]);
   useEffect(() => {
     setSelection('');
     const text = texts.current.get(page) ?? '';
     setPageText(text);
-    onContextRef.current({
-      projectId,
-      workspace: 'literature',
-      title,
-      resourceId: paperId,
-      page,
-      text: text || undefined,
-    });
+    if (activeRef.current) {
+      onContextRef.current({
+        projectId,
+        workspace: 'literature',
+        title,
+        resourceId: paperId,
+        page,
+        text: text || undefined,
+      });
+    }
     writeStorage(storageKeys.readerPage(assetId), String(page));
   }, [page, projectId, paperId, title, assetId]);
   useEffect(() => {
@@ -639,6 +676,7 @@ export default function PdfReader({
     if (number !== current.current.page) return;
     setPageText(text);
     restore(true);
+    if (!activeRef.current) return;
     onContextRef.current({
       projectId,
       workspace: 'literature',
@@ -878,6 +916,7 @@ export default function PdfReader({
         <div
           className={`pdf-scroll${mode === 'continuous' ? ' pdf-continuous' : ''}`}
           ref={scroll}
+          tabIndex={-1}
           aria-label={t('PDF 阅读区域')}
           onScroll={(event) => {
             setPicked(null);

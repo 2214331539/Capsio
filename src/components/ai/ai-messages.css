@@ -807,3 +807,118 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* ---------- Gemini / ChatGPT-grade Magic Ink Reveal streaming finish ---------- */
+/* Disable native scroll anchoring while streaming so rAF auto-scroll never fights Chromium. */
+.sf-chat-messages[data-streaming='true'] {
+  overflow-anchor: none;
+}
+
+/* Preserve exact top/bottom typography rhythm across block-memoized Markdown chunks. */
+.sf-markdown > .sf-md-block:first-child > :first-child {
+  margin-top: 0;
+}
+.sf-markdown > .sf-md-block:last-child > :last-child {
+  margin-bottom: 0;
+}
+
+/* Phrase-level optical blur + opacity dissolve on newly streaming prose (Gemini feel). */
+.sf-magic-tok {
+  display: inline;
+  animation: sf-magic-dissolve 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes sf-magic-dissolve {
+  0% {
+    opacity: 0;
+    filter: blur(2.6px);
+  }
+  52% {
+    opacity: 0.78;
+    filter: blur(0.55px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+/* Soft vertical settle for streaming code cards and line-by-line code fade. */
+.sf-code-block.is-streaming {
+  animation: sf-magic-card-in 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes sf-magic-card-in {
+  0% {
+    opacity: 0;
+    transform: translateY(3px);
+    filter: blur(1.4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+.sf-code-line {
+  display: inline;
+  animation: sf-code-line-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes sf-code-line-in {
+  0% {
+    opacity: 0;
+    filter: blur(1.4px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+/* Keep action bar quiet while streaming so buttons never bounce downward; reveal smoothly on finish. */
+.sf-chat-message[data-streaming='true'] > .sf-message-actions {
+  opacity: 0;
+  pointer-events: none;
+}
+.sf-chat-message > .sf-message-actions {
+  transition: opacity 220ms var(--sf-ease-standard);
+}
+
+/* Subtle monochrome shimmer sweep on active thinking / working labels. */
+.sf-ai-process.is-running > .sf-ai-process-summary > span,
+.sf-ai-progress.is-shimmer > span {
+  background: linear-gradient(
+    90deg,
+    var(--sf-text-muted) 0%,
+    var(--sf-text-muted) 32%,
+    var(--sf-text-primary) 50%,
+    var(--sf-text-muted) 68%,
+    var(--sf-text-muted) 100%
+  );
+  background-size: 230% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: sf-thinking-shimmer 1.85s linear infinite;
+}
+@keyframes sf-thinking-shimmer {
+  from {
+    background-position: 110% 0;
+  }
+  to {
+    background-position: -120% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sf-magic-tok,
+  .sf-code-block.is-streaming,
+  .sf-code-line {
+    animation: none;
+    filter: none;
+  }
+  .sf-ai-process.is-running > .sf-ai-process-summary > span,
+  .sf-ai-progress.is-shimmer > span {
+    background: none;
+    color: var(--sf-text-secondary);
+    animation: none;
+  }
+}

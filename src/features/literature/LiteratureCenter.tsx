@@ -1,4 +1,13 @@
-import { lazy, Suspense, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from 'react';
 import { BookOpen } from 'lucide-react';
 import { ResizeHandle } from '../../components/layout/ResizeHandle';
 import { DocumentTabs } from '../../components/workspace/DocumentTabs';
@@ -22,7 +31,7 @@ import { BrowserPane } from './BrowserPane';
 import { filename } from './library-paths';
 import type { LibraryFileEvents } from './LibrarySidebar';
 import { LibraryTable } from './LibraryTable';
-import type { LocalSession, LocalTab } from './local-session';
+import { selectLocalTab, type LocalSession, type LocalTab } from './local-session';
 import { LocalTextFile } from './LocalTextFile';
 import { PaperNotes } from './PaperNotes';
 import { PaperTranslation } from './PaperTranslation';
@@ -65,6 +74,8 @@ export function LiteratureCenter({
   area,
   noteMax,
   onShowMenu,
+  onShowTabMenu,
+  onShowNoteTabMenu,
   onCloseTab,
   onNewWeb,
   onOpenAddedPaper,
@@ -115,6 +126,8 @@ export function LiteratureCenter({
   area: number;
   noteMax: number;
   onShowMenu(path: string, x: number, y: number): void;
+  onShowTabMenu(id: string, x: number, y: number): void;
+  onShowNoteTabMenu(id: string, x: number, y: number): void;
   onCloseTab(id: string): void;
   onNewWeb(): void;
   onOpenAddedPaper(id: string): void;
@@ -135,6 +148,37 @@ export function LiteratureCenter({
   onLocateOriginal(id: string, spot: PdfSpot): void;
   onOpenPaperPage(id: string, page: number): void;
 }) {
+  // Keep up to 3 recently visited open PDFs mounted (hidden when inactive) so switching
+  // back and forth between papers is instant with zero PDF.js re-parse flash.
+  const [recentPdfIds, setRecentPdfIds] = useState<string[]>([]);
+  const activePdfId = active?.kind === 'pdf' ? paper?.id : undefined;
+  useEffect(() => {
+    if (!activePdfId) return;
+    setRecentPdfIds((previous) => [activePdfId, ...previous.filter((id) => id !== activePdfId)].slice(0, 3));
+  }, [activePdfId]);
+  const openPdfIds = useMemo(
+    () => new Set(session.tabs.filter((tab) => tab.kind === 'pdf' && tab.paperId).map((tab) => tab.paperId!)),
+    [session.tabs],
+  );
+  const keptPapers = useMemo(() => {
+    const ordered = activePdfId
+      ? [activePdfId, ...recentPdfIds.filter((id) => id !== activePdfId)]
+      : recentPdfIds;
+    const list: LibraryPaper[] = [];
+    for (const id of ordered) {
+      if (list.length >= 3) break;
+      if (!openPdfIds.has(id)) continue;
+      const found = scan.papers.find((item) => item.id === id);
+      if (found) list.push(found);
+    }
+    return list;
+  }, [activePdfId, openPdfIds, recentPdfIds, scan.papers]);
+  const showingPdf =
+    !!paper &&
+    active?.kind !== 'recommendations' &&
+    active?.kind !== 'web' &&
+    !(active?.kind === 'text' && active.path);
+
   return (
     <div className="local-editor-groups" ref={splitAreaRef}>
       <div className="local-reading-group">
@@ -152,24 +196,9 @@ export function LiteratureCenter({
           panelId={panelId}
           newLabel={t('浏览器新页')}
           onContextMenu={(id, position) => {
-            const tab = session.tabs.find((t) => t.id === id);
-            const path = tab?.paperId
-              ? scan.papers.find((p) => p.id === tab.paperId)?.path
-              : tab?.path;
-            if (path) onShowMenu(path, position.x, position.y);
+            onShowTabMenu(id, position.x, position.y);
           }}
-          onSelect={(id) =>
-            setSession((s) => {
-              if (id === HOME) return { ...s, active: null };
-              const tab = s.tabs.find((t) => t.id === id);
-              return {
-                ...s,
-                active: id,
-                activeNote:
-                  tab?.paperId && s.notes.includes(tab.paperId) ? tab.paperId : s.activeNote,
-              };
-            })
-          }
+          onSelect={(id) => setSession((s) => selectLocalTab(s, id === HOME ? null : id))}
           onClose={onCloseTab}
           onReorder={(ids) =>
             setSession((s) => ({
@@ -180,6 +209,57 @@ export function LiteratureCenter({
           onNew={onNewWeb}
         />
         <div className="local-reader" id={panelId} role="tabpanel" aria-label={t('文献呈现区')}>
+          {keptPapers.map((kept) => {
+            const isCurrent = showingPdf && kept.id === paper?.id;
+            return (
+              <div
+                key={`${kept.id}:${kept.fingerprint}`}
+                className="local-pdf-slot"
+                hidden={!isCurrent}
+                aria-hidden={!isCurrent || undefined}
+              >
+                <Suspense fallback={isCurrent ? <p>{t('正在打开阅读器…')}</p> : null}>
+                  <PdfReader
+                    assetId={kept.id}
+                    paperId={kept.id}
+                    title={filename(kept.path)}
+                    projectId={project.id}
+                    backend={reader}
+                    compact
+                    active={isCurrent}
+                    record={kept.id === paper?.id ? recordStore : recordFor(kept.id)}
+                    readOnly={readOnly}
+                    onQuote={(text, page) => onQuote(kept.id, text, page)}
+                    version="original"
+                    counterpart={
+                      translationStatus[kept.fingerprint]?.state === 'done'
+                        ? {
+                            label: t('译文位置'),
+                            locate: (spot) => {
+                              onOpenTranslation(kept.id);
+                              showPdfSpot(translationAsset(kept.id, kept.fingerprint), spot);
+                            },
+                          }
+                        : undefined
+                    }
+                    onContext={(value) => {
+                      if (!isCurrent) return;
+                      // Name the open PDF so the agent can read the whole paper, not just this page.
+                      onContextUpdate({ ...value, paperPath: kept.path });
+                    }}
+                    onTool={() =>
+                      setSession((s) => ({
+                        ...s,
+                        notes: s.notes.includes(kept.id) ? s.notes : [...s.notes, kept.id],
+                        activeNote: kept.id,
+                        showNotes: true,
+                      }))
+                    }
+                  />
+                </Suspense>
+              </div>
+            );
+          })}
           {active?.kind === 'recommendations' ? (
             <Recommendations
               projectId={project.id}
@@ -225,46 +305,7 @@ export function LiteratureCenter({
                 });
               }}
             />
-          ) : paper ? (
-            <Suspense fallback={<p>{t('正在打开阅读器…')}</p>}>
-              <PdfReader
-                key={`${paper.id}:${paper.fingerprint}`}
-                assetId={paper.id}
-                paperId={paper.id}
-                title={filename(paper.path)}
-                projectId={project.id}
-                backend={reader}
-                compact
-                record={recordStore}
-                readOnly={readOnly}
-                onQuote={(text, page) => onQuote(paper.id, text, page)}
-                version="original"
-                counterpart={
-                  translationStatus[paper.fingerprint]?.state === 'done'
-                    ? {
-                        label: t('译文位置'),
-                        locate: (spot) => {
-                          onOpenTranslation(paper.id);
-                          showPdfSpot(translationAsset(paper.id, paper.fingerprint), spot);
-                        },
-                      }
-                    : undefined
-                }
-                onContext={(value) => {
-                  // Name the open PDF so the agent can read the whole paper, not just this page.
-                  onContextUpdate({ ...value, paperPath: paper.path });
-                }}
-                onTool={() =>
-                  setSession((s) => ({
-                    ...s,
-                    notes: s.notes.includes(paper.id) ? s.notes : [...s.notes, paper.id],
-                    activeNote: paper.id,
-                    showNotes: true,
-                  }))
-                }
-              />
-            </Suspense>
-          ) : (
+          ) : showingPdf ? null : (
             <LibraryTable
               root={scan.root}
               entries={scan.entries}
@@ -332,6 +373,7 @@ export function LiteratureCenter({
               activeId={session.activeNote}
               label={t('论文笔记标签')}
               panelId={notePanel}
+              onContextMenu={(id, position) => onShowNoteTabMenu(id, position.x, position.y)}
               onSelect={(activeNote) => setSession((s) => ({ ...s, activeNote }))}
               onClose={onCloseNote}
             />

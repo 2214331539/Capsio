@@ -131,6 +131,17 @@
   min-height: 0;
   overflow: hidden;
 }
+.local-pdf-slot {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+}
+.local-pdf-slot[hidden] {
+  display: none;
+}
 /* A paper's full-text translation in its note pane. */
 .paper-translation {
   display: flex;

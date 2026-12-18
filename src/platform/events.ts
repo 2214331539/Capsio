@@ -24,6 +24,8 @@ export interface AppEvents {
 
   // The reader
   'capsio-pdf-page': { paperId: string; page: number };
+  /** Open the in-document find bar on the active PDF reader. */
+  'capsio-pdf-find': { assetId: string };
   /** The source and translation of a paper should line up again. */
   'capsio-pdf-spot': { assetId: string };
   /** Synchronized scrolling between a paper and its translation. */

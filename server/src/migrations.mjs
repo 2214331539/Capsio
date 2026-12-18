@@ -461,4 +461,14 @@ JOIN bug_issues b ON b.fingerprint = d.fingerprint
 ON CONFLICT DO NOTHING;
 `,
   },
+  {
+    id: 6,
+    name: 'blob lookup and cleanup indexes',
+    sql: `
+CREATE INDEX IF NOT EXISTS sync_entities_blob_id ON sync_entities(blob_id) WHERE blob_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS refresh_tokens_expires ON refresh_tokens(expires_at);
+CREATE INDEX IF NOT EXISTS auth_codes_expires ON auth_codes(expires_at);
+CREATE INDEX IF NOT EXISTS bug_events_created_at ON bug_events(created_at);
+`,
+  },
 ];

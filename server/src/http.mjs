@@ -14,7 +14,7 @@ export function send(response, status, value, headers = {}) {
 
 /** An error the handler turns into a JSON answer; `code` lets clients tell cases apart. */
 export function fail(status, message, code) {
-  return Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
+  return Object.assign(new Error(message), { status, expose: true, ...(code ? { code } : {}) });
 }
 
 export async function body(request, limit = 10 * 1024 * 1024) {

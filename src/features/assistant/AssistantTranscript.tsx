@@ -177,26 +177,52 @@ export function AssistantTranscript({
     [messages],
   );
   const autoScrollTimer = useRef(0);
-  const pinBottom = useCallback(() => {
+  const pinFrameRef = useRef<number | null>(null);
+  const latestMessagesRef = useRef(messages);
+  latestMessagesRef.current = messages;
+  const isStreaming = agentPending || chatPending;
+  const flushPinBottom = useCallback(() => {
     const pane = messagesRef.current;
     if (!pane || !pinnedToBottom.current) return;
     const target = Math.max(0, pane.scrollHeight - pane.clientHeight);
     if (Math.abs(pane.scrollTop - target) <= 1) return;
     pane.dataset.autoScrolling = 'true';
-    pane.scrollTop = pane.scrollHeight;
+    pane.scrollTop = target;
     window.clearTimeout(autoScrollTimer.current);
     // Keep the flag long enough for WebView2/Chromium's deferred scroll event to fire.
     autoScrollTimer.current = window.setTimeout(() => {
       delete pane.dataset.autoScrolling;
-    }, 120);
+    }, 140);
   }, [messagesRef, pinnedToBottom]);
+  const pinBottom = useCallback(() => {
+    if (!pinnedToBottom.current) return;
+    if (pinFrameRef.current !== null) return;
+    pinFrameRef.current = requestAnimationFrame(() => {
+      pinFrameRef.current = null;
+      flushPinBottom();
+    });
+  }, [flushPinBottom, pinnedToBottom]);
   useEffect(() => {
     const pane = messagesRef.current;
     return () => {
+      if (pinFrameRef.current !== null) cancelAnimationFrame(pinFrameRef.current);
       window.clearTimeout(autoScrollTimer.current);
       if (pane) delete pane.dataset.autoScrolling;
     };
   }, [messagesRef]);
+  // Immediately yield auto-scroll the moment the user scrolls upward with mouse wheel or touch.
+  useEffect(() => {
+    const pane = messagesRef.current;
+    if (!pane) return;
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaY < 0 && pinnedToBottom.current) {
+        pinnedToBottom.current = false;
+        setAtBottom(false);
+      }
+    };
+    pane.addEventListener('wheel', onWheel, { passive: true });
+    return () => pane.removeEventListener('wheel', onWheel);
+  }, [pinnedToBottom]);
   useEffect(() => {
     pinBottom();
   }, [
@@ -220,6 +246,7 @@ export function AssistantTranscript({
     const pane = messagesRef.current;
     if (!pane) return;
     pinnedToBottom.current = true;
+    setAtBottom(true);
     pane.scrollTo({ top: pane.scrollHeight, behavior: 'smooth' });
   };
   const lastQuestionMessage = lastQuestion >= 0 ? messages[lastQuestion] : undefined;
@@ -229,8 +256,16 @@ export function AssistantTranscript({
   const handleEditLast = useCallback(() => {
     if (lastQuestionMessage) onEdit?.(lastQuestionMessage);
   }, [onEdit, lastQuestionMessage]);
+  const handleSaveMessage = useCallback(
+    (id: string) => {
+      const target = latestMessagesRef.current.find((item) => item.id === id);
+      if (target) onSaveToNote?.(target);
+    },
+    [onSaveToNote],
+  );
   const view = (message: ChatMessage, index: number) => (
     <ChatMessageView
+      messageId={message.id}
       anchor={message.role === 'user' ? messageAnchor(message.id) : undefined}
       onRegenerate={
         onRegenerate && idle && message.role === 'assistant' && index === lastAnswer
@@ -242,9 +277,7 @@ export function AssistantTranscript({
           ? handleEditLast
           : undefined
       }
-      onSaveToNote={
-        onSaveToNote && message.role === 'assistant' ? () => onSaveToNote(message) : undefined
-      }
+      onSaveMessage={onSaveToNote && message.role === 'assistant' ? handleSaveMessage : undefined}
       role={message.role}
       text={message.text}
       attachments={message.attachments}
@@ -260,14 +293,16 @@ export function AssistantTranscript({
       <div
         ref={messagesRef}
         className="sf-chat-messages sf-aux-scroll"
+        data-streaming={isStreaming ? 'true' : undefined}
         role="log"
         aria-label={t('对话消息')}
         aria-live="polite"
         onScroll={(event) => {
           const pane = event.currentTarget;
+          if (pane.dataset.autoScrolling === 'true') return;
           const bottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 48;
           pinnedToBottom.current = bottom;
-          setAtBottom(bottom);
+          setAtBottom((prev) => (prev === bottom ? prev : bottom));
         }}
       >
         <div className="sf-chat-transcript" ref={transcriptRef}>
@@ -362,8 +397,8 @@ export function AssistantTranscript({
               loadImage={local ? loadImage : undefined}
             />
           ) : null}
-          {chatPending ? (
-            <div className="sf-ai-progress" role="status">
+          {chatPending && (!chatTask?.text || chatTask.stopping) ? (
+            <div className="sf-ai-progress is-shimmer" role="status">
               <Mascot size={18} mood="thinking" />
               <span>{chatTask.stopping ? t('正在中止…') : t('正在回答…')}</span>
             </div>

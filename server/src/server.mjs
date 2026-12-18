@@ -19,8 +19,11 @@ import { handleBlobs } from './routes/blobs.mjs';
 
 function cors(response) {
   response.setHeader('access-control-allow-origin', '*');
-  response.setHeader('access-control-allow-headers', 'authorization, content-type');
-  response.setHeader('access-control-allow-methods', 'GET, POST, DELETE, OPTIONS');
+  response.setHeader(
+    'access-control-allow-headers',
+    'authorization, content-type, x-capsio-version, x-capsio-background',
+  );
+  response.setHeader('access-control-allow-methods', 'GET, POST, PATCH, DELETE, OPTIONS');
 }
 
 async function handle(request, response, context) {
@@ -89,11 +92,13 @@ export function sendError(response, error) {
     typeof error?.code === 'string' && /^[a-z_]+$/.test(error.code) ? error.code : undefined;
   // A rate limit says when to come back, so clients can wait instead of failing.
   const retryAfter = Number.isInteger(error?.retryAfter) ? error.retryAfter : undefined;
+  const safeMessage =
+    status >= 500 && !error?.expose ? '服务器内部错误。' : (error?.message ?? '服务器内部错误。');
   return send(
     response,
     status,
     {
-      error: error?.message ?? '服务器内部错误。',
+      error: safeMessage,
       ...(code ? { code } : {}),
       ...(retryAfter ? { retryAfter } : {}),
     },
@@ -125,7 +130,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   });
   const close = async () => {
     stopJobs();
-    server.close();
+    await new Promise((resolve) => server.close(() => resolve()));
     await db.end();
   };
   process.once('SIGTERM', close);

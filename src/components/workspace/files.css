@@ -14,30 +14,54 @@
   display: flex;
   align-items: flex-end;
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
   background: var(--sf-surface-chrome);
   border-bottom: 1px solid var(--sf-border-subtle);
   padding: 6px 6px 0;
-  gap: 2px;
+  gap: 1px;
+}
+.sf-file-tabs::-webkit-scrollbar {
+  display: none;
 }
 .research-shell .sf-frame-main .sf-file-tabs::after {
   left: 0;
   right: 0;
 }
-/* One tab is one rectangle: the name and its close button share the background. */
+/* One tab is one rectangle: uniform width prevents jumpiness when switching or closing files. */
 .sf-file-tab {
   position: relative;
   display: flex;
   align-items: center;
   height: 100%;
-  max-width: 240px;
-  flex-shrink: 0;
+  flex: 0 1 172px;
+  width: 172px;
+  min-width: 108px;
+  max-width: 184px;
   color: var(--sf-text-muted);
   border-radius: var(--sf-radius-lg) var(--sf-radius-lg) 0 0;
   font-size: var(--sf-font-size-sm);
-  transition: background-color var(--sf-motion-feedback) var(--sf-ease-standard);
+  transition:
+    background-color var(--sf-motion-feedback) var(--sf-ease-standard),
+    color var(--sf-motion-feedback) var(--sf-ease-standard);
+}
+.sf-file-tab:not(.is-active):not(:hover):not(:last-child)::after {
+  content: '';
+  position: absolute;
+  right: -1px;
+  top: 8px;
+  bottom: 8px;
+  width: 1px;
+  background: var(--sf-border-subtle);
+  pointer-events: none;
+}
+.sf-file-tab:has(+ .sf-file-tab.is-active)::after,
+.sf-file-tab:has(+ .sf-file-tab:hover)::after {
+  opacity: 0;
 }
 .sf-file-tab:hover {
   background: var(--sf-surface-hover);
+  color: var(--sf-text-secondary);
 }
 .sf-file-tab.is-active {
   z-index: 1;
@@ -52,11 +76,13 @@
   color: inherit;
 }
 .sf-file-tab > button[role='tab'] {
+  flex: 1;
+  min-width: 0;
   height: 100%;
   min-height: 0;
+  justify-content: flex-start;
   white-space: nowrap;
-  max-width: 210px;
-  padding: 0 2px 0 10px;
+  padding: 0 4px 0 10px;
 }
 .sf-file-tab > button[role='tab']:focus-visible {
   outline-offset: -2px;

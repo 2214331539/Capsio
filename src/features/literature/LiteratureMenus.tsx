@@ -11,7 +11,20 @@ import { filename, parent } from './library-paths';
 export type LiteratureDialog =
   { kind: 'move'; paths: string[] } | { kind: 'relink'; path: string; value: string } | null;
 
-export type LiteratureMenuState = { path: string; x: number; y: number } | null;
+export type LiteratureTabMenu = {
+  pane: 'main' | 'note';
+  id: string;
+  pinned?: boolean;
+  hasOthers: boolean;
+  hasRight: boolean;
+};
+
+export type LiteratureMenuState = {
+  path: string;
+  x: number;
+  y: number;
+  tab?: LiteratureTabMenu;
+} | null;
 export type MoveMenuState = { x: number; y: number; trigger: HTMLElement } | null;
 
 type FolderOption = { path: string; depth: number; label: string };
@@ -245,11 +258,16 @@ export function LiteratureMenus({
   dialog,
   pageDrag,
   droppingInto,
+  canReopenTab,
   onCloseMoveMenu,
   onMoveBatchTo,
   onMoveDialogTo,
   onCreateFolderInMove,
   onCloseMenu,
+  onTabClose,
+  onTabCloseOthers,
+  onTabCloseRight,
+  onReopenClosedTab,
   onStartFolder,
   onStartRename,
   onCutTarget,
@@ -284,11 +302,16 @@ export function LiteratureMenus({
   dialog: LiteratureDialog;
   pageDrag: boolean;
   droppingInto: string;
+  canReopenTab: boolean;
   onCloseMoveMenu(): void;
   onMoveBatchTo(folder: string): void;
   onMoveDialogTo(paths: string[], folder: string): void;
   onCreateFolderInMove(parentFolder: string, name: string): Promise<string | null>;
   onCloseMenu(): void;
+  onTabClose(tab: LiteratureTabMenu): void;
+  onTabCloseOthers(tab: LiteratureTabMenu): void;
+  onTabCloseRight(tab: LiteratureTabMenu): void;
+  onReopenClosedTab(): void;
   onStartFolder(folder: string): void;
   onStartRename(): void;
   onCutTarget(): void;
@@ -339,105 +362,168 @@ export function LiteratureMenus({
         label={t('文献操作')}
         onClose={onCloseMenu}
       >
-        <Button disabled={readOnly} role="menuitem" onClick={() => onStartFolder(targetFolder)}>
-          {t('新建文件夹')}
-        </Button>
-        {target && (
+        {menu?.tab ? (
           <>
-            <Button disabled={readOnly} role="menuitem" onClick={onStartRename}>
-              {t('重命名')}
+            {!menu.tab.pinned ? (
+              <Button
+                role="menuitem"
+                onClick={() => {
+                  const tab = menu.tab!;
+                  onCloseMenu();
+                  onTabClose(tab);
+                }}
+              >
+                {t('关闭标签')}
+              </Button>
+            ) : null}
+            <Button
+              role="menuitem"
+              disabled={!menu.tab.hasOthers}
+              onClick={() => {
+                const tab = menu.tab!;
+                onCloseMenu();
+                onTabCloseOthers(tab);
+              }}
+            >
+              {t('关闭其他标签')}
             </Button>
-            <Button role="menuitem" disabled={readOnly} onClick={onCutTarget}>
-              {t('剪切')}
+            <Button
+              role="menuitem"
+              disabled={!menu.tab.hasRight}
+              onClick={() => {
+                const tab = menu.tab!;
+                onCloseMenu();
+                onTabCloseRight(tab);
+              }}
+            >
+              {t('关闭右侧标签')}
             </Button>
-            <Button role="menuitem" onClick={onCopyTarget}>
-              {t('复制')}
+            {menu.tab.pane === 'main' ? (
+              <Button
+                role="menuitem"
+                disabled={!canReopenTab}
+                onClick={() => {
+                  onCloseMenu();
+                  onReopenClosedTab();
+                }}
+              >
+                {t('重新打开已关闭标签')}
+              </Button>
+            ) : null}
+            {menu.path ? <div role="separator" className="sf-menu-separator" /> : null}
+          </>
+        ) : null}
+        {!menu?.tab || menu.path ? (
+          <>
+            <Button
+              disabled={readOnly}
+              role="menuitem"
+              onClick={() => onStartFolder(targetFolder)}
+            >
+              {t('新建文件夹')}
             </Button>
-            <Button disabled={readOnly} role="menuitem" onClick={onCommandMove}>
-              {t('移动到')}
+            {target && (
+              <>
+                <Button disabled={readOnly} role="menuitem" onClick={onStartRename}>
+                  {t('重命名')}
+                </Button>
+                <Button role="menuitem" disabled={readOnly} onClick={onCutTarget}>
+                  {t('剪切')}
+                </Button>
+                <Button role="menuitem" onClick={onCopyTarget}>
+                  {t('复制')}
+                </Button>
+                <Button disabled={readOnly} role="menuitem" onClick={onCommandMove}>
+                  {t('移动到')}
+                </Button>
+              </>
+            )}
+            <Button
+              role="menuitem"
+              disabled={readOnly || !clipboard || !scan.root}
+              onClick={onPaste}
+            >
+              {t('粘贴')}
+            </Button>
+            {(binding || targetEntry?.pdf) && (
+              <Button
+                role="menuitem"
+                onClick={() => {
+                  onCloseMenu();
+                  onShowNote(target);
+                }}
+              >
+                <NotebookPen />
+                {t('打开论文笔记')}
+              </Button>
+            )}
+            {(binding || targetEntry?.pdf) && (
+              <Button
+                role="menuitem"
+                onClick={() => {
+                  onCloseMenu();
+                  onShowTranslation(target);
+                }}
+              >
+                <Languages />
+                {t('全文翻译')}
+              </Button>
+            )}
+            <Button
+              role="menuitem"
+              disabled={!scan.root}
+              onClick={() => {
+                onRevealExternal(target);
+                onCloseMenu();
+              }}
+            >
+              {t('在文件管理器中显示')}
+            </Button>
+            {target && (
+              <Button
+                role="menuitem"
+                disabled={readOnly}
+                onClick={async () => {
+                  onCloseMenu();
+                  if (
+                    await confirmAction(
+                      targetEntry?.directory
+                        ? t('将文件夹“{name}”及其全部内容、关联笔记移入系统回收站？', {
+                            name: filename(target),
+                          })
+                        : targetEntry?.pdf
+                          ? t('将“{name}”及对应笔记移入系统回收站？', { name: filename(target) })
+                          : t('将文件“{name}”移入系统回收站？', { name: filename(target) }),
+                    )
+                  )
+                    onDeleteTarget(target);
+                }}
+              >
+                {t('移入回收站')}
+              </Button>
+            )}
+            <Button
+              role="menuitemcheckbox"
+              aria-checked={showNotes}
+              onClick={() => {
+                onToggleShowNotes();
+                onCloseMenu();
+              }}
+            >
+              {t('显示笔记文件')}
+            </Button>
+            <Button
+              role="menuitem"
+              disabled={!scan.root}
+              onClick={async () => {
+                onCloseMenu();
+                if (await confirmAction(t('解除目录关联不会删除文件，是否继续？'))) onDetach();
+              }}
+            >
+              {t('解除目录关联')}
             </Button>
           </>
-        )}
-        <Button role="menuitem" disabled={readOnly || !clipboard || !scan.root} onClick={onPaste}>
-          {t('粘贴')}
-        </Button>
-        {(binding || targetEntry?.pdf) && (
-          <Button
-            role="menuitem"
-            onClick={() => {
-              onCloseMenu();
-              onShowNote(target);
-            }}
-          >
-            <NotebookPen />
-            {t('打开论文笔记')}
-          </Button>
-        )}
-        {(binding || targetEntry?.pdf) && (
-          <Button
-            role="menuitem"
-            onClick={() => {
-              onCloseMenu();
-              onShowTranslation(target);
-            }}
-          >
-            <Languages />
-            {t('全文翻译')}
-          </Button>
-        )}
-        <Button
-          role="menuitem"
-          disabled={!scan.root}
-          onClick={() => {
-            onRevealExternal(target);
-            onCloseMenu();
-          }}
-        >
-          {t('在文件管理器中显示')}
-        </Button>
-        {target && (
-          <Button
-            role="menuitem"
-            disabled={readOnly}
-            onClick={async () => {
-              onCloseMenu();
-              if (
-                await confirmAction(
-                  targetEntry?.directory
-                    ? t('将文件夹“{name}”及其全部内容、关联笔记移入系统回收站？', {
-                        name: filename(target),
-                      })
-                    : targetEntry?.pdf
-                      ? t('将“{name}”及对应笔记移入系统回收站？', { name: filename(target) })
-                      : t('将文件“{name}”移入系统回收站？', { name: filename(target) }),
-                )
-              )
-                onDeleteTarget(target);
-            }}
-          >
-            {t('移入回收站')}
-          </Button>
-        )}
-        <Button
-          role="menuitemcheckbox"
-          aria-checked={showNotes}
-          onClick={() => {
-            onToggleShowNotes();
-            onCloseMenu();
-          }}
-        >
-          {t('显示笔记文件')}
-        </Button>
-        <Button
-          role="menuitem"
-          disabled={!scan.root}
-          onClick={async () => {
-            onCloseMenu();
-            if (await confirmAction(t('解除目录关联不会删除文件，是否继续？'))) onDetach();
-          }}
-        >
-          {t('解除目录关联')}
-        </Button>
+        ) : null}
       </Menu>
       {dialog?.kind === 'move' ? (
         <MoveFolderDialog

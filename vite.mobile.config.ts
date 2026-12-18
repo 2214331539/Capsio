@@ -19,6 +19,34 @@ function renameMobileHtml(): Plugin {
   };
 }
 
+function mobileManualChunks(id: string): string | undefined {
+  if (!id.includes('node_modules')) return undefined;
+  const normalized = id.replace(/\\/g, '/');
+  if (/\/node_modules\/(?:react|react-dom|scheduler)\//.test(normalized)) {
+    return 'vendor-react';
+  }
+  if (normalized.includes('/pdfjs-dist/')) {
+    return 'vendor-pdfjs';
+  }
+  if (normalized.includes('/katex/')) {
+    return 'vendor-katex';
+  }
+  if (normalized.includes('/lucide-react/')) {
+    return 'vendor-icons';
+  }
+  if (
+    normalized.includes('/react-markdown/') ||
+    normalized.includes('/remark-') ||
+    normalized.includes('/rehype-') ||
+    normalized.includes('/unified/') ||
+    normalized.includes('/mdast-') ||
+    normalized.includes('/micromark')
+  ) {
+    return 'vendor-markdown';
+  }
+  return undefined;
+}
+
 export default defineConfig({
   plugins: [react(), tailwindcss(), renameMobileHtml()],
   clearScreen: false,
@@ -34,6 +62,7 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       input: resolve(__dirname, 'mobile.html'),
+      output: { manualChunks: mobileManualChunks },
     },
   },
 });

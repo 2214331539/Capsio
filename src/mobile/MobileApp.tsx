@@ -42,13 +42,13 @@ function MobileRouter() {
 
   const reportContextRef = useRef({
     endpoint: session?.endpoint || 'https://capsio.cloud',
-    version: updateInfo?.currentVersion || '0.6.0-alpha.7',
+    version: updateInfo?.currentVersion || '0.6.0-alpha.8',
     clientId: session?.clientId || '',
     route: `mobile:${activeTab}`,
   });
   reportContextRef.current = {
     endpoint: session?.endpoint || 'https://capsio.cloud',
-    version: updateInfo?.currentVersion || '0.6.0-alpha.7',
+    version: updateInfo?.currentVersion || '0.6.0-alpha.8',
     clientId: session?.clientId || '',
     route: openedPaper ? `mobile:reader:${openedPaper.mode}` : `mobile:${activeTab}`,
   };

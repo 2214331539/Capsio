@@ -8,6 +8,7 @@ import {
 import { nativeLibrary, noteFiles, type LibraryBackend } from '../../platform/library';
 import { readStorageJson, writeStorageJson } from '../../platform/storage';
 import { storageKeys } from '../../domain/storage-keys';
+import { isTranslationTab, translationTab } from '../translation';
 
 export type LocalTab = {
   id: string;
@@ -67,6 +68,25 @@ export function readLocalSession(project: string): LocalSession {
     };
   return emptyLocalSession();
 }
+function syncRightPaneForPaper(
+  s: LocalSession,
+  paperId: string | undefined,
+): Pick<LocalSession, 'notes' | 'activeNote'> {
+  if (!paperId || !s.showNotes) return { notes: s.notes, activeNote: s.activeNote };
+  // When reading side-by-side with a translation open, switching papers switches the translation too.
+  if (s.activeNote && isTranslationTab(s.activeNote)) {
+    const tr = translationTab(paperId);
+    return {
+      notes: s.notes.includes(tr) ? s.notes : [...s.notes, tr],
+      activeNote: tr,
+    };
+  }
+  return {
+    notes: s.notes,
+    activeNote: s.notes.includes(paperId) ? paperId : s.activeNote,
+  };
+}
+
 export function openLocalPdf(s: LocalSession, id: string, title: string): LocalSession {
   const existing = s.tabs.find((t) => t.paperId === id && t.kind === 'pdf');
   return {
@@ -75,7 +95,16 @@ export function openLocalPdf(s: LocalSession, id: string, title: string): LocalS
     active: existing?.id ?? `pdf:${id}`,
     // Do not auto-open the note split when clicking a paper; notes open only on explicit demand
     // (context menu "打开论文笔记", table note action, quote, or AI-to-note).
-    activeNote: s.showNotes && s.notes.includes(id) ? id : s.activeNote,
+    ...syncRightPaneForPaper(s, id),
+  };
+}
+export function selectLocalTab(s: LocalSession, id: string | null): LocalSession {
+  if (!id) return { ...s, active: null };
+  const tab = s.tabs.find((t) => t.id === id);
+  return {
+    ...s,
+    active: id,
+    ...syncRightPaneForPaper(s, tab?.paperId),
   };
 }
 export function openLocalText(s: LocalSession, path: string, title: string): LocalSession {
@@ -89,10 +118,57 @@ export function openLocalText(s: LocalSession, path: string, title: string): Loc
 export function closeLocalTab(s: LocalSession, id: string): LocalSession {
   const i = s.tabs.findIndex((t) => t.id === id);
   const tabs = s.tabs.filter((t) => t.id !== id);
+  const nextActive =
+    s.active === id
+      ? i >= 0
+        ? (tabs[Math.min(i, tabs.length - 1)]?.id ?? null)
+        : (tabs.at(-1)?.id ?? null)
+      : s.active;
+  const nextTab = nextActive ? tabs.find((t) => t.id === nextActive) : undefined;
   return {
     ...s,
     tabs,
-    active: s.active === id ? (tabs[Math.min(i, tabs.length - 1)]?.id ?? null) : s.active,
+    active: nextActive,
+    ...(s.active === id && nextTab?.paperId ? syncRightPaneForPaper(s, nextTab.paperId) : {}),
+  };
+}
+export function closeLocalNote(s: LocalSession, id: string): LocalSession {
+  const i = s.notes.indexOf(id);
+  const notes = s.notes.filter((n) => n !== id);
+  return {
+    ...s,
+    notes,
+    activeNote:
+      s.activeNote === id
+        ? i >= 0
+          ? (notes[Math.min(i, notes.length - 1)] ?? null)
+          : (notes.at(-1) ?? null)
+        : s.activeNote,
+    showNotes: notes.length > 0,
+  };
+}
+export function closeOtherLocalTabs(s: LocalSession, keepId: string | null): LocalSession {
+  const tabs = keepId ? s.tabs.filter((t) => t.id === keepId) : [];
+  const nextActive = keepId && tabs.some((t) => t.id === keepId) ? keepId : null;
+  const nextTab = nextActive ? tabs.find((t) => t.id === nextActive) : undefined;
+  return {
+    ...s,
+    tabs,
+    active: nextActive,
+    ...(nextTab?.paperId ? syncRightPaneForPaper(s, nextTab.paperId) : {}),
+  };
+}
+export function closeRightLocalTabs(s: LocalSession, id: string | null): LocalSession {
+  const index = id ? s.tabs.findIndex((t) => t.id === id) : -1;
+  const tabs = id ? (index >= 0 ? s.tabs.slice(0, index + 1) : s.tabs) : [];
+  const stillOpen = s.active !== null && tabs.some((t) => t.id === s.active);
+  const nextActive = stillOpen ? s.active : (tabs.at(-1)?.id ?? null);
+  const nextTab = nextActive ? tabs.find((t) => t.id === nextActive) : undefined;
+  return {
+    ...s,
+    tabs,
+    active: nextActive,
+    ...(!stillOpen && nextTab?.paperId ? syncRightPaneForPaper(s, nextTab.paperId) : {}),
   };
 }
 

@@ -15,29 +15,58 @@
 .document-tab-list {
   display: flex;
   align-items: flex-end;
-  gap: 2px;
+  gap: 1px;
   height: 100%;
+  flex: 0 1 auto;
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+.document-tab-list::-webkit-scrollbar {
+  display: none;
 }
 .document-tab {
   position: relative;
   display: flex;
-  flex-shrink: 0;
+  align-items: center;
+  flex: 0 1 172px;
+  width: 172px;
   height: 100%;
-  min-width: 108px;
-  max-width: 220px;
+  min-width: 112px;
+  max-width: 184px;
   border-right: 0;
   border-radius: var(--sf-radius-lg) var(--sf-radius-lg) 0 0;
   color: var(--sf-text-muted);
   transition:
     background-color var(--sf-motion-feedback) var(--sf-ease-standard),
-    transform var(--sf-motion-feedback) var(--sf-ease-apple);
+    color var(--sf-motion-feedback) var(--sf-ease-standard);
+}
+/* Pinned tabs (e.g. the library home) stay compact and never expand or lock to paper-tab width. */
+.document-tab.is-pinned {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 0;
+  max-width: 140px;
+}
+/* Quiet vertical divider between adjacent inactive tabs for crisp visual rhythm. */
+.document-tab:not(.is-active):not(:hover):not(:last-child)::after {
+  content: '';
+  position: absolute;
+  right: -1px;
+  top: 8px;
+  bottom: 8px;
+  width: 1px;
+  background: var(--sf-border-subtle);
+  pointer-events: none;
+}
+.document-tab:has(+ .document-tab.is-active)::after,
+.document-tab:has(+ .document-tab:hover)::after {
+  opacity: 0;
 }
 .document-tab:hover {
   background: var(--sf-surface-hover);
+  color: var(--sf-text-secondary);
 }
 /* The open tab joins the page below it: same background, darker label, no accent bar. */
 .document-tab.is-active {
@@ -56,15 +85,42 @@
 .document-tab [role='tab'] {
   min-width: 0;
   flex: 1;
-  padding-inline: 10px;
+  height: 100%;
+  min-height: 0;
+  justify-content: flex-start;
+  padding-inline: 10px 4px;
   font-size: var(--sf-font-size-sm);
+}
+.document-tab.is-pinned [role='tab'] {
+  padding-inline: 10px;
 }
 .document-tab [role='tab'] span {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.document-tab .sf-button-icon {
-  width: 26px;
+.document-tab [data-tab-close] {
+  flex-shrink: 0;
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
+  min-height: 22px;
+  margin-right: 4px;
+  padding: 0;
+  border-radius: var(--sf-radius-sm);
+  opacity: 0;
+  transition:
+    opacity var(--sf-motion-feedback) var(--sf-ease-standard),
+    background-color var(--sf-motion-feedback) var(--sf-ease-standard);
+}
+.document-tab:hover [data-tab-close],
+.document-tab.is-active [data-tab-close],
+.document-tab [data-tab-close]:focus-visible {
+  opacity: 0.78;
+}
+.document-tab [data-tab-close]:hover:not(:disabled) {
+  opacity: 1;
+  background: var(--sf-surface-selected-hover);
 }
 .document-tabs > .document-tab-add {
   align-self: center;
@@ -121,11 +177,19 @@
 }
 .document-tabs > .document-tab-all {
   align-self: center;
+  flex-shrink: 0;
   width: 28px;
   min-height: 28px;
   height: 28px;
   margin: 0 0 3px 2px;
   border-radius: var(--sf-radius);
+  opacity: 0.65;
+  transition: opacity var(--sf-motion-feedback) var(--sf-ease-standard);
+}
+.document-tabs:is([data-overflow-start], [data-overflow-end]) > .document-tab-all,
+.document-tabs > .document-tab-all:hover,
+.document-tabs > .document-tab-all:focus-visible {
+  opacity: 1;
 }
 .document-tab-menu-title {
   max-width: 260px;

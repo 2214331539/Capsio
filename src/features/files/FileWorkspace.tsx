@@ -107,6 +107,26 @@ export function FileWorkspace(props: FileWorkspaceProps) {
   const [copyError, setCopyError] = useState('');
   const [copying, setCopying] = useState(false);
   const [closeTarget, setCloseTarget] = useState<string | null>(null);
+  const [lockedWidth, setLockedWidth] = useState<number | null>(null);
+  const tabListRef = useRef<HTMLDivElement>(null);
+  const tabCardRefs = useRef(new Map<string, HTMLDivElement>());
+  const prevTabCount = useRef(tabs.length);
+  useEffect(() => {
+    if (tabs.length > prevTabCount.current || tabs.length === 0) setLockedWidth(null);
+    prevTabCount.current = tabs.length;
+  }, [tabs.length]);
+  useEffect(() => {
+    const element = tabListRef.current;
+    if (!element) return;
+    const onWheel = (event: WheelEvent) => {
+      if (element.scrollWidth <= element.clientWidth + 1) return;
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX) || event.deltaY === 0) return;
+      element.scrollLeft += event.deltaY;
+      event.preventDefault();
+    };
+    element.addEventListener('wheel', onWheel, { passive: false });
+    return () => element.removeEventListener('wheel', onWheel);
+  }, []);
   const onContextRef = useRef(onContext);
   onContextRef.current = onContext;
   const onDirtyChangeRef = useRef(onDirtyChange);
@@ -177,11 +197,18 @@ export function FileWorkspace(props: FileWorkspaceProps) {
       });
   }, [activePath, project.id, mode, view, viewActive]);
 
+  function lockWidthForClose(path: string) {
+    const rect = tabCardRefs.current.get(path)?.getBoundingClientRect();
+    if (rect && rect.width > 0) setLockedWidth(Math.round(rect.width));
+  }
+
   function close(path: string) {
-    const next = (runtime.tabs.get(scope) ?? []).filter((item) => item !== path);
+    const current = runtime.tabs.get(scope) ?? [];
+    const index = current.indexOf(path);
+    const next = current.filter((item) => item !== path);
     runtime.tabs.set(scope, next);
     if (activePath === path) {
-      const nextPath = next.at(-1) ?? null;
+      const nextPath = index >= 0 ? (next[Math.min(index, next.length - 1)] ?? null) : (next.at(-1) ?? null);
       if (nextPath) runtime.active.set(scope, nextPath);
       else runtime.active.delete(scope);
       if (mounted.current && activeScope.current === scope) onActivePathChange?.(nextPath);
@@ -239,16 +266,42 @@ export function FileWorkspace(props: FileWorkspaceProps) {
     >
       <div
         className="sf-file-tabs"
+        ref={tabListRef}
         role="tablist"
         aria-label={t('打开的文件')}
         hidden={!tabs.length}
+        onPointerLeave={() => {
+          if (lockedWidth !== null) setLockedWidth(null);
+        }}
       >
         {tabs.map((path) => {
           const custom = props.customTab?.(path);
           const title = custom?.title ?? fileName(path);
           const dirty = !custom && getSession(path).getSnapshot().dirty;
           return (
-            <div key={path} className={`sf-file-tab ${path === activePath ? 'is-active' : ''}`}>
+            <div
+              key={path}
+              ref={(node) => {
+                if (node) tabCardRefs.current.set(path, node);
+                else tabCardRefs.current.delete(path);
+              }}
+              className={`sf-file-tab ${path === activePath ? 'is-active' : ''}`}
+              style={
+                lockedWidth !== null
+                  ? { width: `${lockedWidth}px`, flexBasis: `${lockedWidth}px`, flexShrink: 0 }
+                  : undefined
+              }
+              onMouseDown={(event) => {
+                if (event.button === 1) event.preventDefault();
+              }}
+              onAuxClick={(event) => {
+                if (event.button !== 1) return;
+                event.preventDefault();
+                lockWidthForClose(path);
+                if (dirty) setCloseTarget(path);
+                else close(path);
+              }}
+            >
               <Button
                 variant="ghost"
                 role="tab"
@@ -275,7 +328,11 @@ export function FileWorkspace(props: FileWorkspaceProps) {
                 iconOnly
                 className="sf-file-close"
                 aria-label={t('关闭 {name}', { name: title })}
-                onClick={() => (dirty ? setCloseTarget(path) : close(path))}
+                onClick={() => {
+                  lockWidthForClose(path);
+                  if (dirty) setCloseTarget(path);
+                  else close(path);
+                }}
               >
                 <X size={12} />
               </Button>

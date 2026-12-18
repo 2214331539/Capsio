@@ -36,6 +36,43 @@ function setBadge(text, color, clearAfterMs = 4000) {
   }
 }
 
+const MAX_BROWSER_PDF_BYTES = 100 * 1024 * 1024;
+
+/** Reads a fetch response up to `maxBytes` so a huge or hostile response cannot OOM the worker. */
+async function readBoundedBytes(res, maxBytes) {
+  const declared = Number(res.headers.get('content-length') || 0);
+  if (Number.isFinite(declared) && declared > maxBytes) return null;
+  if (!res.body?.getReader) {
+    const buffer = await res.arrayBuffer();
+    return buffer.byteLength <= maxBytes ? new Uint8Array(buffer) : null;
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return combined;
+}
+
 /**
  * Fetches a PDF inside the user's authenticated browser session (carrying campus/publisher cookies).
  * Also unwraps single-level HTML PDF viewer iframes (such as IEEE Xplore stamp frames).
@@ -51,8 +88,8 @@ async function fetchPdfInBrowser(pdfUrl, depth = 0) {
       redirect: 'follow',
     });
     if (!res.ok) return null;
-    const buffer = await res.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
+    const bytes = await readBoundedBytes(res, MAX_BROWSER_PDF_BYTES);
+    if (!bytes) return null;
     if (hasPdfMagic(bytes)) {
       return bytes;
     }

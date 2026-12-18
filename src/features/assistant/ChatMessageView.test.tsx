@@ -91,3 +91,45 @@ it('offers saving completed assistant answers to the active paper note', async (
   await user.click(screen.getByRole('button', { name: '存入论文笔记' }));
   expect(onSaveToNote).toHaveBeenCalledOnce();
 });
+
+it('keeps earlier Markdown blocks mounted untouched while trailing blocks stream and supports stable onSaveMessage', async () => {
+  const user = userEvent.setup();
+  const onSaveMessage = vi.fn();
+  const view = render(
+    <ChatMessageView
+      messageId="m-42"
+      role="assistant"
+      text={'**第一段**\n\n第二段开始'}
+      streaming
+      onSaveMessage={onSaveMessage}
+    />,
+  );
+  const article = screen.getByRole('article', { name: '助手消息' });
+  expect(article.getAttribute('data-streaming')).toBe('true');
+  const firstStrong = screen.getByText('第一段');
+
+  view.rerender(
+    <ChatMessageView
+      messageId="m-42"
+      role="assistant"
+      text={'**第一段**\n\n第二段开始，继续流式追加更多内容'}
+      streaming
+      onSaveMessage={onSaveMessage}
+    />,
+  );
+  // First block DOM node stays untouched (memoized).
+  expect(screen.getByText('第一段')).toBe(firstStrong);
+
+  view.rerender(
+    <ChatMessageView
+      messageId="m-42"
+      role="assistant"
+      text={'**第一段**\n\n第二段开始，继续流式追加更多内容'}
+      onSaveMessage={onSaveMessage}
+    />,
+  );
+  expect(article.getAttribute('data-streaming')).toBeNull();
+  expect(screen.getByText('第一段')).toBe(firstStrong);
+  await user.click(screen.getByRole('button', { name: '存入论文笔记' }));
+  expect(onSaveMessage).toHaveBeenCalledExactlyOnceWith('m-42');
+});

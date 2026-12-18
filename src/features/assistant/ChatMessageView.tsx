@@ -1,4 +1,4 @@
-import { memo, useDeferredValue, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Check, Copy, NotebookPen, Pencil, RotateCcw } from 'lucide-react';
 import { t } from '../../i18n';
 import { usePreferences } from '../../i18n/preferences';
@@ -7,9 +7,11 @@ import { Button } from '../../components/primitives';
 import { StateLabel } from '../../components/feedback';
 import type { AgentSkillRef } from '../../platform/agent';
 import { attachmentNote, type ChatAttachment } from './model';
+import { useSmoothStream } from './useSmoothStream';
 
 /** Presentation only: copying never includes hidden research context or changes the conversation. */
 export const ChatMessageView = memo(function ChatMessageView({
+  messageId,
   role,
   text,
   streaming = false,
@@ -21,8 +23,11 @@ export const ChatMessageView = memo(function ChatMessageView({
   onRegenerate,
   onEdit,
   onSaveToNote,
+  onSaveMessage,
   anchor,
 }: {
+  /** Stable identifier enabling referentially stable callbacks without defeating React.memo. */
+  messageId?: string;
   role: 'user' | 'assistant';
   text: string;
   /** Keep the hot path cheap while the engine is still sending deltas. */
@@ -39,11 +44,13 @@ export const ChatMessageView = memo(function ChatMessageView({
   onEdit?: () => void;
   /** Append this assistant answer into the active paper note. */
   onSaveToNote?: () => void;
+  /** Stable callback alternative to `onSaveToNote` keyed by `messageId`. */
+  onSaveMessage?: (id: string) => void;
   /** The element id the conversation rail scrolls to. */
   anchor?: string;
 }) {
   usePreferences();
-  const displayedText = useDeferredValue(text);
+  const displayedText = useSmoothStream(text, streaming);
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
   const copying = useRef(false);
   const mounted = useRef(true);
@@ -72,6 +79,7 @@ export const ChatMessageView = memo(function ChatMessageView({
     }
   }
 
+  const canSaveToNote = Boolean(onSaveToNote || (onSaveMessage && messageId));
   const feedback =
     copyState === 'copied' ? t('已复制') : copyState === 'error' ? t('复制失败，请重试') : '';
   return (
@@ -80,6 +88,7 @@ export const ChatMessageView = memo(function ChatMessageView({
       className={`sf-chat-message sf-chat-${role}`}
       aria-label={role === 'user' ? t('用户消息') : t('助手消息')}
       data-copy-state={copyState}
+      data-streaming={streaming ? 'true' : undefined}
     >
       {skills.length ? (
         <div className="sf-ai-message-skills" aria-label={t('本轮技能')}>
@@ -116,10 +125,11 @@ export const ChatMessageView = memo(function ChatMessageView({
       <Markdown
         onLink={onOpenLink}
         rich={role === 'assistant'}
+        streaming={streaming}
         onOpenFile={onOpenFile}
         loadImage={loadImage}
       >
-        {streaming ? displayedText : text}
+        {displayedText}
       </Markdown>
       <div className="sf-message-actions">
         <Button
@@ -136,7 +146,7 @@ export const ChatMessageView = memo(function ChatMessageView({
             labels={{ idle: <Copy size={13} />, copied: <Check size={13} /> }}
           />
         </Button>
-        {onSaveToNote && role === 'assistant' && !streaming ? (
+        {canSaveToNote && role === 'assistant' && !streaming ? (
           <Button
             variant="ghost"
             size="sm"
@@ -144,7 +154,10 @@ export const ChatMessageView = memo(function ChatMessageView({
             type="button"
             aria-label={t('存入论文笔记')}
             tooltip={t('存入当前论文笔记')}
-            onClick={onSaveToNote}
+            onClick={() => {
+              if (onSaveToNote) onSaveToNote();
+              else if (onSaveMessage && messageId) onSaveMessage(messageId);
+            }}
           >
             <NotebookPen size={13} />
           </Button>

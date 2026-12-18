@@ -10,7 +10,15 @@ import type { WorkspaceBackend } from '../../platform/desktop';
 import type { ResearchBackend } from '../../platform/research';
 import type { LibraryBackend, LibraryScan } from '../../platform/library';
 import { browserCommand } from '../../platform/browser-pane';
-import { emptyLocalSession, openLocalPdf, closeLocalTab, paperNote } from './local-session';
+import {
+  emptyLocalSession,
+  openLocalPdf,
+  closeLocalTab,
+  closeLocalNote,
+  selectLocalTab,
+  paperNote,
+} from './local-session';
+import { translationTab } from '../translation';
 import { getFileRuntime } from '../../editor/sessions';
 import { noteFiles } from '../../platform/library';
 import type { WorkContext } from '../../domain/context';
@@ -824,4 +832,85 @@ it('says "松开导入" over the page while files are dragged in, and imports wi
   expect(overlay.getAttribute('data-open')).toBe('false');
   await waitFor(() => expect(library.importFile).toHaveBeenCalledWith(project.id, '', file));
   expect(await screen.findByText('已导入 1 个文件')).toBeTruthy();
+});
+
+it('closes note tabs to the adjacent tab and auto-syncs right-pane translations when switching papers', () => {
+  let s = emptyLocalSession();
+  s = openLocalPdf(s, 'a', 'a.pdf');
+  s = openLocalPdf(s, 'b', 'b.pdf');
+  s = {
+    ...s,
+    notes: [translationTab('a'), translationTab('b'), 'a'],
+    activeNote: translationTab('a'),
+    showNotes: true,
+  };
+  // Closing the first note tab must activate the adjacent second tab (translationTab('b')), not the last ('a').
+  const afterClose = closeLocalNote(s, translationTab('a'));
+  expect(afterClose.activeNote).toBe(translationTab('b'));
+
+  // Switching the left paper tab while a translation is active on the right auto-switches the right pane to that paper's translation.
+  const synced = selectLocalTab(afterClose, 'pdf:a');
+  expect(synced.active).toBe('pdf:a');
+  expect(synced.activeNote).toBe(translationTab('a'));
+  expect(synced.notes).toContain(translationTab('a'));
+});
+
+it('supports tab context menu close-others, Ctrl+W close, Ctrl+Shift+T reopen, and keeps Ctrl+F for the active PDF', async () => {
+  const { Host, user } = await fixture();
+  const findSpy = vi.fn();
+  const onFind = (event: Event) => findSpy((event as CustomEvent).detail);
+  window.addEventListener('capsio-pdf-find', onFind);
+  try {
+    render(<Host />);
+    await user.click(await screen.findByRole('treeitem', { name: 'a.pdf' }));
+    await user.click(screen.getByRole('treeitem', { name: 'b.pdf' }));
+    const tablist = screen.getByRole('tablist', { name: '文献标签页' });
+    expect(within(tablist).getByRole('tab', { name: 'a.pdf' })).toBeTruthy();
+    expect(within(tablist).getByRole('tab', { name: 'b.pdf' })).toBeTruthy();
+
+    // Right-click a.pdf tab -> Close others keeps only a.pdf.
+    fireEvent.contextMenu(within(tablist).getByRole('tab', { name: 'a.pdf' }), {
+      clientX: 120,
+      clientY: 20,
+    });
+    await user.click(await screen.findByRole('menuitem', { name: '关闭其他标签' }));
+    expect(within(tablist).queryByRole('tab', { name: 'b.pdf' })).toBeNull();
+    expect(within(tablist).getByRole('tab', { name: 'a.pdf' })).toBeTruthy();
+
+    // Ctrl+Shift+T reopens b.pdf.
+    fireEvent.keyDown(within(tablist).getByRole('tab', { name: 'a.pdf' }), {
+      key: 'T',
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    expect(within(tablist).getByRole('tab', { name: 'b.pdf' })).toBeTruthy();
+
+    // Pressing Ctrl+F on the active PDF tab dispatches in-document find instead of opening sidebar search.
+    fireEvent.keyDown(within(tablist).getByRole('tab', { name: 'b.pdf' }), {
+      key: 'f',
+      ctrlKey: true,
+    });
+    expect(findSpy).toHaveBeenCalledWith({ assetId: 'b' });
+    expect(screen.queryByRole('textbox', { name: '搜索文献' })).toBeNull();
+
+    // Ctrl+Shift+F still opens library search even while viewing a PDF.
+    fireEvent.keyDown(within(tablist).getByRole('tab', { name: 'b.pdf' }), {
+      key: 'F',
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    expect(screen.getByRole('textbox', { name: '搜索文献' })).toBeTruthy();
+
+    // Ctrl+W closes the active tab (b.pdf) and selects adjacent a.pdf.
+    fireEvent.keyDown(within(tablist).getByRole('tab', { name: 'b.pdf' }), {
+      key: 'w',
+      ctrlKey: true,
+    });
+    expect(within(tablist).queryByRole('tab', { name: 'b.pdf' })).toBeNull();
+    expect(within(tablist).getByRole('tab', { name: 'a.pdf' }).getAttribute('aria-selected')).toBe(
+      'true',
+    );
+  } finally {
+    window.removeEventListener('capsio-pdf-find', onFind);
+  }
 });

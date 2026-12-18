@@ -56,13 +56,35 @@ export function DocumentTabs({
   const add = useRef<HTMLButtonElement>(null);
   const dragged = useRef(false);
   const reordered = useRef(false);
+  const prevActiveId = useRef<string | null>(null);
+  const prevCount = useRef(tabs.length);
   const [drag, setDrag] = useState<{ id: string; dx: number; to: number } | null>(null);
+  const [lockedWidth, setLockedWidth] = useState<number | null>(null);
   const [overflow, setOverflow] = useState({ start: false, end: false });
   const [allMenu, setAllMenu] = useState<MenuAnchor | null>(null);
 
+  // Release Chrome-style close-width lock whenever tabs grow or no closable tabs remain.
+  useEffect(() => {
+    const closable = tabs.filter((tab) => !tab.pinned).length;
+    if (tabs.length > prevCount.current || closable === 0) setLockedWidth(null);
+    prevCount.current = tabs.length;
+  }, [tabs]);
+
+  useEffect(() => {
+    if (lockedWidth === null) return;
+    const release = () => setLockedWidth(null);
+    window.addEventListener('resize', release);
+    return () => window.removeEventListener('resize', release);
+  }, [lockedWidth]);
+
+  // Only scroll when the active tab actually changes; closing a background tab must never
+  // yank the tab bar back to the active tab.
   useEffect(() => {
     const selected = activeId ? refs.current.get(activeId) : undefined;
-    selected?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    if (activeId && activeId !== prevActiveId.current) {
+      selected?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }
+    prevActiveId.current = activeId;
     if (focusPending.current) {
       (selected ?? add.current)?.focus({ preventScroll: true });
       focusPending.current = false;
@@ -97,7 +119,8 @@ export function DocumentTabs({
     mounted.current = true;
   });
 
-  // Fade the edges and offer a list of every tab once they no longer fit.
+  // Fade the edges, offer a list of every tab once they no longer fit, and map vertical wheel
+  // movement to horizontal scrolling on the tab strip.
   useEffect(() => {
     const element = list.current;
     if (!element) return;
@@ -106,15 +129,29 @@ export function DocumentTabs({
         start: element.scrollLeft > 1,
         end: element.scrollLeft + element.clientWidth < element.scrollWidth - 1,
       });
+    const onWheel = (event: WheelEvent) => {
+      if (element.scrollWidth <= element.clientWidth + 1) return;
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX) || event.deltaY === 0) return;
+      element.scrollLeft += event.deltaY;
+      event.preventDefault();
+    };
     measure();
     element.addEventListener('scroll', measure, { passive: true });
+    element.addEventListener('wheel', onWheel, { passive: false });
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     observer?.observe(element);
     return () => {
       element.removeEventListener('scroll', measure);
+      element.removeEventListener('wheel', onWheel);
       observer?.disconnect();
     };
-  }, [tabs.length]);
+  }, [tabs.length, lockedWidth]);
+
+  /** Lock current closable tab width while pointer stays on the strip (Chrome-style rapid close). */
+  function lockWidthForClose(tabId: string) {
+    const rect = cards.current.get(tabId)?.getBoundingClientRect();
+    if (rect && rect.width > 0) setLockedWidth(Math.round(rect.width));
+  }
 
   /** Stable per tab, so the cleanup runs only when that tab leaves: it fades out in place. */
   /** Stable per tab, so a re-render does not detach and attach it again. */
@@ -146,6 +183,7 @@ export function DocumentTabs({
       if (!active && Math.abs(dx) < DRAG_START) return;
       if (!active) {
         active = true;
+        setLockedWidth(null);
         target.setPointerCapture(pointer);
       }
       // The drop slot is the gap whose neighbours straddle the pointer.
@@ -182,12 +220,17 @@ export function DocumentTabs({
   }
 
   const dropIndex = drag ? tabs.findIndex((item) => item.id === drag.id) : -1;
+  const showAllButton = overflow.start || overflow.end || tabs.length > 2;
   return (
     <div
       className="document-tabs"
       ref={strip}
       data-overflow-start={overflow.start || undefined}
       data-overflow-end={overflow.end || undefined}
+      data-width-locked={lockedWidth !== null ? 'true' : undefined}
+      onPointerLeave={() => {
+        if (lockedWidth !== null) setLockedWidth(null);
+      }}
     >
       <div
         className="document-tab-list"
@@ -195,109 +238,118 @@ export function DocumentTabs({
         role="tablist"
         aria-label={label ?? t('文献标签页')}
       >
-        {tabs.map((tab, index) => (
-          <div
-            className={`document-tab ${tab.id === activeId ? 'is-active' : ''}`}
-            key={tab.id}
-            ref={cardRef(tab.id)}
-            data-dragging={drag?.id === tab.id || undefined}
-            data-drop={
-              drag && drag.to !== dropIndex && index === drag.to
-                ? drag.to < dropIndex
-                  ? 'before'
-                  : 'after'
-                : undefined
-            }
-            style={drag?.id === tab.id ? { translate: `${drag.dx}px 0` } : undefined}
-            onPointerDown={(event) => startDrag(event, tab, index)}
-            onAuxClick={(event) => {
-              // Middle click closes, as in browsers.
-              if (event.button !== 1 || tab.pinned) return;
-              event.preventDefault();
-              onClose(tab.id);
-            }}
-            onMouseDown={(event) => {
-              if (event.button === 1) event.preventDefault();
-            }}
-          >
-            <Button
-              variant="ghost"
-              role="tab"
-              title={tab.title}
-              aria-selected={tab.id === activeId}
-              aria-controls={panelId}
-              tabIndex={tab.id === activeId ? 0 : -1}
-              data-press="off"
-              ref={(node) => {
-                if (node) refs.current.set(tab.id, node);
-                else refs.current.delete(tab.id);
-              }}
-              onClick={() => {
-                if (dragged.current) {
-                  dragged.current = false;
-                  return;
-                }
-                onSelect(tab.id);
-              }}
-              onContextMenu={
-                onContextMenu
-                  ? (event) => {
-                      event.preventDefault();
-                      onContextMenu(tab.id, { x: event.clientX, y: event.clientY });
-                    }
+        {tabs.map((tab, index) => {
+          const tabStyle = {
+            ...(lockedWidth !== null && !tab.pinned
+              ? { width: `${lockedWidth}px`, flexBasis: `${lockedWidth}px`, flexShrink: 0 }
+              : null),
+            ...(drag?.id === tab.id ? { translate: `${drag.dx}px 0` } : null),
+          };
+          return (
+            <div
+              className={`document-tab${tab.id === activeId ? ' is-active' : ''}${tab.pinned ? ' is-pinned' : ''}`}
+              key={tab.id}
+              ref={cardRef(tab.id)}
+              data-dragging={drag?.id === tab.id || undefined}
+              data-drop={
+                drag && drag.to !== dropIndex && index === drag.to
+                  ? drag.to < dropIndex
+                    ? 'before'
+                    : 'after'
                   : undefined
               }
-              onKeyDown={(event) => {
-                if (
-                  onContextMenu &&
-                  (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))
-                ) {
-                  event.preventDefault();
-                  const bounds = event.currentTarget.getBoundingClientRect();
-                  onContextMenu(tab.id, { x: bounds.left, y: bounds.bottom });
-                  return;
-                }
-                let target: string | undefined;
-                if (event.key === 'ArrowRight') target = tabs[(index + 1) % tabs.length]?.id;
-                else if (event.key === 'ArrowLeft')
-                  target = tabs[(index + tabs.length - 1) % tabs.length]?.id;
-                else if (event.key === 'Home') target = tabs[0]?.id;
-                else if (event.key === 'End') target = tabs.at(-1)?.id;
-                else if (event.key === 'Delete' && !tab.pinned) {
-                  event.preventDefault();
-                  focusPending.current = true;
-                  onClose(tab.id);
-                  return;
-                }
-                if (target) {
-                  event.preventDefault();
-                  refs.current.get(target)?.focus();
-                  onSelect(target);
-                }
+              style={Object.keys(tabStyle).length ? tabStyle : undefined}
+              onPointerDown={(event) => startDrag(event, tab, index)}
+              onAuxClick={(event) => {
+                // Middle click closes, as in browsers.
+                if (event.button !== 1 || tab.pinned) return;
+                event.preventDefault();
+                lockWidthForClose(tab.id);
+                onClose(tab.id);
+              }}
+              onMouseDown={(event) => {
+                if (event.button === 1) event.preventDefault();
               }}
             >
-              {tab.icon ?? <FileText size={14} />}
-              <span>{tab.title}</span>
-            </Button>
-            {tab.pinned ? null : (
               <Button
                 variant="ghost"
-                iconOnly
-                tabIndex={-1}
-                data-tab-close
-                aria-label={t('关闭 {name}', { name: tab.title })}
+                role="tab"
+                title={tab.title}
+                aria-selected={tab.id === activeId}
+                aria-controls={panelId}
+                tabIndex={tab.id === activeId ? 0 : -1}
+                data-press="off"
+                ref={(node) => {
+                  if (node) refs.current.set(tab.id, node);
+                  else refs.current.delete(tab.id);
+                }}
                 onClick={() => {
-                  focusPending.current = true;
-                  onClose(tab.id);
+                  if (dragged.current) {
+                    dragged.current = false;
+                    return;
+                  }
+                  onSelect(tab.id);
+                }}
+                onContextMenu={
+                  onContextMenu
+                    ? (event) => {
+                        event.preventDefault();
+                        onContextMenu(tab.id, { x: event.clientX, y: event.clientY });
+                      }
+                    : undefined
+                }
+                onKeyDown={(event) => {
+                  if (
+                    onContextMenu &&
+                    (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))
+                  ) {
+                    event.preventDefault();
+                    const bounds = event.currentTarget.getBoundingClientRect();
+                    onContextMenu(tab.id, { x: bounds.left, y: bounds.bottom });
+                    return;
+                  }
+                  let target: string | undefined;
+                  if (event.key === 'ArrowRight') target = tabs[(index + 1) % tabs.length]?.id;
+                  else if (event.key === 'ArrowLeft')
+                    target = tabs[(index + tabs.length - 1) % tabs.length]?.id;
+                  else if (event.key === 'Home') target = tabs[0]?.id;
+                  else if (event.key === 'End') target = tabs.at(-1)?.id;
+                  else if (event.key === 'Delete' && !tab.pinned) {
+                    event.preventDefault();
+                    focusPending.current = true;
+                    onClose(tab.id);
+                    return;
+                  }
+                  if (target) {
+                    event.preventDefault();
+                    refs.current.get(target)?.focus();
+                    onSelect(target);
+                  }
                 }}
               >
-                <X size={12} />
+                {tab.icon ?? <FileText size={14} />}
+                <span>{tab.title}</span>
               </Button>
-            )}
-          </div>
-        ))}
+              {tab.pinned ? null : (
+                <Button
+                  variant="ghost"
+                  iconOnly
+                  tabIndex={-1}
+                  data-tab-close
+                  aria-label={t('关闭 {name}', { name: tab.title })}
+                  onClick={() => {
+                    lockWidthForClose(tab.id);
+                    onClose(tab.id);
+                  }}
+                >
+                  <X size={12} />
+                </Button>
+              )}
+            </div>
+          );
+        })}
       </div>
-      {overflow.start || overflow.end ? (
+      {showAllButton ? (
         <Button
           variant="ghost"
           iconOnly

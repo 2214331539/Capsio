@@ -163,4 +163,68 @@ describe('shared Yita / sidebar conversation', () => {
     expect(new TextEncoder().encode(JSON.stringify(snapshot)).length).toBeLessThan(2 * 1024 * 1024);
     expect(asConversation(f.store.getState().data!.sessions[0]).messages).toHaveLength(110);
   });
+
+  it('uses the official Capsio model token for follow-up questions instead of demanding a local API key', async () => {
+    const f = await fixture();
+    await f.store.getState().update((data) => {
+      data.sessions[0].modelSelection = {
+        profileId: 'official',
+        settings: {
+          serviceId: 'capsio',
+          provider: 'openai',
+          endpoint: 'https://old.invalid/v1',
+          model: 'deepseek-flash',
+        },
+      };
+    });
+    vi.mocked(f.credentials.load).mockResolvedValue(null);
+    const official = {
+      modelToken: vi.fn(async () => 'official-device-token'),
+      status: vi.fn(async () => ({ endpoint: 'https://capsio.cloud/v1' })),
+    };
+    await translationConversation(
+      f.store,
+      f.backend,
+      'p1',
+      {
+        id: crypto.randomUUID(),
+        conversationId: f.id,
+        op: 'send',
+        question: '官方模型追问',
+        source: 'Original passage',
+        translation: '译文',
+        explanation: '',
+      },
+      f.open,
+      f.credentials,
+      official,
+    );
+    expect(official.modelToken).toHaveBeenCalledOnce();
+    expect(f.credentials.load).not.toHaveBeenCalled();
+    expect(f.backend.streamAI).toHaveBeenCalledWith(
+      expect.objectContaining({
+        endpoint: 'https://capsio.cloud/v1',
+        apiKey: 'official-device-token',
+        model: 'deepseek-flash',
+      }),
+      expect.any(Function),
+    );
+  });
+
+  it('gives an actionable hint instead of a missing-key error for ChatGPT OAuth follow-ups', async () => {
+    const f = await fixture();
+    await f.store.getState().update((data) => {
+      data.sessions[0].modelSelection = {
+        profileId: 'chatgpt',
+        settings: {
+          serviceId: 'chatgpt',
+          provider: 'chatgpt',
+          endpoint: 'https://chatgpt.com',
+          model: 'gpt-5.4',
+        },
+      };
+    });
+    await expect(f.call('send', '追问')).rejects.toThrow('侧边栏');
+    expect(f.backend.streamAI).not.toHaveBeenCalled();
+  });
 });

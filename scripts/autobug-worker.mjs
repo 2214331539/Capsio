@@ -113,20 +113,46 @@ function buildSanitizedChildEnv() {
   return clean;
 }
 
+const SHELL_META_RE = /[&|<>^%\r\n]/;
+
 function runCommandSync(cmd, args, cwd) {
-  const isWin = process.platform === 'win32';
-  const proc = isWin
-    ? spawnSync('cmd.exe', ['/d', '/c', cmd, ...args], {
-        cwd,
-        encoding: 'utf8',
-        maxBuffer: 16 * 1024 * 1024,
-      })
-    : spawnSync(cmd, args, { cwd, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  // Always try direct execution without a shell first (works natively on Windows for git/gh/cargo
+  // .exe binaries and avoids cmd.exe metacharacter injection completely).
+  const direct = spawnSync(cmd, args, {
+    cwd,
+    encoding: 'utf8',
+    shell: false,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  if (direct.error?.code === 'ENOENT' && process.platform === 'win32') {
+    // Only fall back to cmd.exe for .cmd/.bat shims (e.g. pnpm.cmd) when every argument is free
+    // of cmd.exe shell metacharacters.
+    if (SHELL_META_RE.test(cmd) || args.some((arg) => SHELL_META_RE.test(String(arg)))) {
+      return {
+        ok: false,
+        code: -1,
+        stdout: '',
+        stderr: `Refused to pass shell metacharacters through cmd.exe for ${cmd}`,
+      };
+    }
+    const viaCmd = spawnSync('cmd.exe', ['/d', '/c', cmd, ...args], {
+      cwd,
+      encoding: 'utf8',
+      shell: false,
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    return {
+      ok: viaCmd.status === 0,
+      code: viaCmd.status ?? -1,
+      stdout: viaCmd.stdout ?? '',
+      stderr: viaCmd.stderr ?? '',
+    };
+  }
   return {
-    ok: proc.status === 0,
-    code: proc.status ?? -1,
-    stdout: proc.stdout ?? '',
-    stderr: proc.stderr ?? '',
+    ok: direct.status === 0,
+    code: direct.status ?? -1,
+    stdout: direct.stdout ?? '',
+    stderr: direct.stderr ?? '',
   };
 }
 
@@ -246,15 +272,31 @@ function buildRepairPrompt({ issue, events, run, policy, worktreePath }) {
 function runCliAgent({ bin, args, prompt, cwd, timeoutMs, onLog }) {
   return new Promise((resolve) => {
     const isWin = process.platform === 'win32';
-    const child = isWin
+    // Try direct execution first; only fall back to cmd.exe for .cmd npm shims with static args.
+    const needsCmdShim =
+      isWin &&
+      !/\.exe$/i.test(bin) &&
+      spawnSync(bin, ['--version'], { cwd, shell: false }).error?.code === 'ENOENT';
+    if (needsCmdShim && (SHELL_META_RE.test(bin) || args.some((a) => SHELL_META_RE.test(String(a))))) {
+      resolve({
+        success: false,
+        exitCode: -1,
+        redCheckObserved: false,
+        summary: `Refused unsafe cmd.exe invocation for ${bin}`,
+      });
+      return;
+    }
+    const child = needsCmdShim
       ? spawn('cmd.exe', ['/d', '/c', bin, ...args], {
           cwd,
           env: buildSanitizedChildEnv(),
+          shell: false,
           stdio: ['pipe', 'pipe', 'pipe'],
         })
       : spawn(bin, args, {
           cwd,
           env: buildSanitizedChildEnv(),
+          shell: false,
           stdio: ['pipe', 'pipe', 'pipe'],
         });
 
@@ -555,25 +597,36 @@ async function executeJob({ server, token, job, config, hasGh }) {
           diff.diffStat,
           '```',
         ].join('\n');
-        const ghRes = runCommandSync(
-          'gh',
-          [
-            'pr',
-            'create',
-            '--repo',
-            config.githubRepo,
-            '--base',
-            config.defaultBranch,
-            '--head',
-            branchName,
-            '--title',
-            `[AutoBug] ${issue.title.slice(0, 96)}`,
-            '--body',
-            prBody,
-            '--draft',
-          ],
-          worktreePath,
-        );
+        const safePrTitle = `[AutoBug] ${String(issue.title ?? '')
+          .replace(/[\r\n&|<>^%`"]/g, ' ')
+          .trim()
+          .slice(0, 96)}`;
+        const bodyFile = path.join(os.tmpdir(), `capsio-autobug-pr-${run.id}.md`);
+        fs.writeFileSync(bodyFile, prBody, 'utf8');
+        let ghRes;
+        try {
+          ghRes = runCommandSync(
+            'gh',
+            [
+              'pr',
+              'create',
+              '--repo',
+              config.githubRepo,
+              '--base',
+              config.defaultBranch,
+              '--head',
+              branchName,
+              '--title',
+              safePrTitle,
+              '--body-file',
+              bodyFile,
+              '--draft',
+            ],
+            worktreePath,
+          );
+        } finally {
+          fs.rmSync(bodyFile, { force: true });
+        }
         if (ghRes.ok) {
           prUrl = ghRes.stdout.trim().split(/\r?\n/).pop() || '';
           log('info', `Opened GitHub Draft PR: ${prUrl}`);

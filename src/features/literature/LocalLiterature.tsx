@@ -53,10 +53,14 @@ import {
   LiteratureMenus,
   type LiteratureDialog,
   type LiteratureMenuState,
+  type LiteratureTabMenu,
   type MoveMenuState,
 } from './LiteratureMenus';
 import {
+  closeLocalNote,
   closeLocalTab,
+  closeOtherLocalTabs,
+  closeRightLocalTabs,
   emptyLocalSession,
   notesDirty,
   notesPending,
@@ -65,6 +69,7 @@ import {
   paperNote,
   readLocalSession,
   saveLocalSession,
+  type LocalTab,
 } from './local-session';
 import { useBrowserTabs } from './useBrowserTabs';
 import { useLibraryMutations } from './useLibraryMutations';
@@ -173,6 +178,8 @@ export function LocalLiterature({
   // Files are being dragged over the page from outside.
   const [pageDrag, setPageDrag] = useState(false);
   const [menu, setMenu] = useState<LiteratureMenuState>(null);
+  const closedTabs = useRef<LocalTab[]>([]);
+  const [closedCount, setClosedCount] = useState(0);
   // Where the batch bar's folder list opens.
   const [moveMenu, setMoveMenu] = useState<MoveMenuState>(null);
   // A folder or file being named in place in the tree (VS Code style), not a dialog; `id` is
@@ -485,10 +492,55 @@ export function LocalLiterature({
   async function newWeb() {
     await run(openWebTab);
   }
+  function rememberClosed(tabs: LocalTab[]) {
+    const restorable = tabs.filter((tab) => tab.kind !== 'web');
+    if (!restorable.length) return;
+    closedTabs.current = [...closedTabs.current, ...restorable].slice(-15);
+    setClosedCount(closedTabs.current.length);
+  }
   async function closeTab(id: string) {
-    const tab = session.tabs.find((t) => t.id === id);
-    if (tab?.kind === 'web') await browserCommand({ op: 'close', id });
+    const tab = currentSession.current.tabs.find((t) => t.id === id);
+    if (!tab) return;
+    if (tab.kind === 'web') await browserCommand({ op: 'close', id });
+    else rememberClosed([tab]);
     setSession((s) => closeLocalTab(s, id));
+  }
+  async function closeOtherTabs(keepId: string | null) {
+    const removed = currentSession.current.tabs.filter((t) => t.id !== keepId);
+    for (const tab of removed)
+      if (tab.kind === 'web') await browserCommand({ op: 'close', id: tab.id });
+    rememberClosed(removed);
+    setSession((s) => closeOtherLocalTabs(s, keepId));
+  }
+  async function closeRightTabs(id: string | null) {
+    const tabs = currentSession.current.tabs;
+    const index = id ? tabs.findIndex((t) => t.id === id) : -1;
+    const removed = id ? (index >= 0 ? tabs.slice(index + 1) : []) : tabs;
+    for (const tab of removed)
+      if (tab.kind === 'web') await browserCommand({ op: 'close', id: tab.id });
+    rememberClosed(removed);
+    setSession((s) => closeRightLocalTabs(s, id));
+  }
+  function reopenClosedTab() {
+    while (closedTabs.current.length > 0) {
+      const next = closedTabs.current.pop()!;
+      setClosedCount(closedTabs.current.length);
+      if (next.kind === 'pdf' && next.paperId) {
+        const bound = scan.papers.find((p) => p.id === next.paperId);
+        if (!bound) continue;
+        setSession((s) => openLocalPdf(s, bound.id, filename(bound.path)));
+        return;
+      }
+      if (next.kind === 'text' && next.path) {
+        if (!scan.entries.some((e) => e.path === next.path)) continue;
+        setSession((s) => openLocalText(s, next.path!, next.title));
+        return;
+      }
+      if (next.kind === 'recommendations') {
+        openRecommendations();
+        return;
+      }
+    }
   }
   /** Shows the project's recommended papers, in their one tab. */
   function openRecommendations() {
@@ -565,26 +617,28 @@ export function LocalLiterature({
       setClipboard,
       setImportProgress,
     });
+  async function saveNoteIfNeeded(id: string) {
+    if (isTranslationTab(id)) return true;
+    const note = paperNote(library, project.id, id);
+    if (note.getSnapshot().phase === 'saving' || note.getSnapshot().phase === 'loading') return false;
+    if (note.getSnapshot().dirty && !(await note.save())) {
+      setError(note.getSnapshot().error ?? t('保存失败，请重试。'));
+      return false;
+    }
+    return !(note.getSnapshot().dirty || note.getSnapshot().phase === 'saving');
+  }
   async function closeNote(id: string) {
     // A translation saves as it goes; only notes have edits to keep.
-    if (!isTranslationTab(id)) {
-      const note = paperNote(library, project.id, id);
-      if (note.getSnapshot().phase === 'saving' || note.getSnapshot().phase === 'loading') return;
-      if (note.getSnapshot().dirty && !(await note.save())) {
-        setError(note.getSnapshot().error ?? t('保存失败，请重试。'));
-        return;
-      }
-      if (note.getSnapshot().dirty || note.getSnapshot().phase === 'saving') return;
+    if (!(await saveNoteIfNeeded(id))) return;
+    setSession((s) => closeLocalNote(s, id));
+  }
+  async function closeNotesBatch(ids: string[]) {
+    const closable: string[] = [];
+    for (const id of ids) {
+      if (await saveNoteIfNeeded(id)) closable.push(id);
     }
-    setSession((s) => {
-      const notes = s.notes.filter((n) => n !== id);
-      return {
-        ...s,
-        notes,
-        activeNote: s.activeNote === id ? (notes.at(-1) ?? null) : s.activeNote,
-        showNotes: notes.length > 0,
-      };
-    });
+    if (!closable.length) return;
+    setSession((s) => closable.reduce((acc, id) => closeLocalNote(acc, id), s));
   }
   const reader = useMemo<PdfBackend>(
     () => ({ readPdf: (id) => library.pdf(project.id, id) }),
@@ -622,14 +676,42 @@ export function LocalLiterature({
   const selectedBundle = (path: string) =>
     resolveTransferPaths(scan, selectedPaths.has(path) ? selectedPaths : [path]);
   const binding = scan.papers.find((p) => p.path === target || p.notePath === target);
-  async function showMenu(path: string, x: number, y: number) {
+  async function showMenu(path: string, x: number, y: number, tab?: LiteratureTabMenu) {
     await hideBrowsers();
-    setSelected(path);
-    if (!selectedPaths.has(path)) setSelectedPaths(new Set(path ? [path] : []));
+    if (path) {
+      setSelected(path);
+      if (!selectedPaths.has(path)) setSelectedPaths(new Set([path]));
+    }
     setMenu({
       path,
       x: Math.min(x, window.innerWidth - 215),
       y: Math.min(y, window.innerHeight - 360),
+      tab,
+    });
+  }
+  function showTabMenu(id: string, x: number, y: number) {
+    const pinned = id === '__library__';
+    const index = session.tabs.findIndex((t) => t.id === id);
+    const tab = index >= 0 ? session.tabs[index] : undefined;
+    const path = tab?.paperId
+      ? (scan.papers.find((p) => p.id === tab.paperId)?.path ?? '')
+      : (tab?.path ?? '');
+    void showMenu(path, x, y, {
+      pane: 'main',
+      id,
+      pinned,
+      hasOthers: pinned ? session.tabs.length > 0 : session.tabs.length > 1,
+      hasRight: pinned ? session.tabs.length > 0 : index >= 0 && index < session.tabs.length - 1,
+    });
+  }
+  function showNoteTabMenu(id: string, x: number, y: number) {
+    const index = session.notes.indexOf(id);
+    void showMenu('', x, y, {
+      pane: 'note',
+      id,
+      pinned: false,
+      hasOthers: session.notes.length > 1,
+      hasRight: index >= 0 && index < session.notes.length - 1,
     });
   }
   function openMoveDialog(path = target) {
@@ -872,10 +954,45 @@ export function LocalLiterature({
       className="literature-studio local-library"
       ref={host}
       onKeyDown={(e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+        const key = e.key.toLowerCase();
+        const eventTarget = e.target as Element | null;
+        if (key === 'f') {
+          if (e.shiftKey) {
+            e.preventDefault();
+            setSearchOpen(true);
+            requestAnimationFrame(() => search.current?.focus());
+            return;
+          }
+          // Let PDF reader or note pane handle in-document Ctrl+F; only open library search
+          // when focus is in the sidebar/library table or no PDF is currently open.
+          if (eventTarget?.closest('.pdf-reader, .local-note-body')) return;
+          if (
+            paper &&
+            active?.kind === 'pdf' &&
+            !eventTarget?.closest('.literature-sidebar, .library-table')
+          ) {
+            e.preventDefault();
+            emit('capsio-pdf-find', { assetId: paper.id });
+            return;
+          }
           e.preventDefault();
           setSearchOpen(true);
           requestAnimationFrame(() => search.current?.focus());
+          return;
+        }
+        if (eventTarget?.closest('[role="dialog"]')) return;
+        if (key === 'w' && !e.shiftKey) {
+          if (eventTarget?.closest('.local-note-group') && session.activeNote) {
+            e.preventDefault();
+            void closeNote(session.activeNote);
+          } else if (active) {
+            e.preventDefault();
+            void closeTab(active.id).catch((err) => setError(errorMessage(err)));
+          }
+        } else if (key === 't' && e.shiftKey && closedTabs.current.length > 0) {
+          e.preventDefault();
+          reopenClosedTab();
         }
       }}
       onDragOver={(e) => {
@@ -955,6 +1072,8 @@ export function LocalLiterature({
           area={area}
           noteMax={noteMax}
           onShowMenu={(path, x, y) => void showMenu(path, x, y)}
+          onShowTabMenu={showTabMenu}
+          onShowNoteTabMenu={showNoteTabMenu}
           onCloseTab={(id) => void closeTab(id).catch((e) => setError(errorMessage(e)))}
           onNewWeb={() => void newWeb()}
           onOpenAddedPaper={(id) => void openAddedPaper(id).catch((e) => setError(errorMessage(e)))}
@@ -1022,6 +1141,7 @@ export function LocalLiterature({
         dialog={dialog}
         pageDrag={pageDrag}
         droppingInto={droppingInto}
+        canReopenTab={closedCount > 0}
         onCloseMoveMenu={() => setMoveMenu(null)}
         onMoveBatchTo={(folder) => void transferMany(batch, folder, false)}
         onMoveDialogTo={(paths, folder) => {
@@ -1039,6 +1159,26 @@ export function LocalLiterature({
           return ok ? path : null;
         }}
         onCloseMenu={() => setMenu(null)}
+        onTabClose={(tab) => {
+          if (tab.pane === 'note') void closeNote(tab.id);
+          else if (!tab.pinned) void closeTab(tab.id).catch((e) => setError(errorMessage(e)));
+        }}
+        onTabCloseOthers={(tab) => {
+          if (tab.pane === 'note') {
+            void closeNotesBatch(session.notes.filter((n) => n !== tab.id));
+          } else {
+            void closeOtherTabs(tab.pinned ? null : tab.id).catch((e) => setError(errorMessage(e)));
+          }
+        }}
+        onTabCloseRight={(tab) => {
+          if (tab.pane === 'note') {
+            const idx = session.notes.indexOf(tab.id);
+            if (idx >= 0) void closeNotesBatch(session.notes.slice(idx + 1));
+          } else {
+            void closeRightTabs(tab.pinned ? null : tab.id).catch((e) => setError(errorMessage(e)));
+          }
+        }}
+        onReopenClosedTab={reopenClosedTab}
         onStartFolder={startFolder}
         onStartRename={() => startRename()}
         onCutTarget={() => {

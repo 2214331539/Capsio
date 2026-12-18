@@ -24,6 +24,9 @@ export function readConfig(env = process.env) {
     // True behind Nginx, so per-address limits see the client instead of the proxy.
     trustProxy: optional(env, 'TRUST_PROXY').toLowerCase() === 'true',
     databaseUrl: optional(env, 'DATABASE_URL'),
+    dbPoolMax: integer(env.PG_POOL_MAX, 25, 2, 200),
+    dbConnectionTimeoutMs: integer(env.PG_CONNECTION_TIMEOUT_MS, 5_000, 500, 60_000),
+    dbStatementTimeoutMs: integer(env.PG_STATEMENT_TIMEOUT_MS, 30_000, 1_000, 300_000),
     jwtSecret: optional(env, 'JWT_SECRET'),
     // Encrypts channel keys in the database; derived from JWT_SECRET when unset.
     modelKeySecret: optional(env, 'MODEL_KEY_SECRET'),
@@ -84,6 +87,7 @@ export function readConfig(env = process.env) {
       provider: optional(env, 'OFFICIAL_MODEL_PROVIDER') || 'openai',
       models: officialModels,
       maxBodyBytes: integer(env.MAX_MODEL_BODY_BYTES, 4_194_304, 16_384, 16_777_216),
+      upstreamTimeoutMs: integer(env.UPSTREAM_TIMEOUT_MS, 180_000, 5_000, 600_000),
       // Optional comma-separated host allowlist for model channels (e.g. api.deepseek.com).
       allowedChannelHosts: optional(env, 'CHANNEL_ALLOWED_HOSTS')
         .split(',')

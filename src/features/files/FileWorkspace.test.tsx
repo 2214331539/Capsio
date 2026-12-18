@@ -290,3 +290,41 @@ it('requires explicit discard before a reread replaces an unsaved buffer', async
     (screen.getByRole('textbox', { name: '编辑 paper.md' }) as HTMLTextAreaElement).value,
   ).toBe('External revision');
 });
+
+it('selects the adjacent tab instead of jumping to the last tab when closing an active file', async () => {
+  const props = setup();
+  const user = userEvent.setup();
+  const onActivePathChange = vi.fn();
+  const view = render(
+    <WorkspaceStoreProvider store={props.store}>
+      <FileWorkspace {...props} activePath="a.md" onActivePathChange={onActivePathChange} />
+    </WorkspaceStoreProvider>,
+  );
+  await screen.findByRole('textbox', { name: '编辑 a.md' });
+  view.rerender(
+    <WorkspaceStoreProvider store={props.store}>
+      <FileWorkspace {...props} activePath="b.md" onActivePathChange={onActivePathChange} />
+    </WorkspaceStoreProvider>,
+  );
+  await screen.findByRole('textbox', { name: '编辑 b.md' });
+  view.rerender(
+    <WorkspaceStoreProvider store={props.store}>
+      <FileWorkspace {...props} activePath="c.md" onActivePathChange={onActivePathChange} />
+    </WorkspaceStoreProvider>,
+  );
+  await screen.findByRole('textbox', { name: '编辑 c.md' });
+  view.rerender(
+    <WorkspaceStoreProvider store={props.store}>
+      <FileWorkspace {...props} activePath="a.md" onActivePathChange={onActivePathChange} />
+    </WorkspaceStoreProvider>,
+  );
+  // Tabs are [a.md, b.md, c.md], active is a.md. Closing a.md must focus adjacent b.md, not c.md.
+  await user.click(screen.getByRole('button', { name: '关闭 a.md' }));
+  expect(onActivePathChange).toHaveBeenLastCalledWith('b.md');
+  // Middle-click closes an inactive tab without changing active.
+  fireEvent(
+    screen.getByRole('tab', { name: 'c.md' }).parentElement!,
+    new MouseEvent('auxclick', { bubbles: true, button: 1 }),
+  );
+  expect(screen.queryByRole('tab', { name: 'c.md' })).toBeNull();
+});

@@ -16,12 +16,14 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
+import java.util.concurrent.Executors
 import kotlin.math.ceil
 
 class MainActivity : TauriActivity() {
   private var webViewRef: WebView? = null
   private var safeTopDp: Int = 0
   private var safeBottomDp: Int = 0
+  private val ioExecutor = Executors.newSingleThreadExecutor()
 
   companion object {
     private const val MAX_SHARED_PDF_BYTES = 150L * 1024L * 1024L
@@ -62,6 +64,12 @@ class MainActivity : TauriActivity() {
     webView.postDelayed({ refreshSafeInsets() }, 300)
     webView.postDelayed({ refreshSafeInsets() }, 1000)
     webView.postDelayed({ refreshSafeInsets() }, 2000)
+  }
+
+  override fun onDestroy() {
+    webViewRef = null
+    ioExecutor.shutdown()
+    super.onDestroy()
   }
 
   private fun observeSystemInsets() {
@@ -152,46 +160,56 @@ class MainActivity : TauriActivity() {
   }
 
   private fun stageSharedPdf(uri: Uri, subject: String?) {
-    try {
-      val dir = File(filesDir, "pending-shares").apply { mkdirs() }
-      val fileId = UUID.randomUUID().toString()
-      val outFile = File(dir, "$fileId.pdf")
-      var total = 0L
-      val opened = contentResolver.openInputStream(uri) ?: return
-      opened.use { input ->
-        FileOutputStream(outFile).use { output ->
-          val buffer = ByteArray(64 * 1024)
-          while (true) {
-            val read = input.read(buffer)
-            if (read <= 0) break
-            total += read
-            if (total > MAX_SHARED_PDF_BYTES) {
-              outFile.delete()
-              return
+    // Open the URI input stream and display name while the intent grant is active on the UI
+    // thread, then offload the potentially multi-100MB byte copy to a background thread to avoid ANR.
+    val opened = try {
+      contentResolver.openInputStream(uri)
+    } catch (_: Exception) {
+      null
+    } ?: return
+    val displayName = resolveDisplayName(uri)
+      ?: subject?.takeIf { it.isNotBlank() }?.let { "$it.pdf" }
+      ?: "shared-paper.pdf"
+    val targetFilesDir = filesDir
+
+    ioExecutor.execute {
+      try {
+        val dir = File(targetFilesDir, "pending-shares").apply { mkdirs() }
+        val fileId = UUID.randomUUID().toString()
+        val outFile = File(dir, "$fileId.pdf")
+        var total = 0L
+        opened.use { input ->
+          FileOutputStream(outFile).use { output ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+              val read = input.read(buffer)
+              if (read <= 0) break
+              total += read
+              if (total > MAX_SHARED_PDF_BYTES) {
+                outFile.delete()
+                return@execute
+              }
+              output.write(buffer, 0, read)
             }
-            output.write(buffer, 0, read)
           }
         }
+        if (total == 0L) {
+          outFile.delete()
+          return@execute
+        }
+        val payload = JSONObject().apply {
+          put("kind", "pdf")
+          put("fileId", fileId)
+          put("filename", displayName)
+          put("sizeBytes", total)
+          if (!subject.isNullOrBlank()) put("subject", subject.trim())
+          put("createdAt", System.currentTimeMillis())
+        }
+        writePendingShare(payload)
+        notifyWebView()
+      } catch (_: Exception) {
+        // Ignore unreadable third-party URIs safely.
       }
-      if (total == 0L) {
-        outFile.delete()
-        return
-      }
-      val displayName = resolveDisplayName(uri)
-        ?: subject?.takeIf { it.isNotBlank() }?.let { "$it.pdf" }
-        ?: "shared-paper.pdf"
-      val payload = JSONObject().apply {
-        put("kind", "pdf")
-        put("fileId", fileId)
-        put("filename", displayName)
-        put("sizeBytes", total)
-        if (!subject.isNullOrBlank()) put("subject", subject.trim())
-        put("createdAt", System.currentTimeMillis())
-      }
-      writePendingShare(payload)
-      notifyWebView()
-    } catch (_: Exception) {
-      // Ignore unreadable third-party URIs safely.
     }
   }
 

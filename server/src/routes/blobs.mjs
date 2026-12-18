@@ -9,6 +9,7 @@ import {
   signedUploadUrl,
 } from '../oss.mjs';
 import { body, send } from '../http.mjs';
+import { withTransaction } from '../db.mjs';
 import { createRateLimiter } from '../rate-limit.mjs';
 import { pendingBlobCount, storageUsed } from '../billing/account.mjs';
 import { member, ownerPlan, requireMember } from './projects.mjs';
@@ -65,52 +66,72 @@ export async function handleBlobs(request, response, { config, db }, path, user)
     ) {
       throw Object.assign(new Error('文件摘要或大小无效。'), { status: 400 });
     }
-    const existing = await db.query(
-      `SELECT id, object_key AS "objectKey", size_bytes AS "size", content_type AS "contentType"
-         FROM blobs WHERE project_id = $1 AND sha256 = $2 AND status = 'complete' AND deleted_at IS NULL LIMIT 1`,
-      [projectId, sha256],
-    );
-    if (existing.rows[0]) {
+    const key = objectKey(projectId, sha256);
+    const { ownerId, plan } = await ownerPlan(db, projectId);
+    // Serialize quota checks & blob upsert per owner so concurrent uploads can neither oversell
+    // storage quota nor downgrade an already-completed blob back to `pending`.
+    const outcome = await withTransaction(db, async (client) => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('blob_quota:' || $1))", [ownerId]);
+      const existing = await client.query(
+        `SELECT id, object_key AS "objectKey", size_bytes AS "size", content_type AS "contentType"
+           FROM blobs WHERE project_id = $1 AND sha256 = $2 AND status = 'complete' AND deleted_at IS NULL LIMIT 1`,
+        [projectId, sha256],
+      );
+      if (existing.rows[0]) {
+        return { existing: true, blob: existing.rows[0] };
+      }
+      const pending = await client.query(
+        `SELECT size_bytes FROM blobs WHERE object_key = $1 AND status = 'pending' AND deleted_at IS NULL LIMIT 1`,
+        [key],
+      );
+      const previousPendingSize = Number(pending.rows[0]?.size_bytes ?? 0);
+      const used = await storageUsed(client, ownerId);
+      if (used - previousPendingSize + size > plan.storageBytes)
+        throw Object.assign(
+          new Error(
+            `云端空间不够了：项目所有者已用 ${gigabytes(used)}，套餐共 ${gigabytes(plan.storageBytes)}。请删掉不用的文件，或升级套餐。`,
+          ),
+          { status: 413, code: 'storage_full' },
+        );
+      if (!pending.rows[0] && (await pendingBlobCount(client, ownerId)) >= MAX_PENDING_BLOBS_PER_OWNER)
+        throw Object.assign(new Error('未完成的上传文件过多，请稍后再试。'), {
+          status: 429,
+          code: 'too_many_pending_uploads',
+          retryAfter: 60,
+        });
+      // An interrupted or deleted upload of the same content keeps its row id; never revert a
+      // live `complete` blob back to `pending`.
+      const row = await client.query(
+        `INSERT INTO blobs(id, project_id, object_key, sha256, size_bytes, content_type, status, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7)
+         ON CONFLICT (object_key) DO UPDATE SET size_bytes = EXCLUDED.size_bytes,
+           content_type = EXCLUDED.content_type, status = 'pending', deleted_at = NULL, created_at = NOW()
+         WHERE blobs.status <> 'complete' OR blobs.deleted_at IS NOT NULL
+         RETURNING id`,
+        [uuid(), projectId, key, sha256, size, contentType, user.sub],
+      );
+      if (!row.rows[0]) {
+        const completed = await client.query(
+          `SELECT id, object_key AS "objectKey", size_bytes AS "size", content_type AS "contentType"
+             FROM blobs WHERE object_key = $1 AND status = 'complete' AND deleted_at IS NULL LIMIT 1`,
+          [key],
+        );
+        if (completed.rows[0]) return { existing: true, blob: completed.rows[0] };
+        throw Object.assign(new Error('文件状态已变化，请重试。'), { status: 409 });
+      }
+      return { existing: false, id: row.rows[0].id };
+    });
+    if (outcome.existing) {
       send(response, 200, {
         existing: true,
-        blob: existing.rows[0],
-        downloadUrl: signedDownloadUrl(config, existing.rows[0].objectKey),
+        blob: outcome.blob,
+        downloadUrl: signedDownloadUrl(config, outcome.blob.objectKey),
       });
       return true;
     }
-    const key = objectKey(projectId, sha256);
-    const pending = await db.query(
-      `SELECT size_bytes FROM blobs WHERE object_key = $1 AND status = 'pending' AND deleted_at IS NULL LIMIT 1`,
-      [key],
-    );
-    const previousPendingSize = Number(pending.rows[0]?.size_bytes ?? 0);
-    const { ownerId, plan } = await ownerPlan(db, projectId);
-    const used = await storageUsed(db, ownerId);
-    if (used - previousPendingSize + size > plan.storageBytes)
-      throw Object.assign(
-        new Error(
-          `云端空间不够了：项目所有者已用 ${gigabytes(used)}，套餐共 ${gigabytes(plan.storageBytes)}。请删掉不用的文件，或升级套餐。`,
-        ),
-        { status: 413, code: 'storage_full' },
-      );
-    if (!pending.rows[0] && (await pendingBlobCount(db, ownerId)) >= MAX_PENDING_BLOBS_PER_OWNER)
-      throw Object.assign(new Error('未完成的上传文件过多，请稍后再试。'), {
-        status: 429,
-        code: 'too_many_pending_uploads',
-        retryAfter: 60,
-      });
-    // An interrupted or deleted upload of the same content keeps its row id.
-    const row = await db.query(
-      `INSERT INTO blobs(id, project_id, object_key, sha256, size_bytes, content_type, status, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7)
-       ON CONFLICT (object_key) DO UPDATE SET size_bytes = EXCLUDED.size_bytes,
-         content_type = EXCLUDED.content_type, status = 'pending', deleted_at = NULL, created_at = NOW()
-       RETURNING id`,
-      [uuid(), projectId, key, sha256, size, contentType, user.sub],
-    );
     send(response, 200, {
       existing: false,
-      blob: { id: row.rows[0].id, objectKey: key },
+      blob: { id: outcome.id, objectKey: key },
       uploadUrl: signedUploadUrl(config, key, contentType, Math.floor(Date.now() / 1000), size),
     });
     return true;

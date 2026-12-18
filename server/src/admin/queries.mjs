@@ -22,9 +22,29 @@ async function planNames(db) {
   return new Map((await allPlans(db)).map((plan) => [plan.id, plan.name]));
 }
 
-/** Gives the listed users their sign-up gift and period points, so balances are current. */
+/**
+ * Gives listed users who lack an active current-period grant their sign-up/period points.
+ * Filters in a single SQL read first so normal admin list views perform 0 write transactions
+ * instead of N+1 sequential transactions.
+ */
 async function settle(db, userIds, now) {
-  for (const id of userIds) await withTransaction(db, (client) => ensureGrants(client, id, now));
+  if (!userIds.length) return;
+  const missing = await db.query(
+    `SELECT u.id
+       FROM users u
+      WHERE u.id = ANY($1)
+        AND NOT EXISTS (
+          SELECT 1 FROM credit_grants g
+           WHERE g.user_id = u.id
+             AND g.source IN ('plan', 'free')
+             AND g.starts_at <= $2
+             AND g.expires_at > $2
+        )`,
+    [userIds, now],
+  );
+  for (const row of missing.rows) {
+    await withTransaction(db, (client) => ensureGrants(client, row.id, now));
+  }
 }
 
 export async function overview(db, now = new Date()) {
@@ -286,8 +306,10 @@ export async function users(db, query, now = new Date()) {
     .slice(0, 40);
   const plan = String(query.plan ?? 'all');
   const status = String(query.status ?? 'all');
-  const limit = Math.min(200, Math.max(1, Number(query.limit) || 50));
-  const offset = Math.max(0, Number(query.offset) || 0);
+  const rawLimit = Number(query.limit);
+  const rawOffset = Number(query.offset);
+  const limit = Math.min(200, Math.max(1, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 50));
+  const offset = Math.max(0, Number.isFinite(rawOffset) ? Math.trunc(rawOffset) : 0);
   const where = `WHERE ($2 = '' OR u.phone LIKE '%' || $2 || '%' OR u.nickname ILIKE '%' || $2 || '%' OR u.id = $2)
       AND ($3 = 'all' OR COALESCE(sub.plan_id, 'free') = $3)
       AND ($4 = 'all' OR u.status = $4)`;
@@ -298,8 +320,8 @@ export async function users(db, query, now = new Date()) {
   );
   const page = await db.query(
     `SELECT u.id FROM users u ${currentSubscription} ${where}
-      ORDER BY u.last_active_at DESC NULLS LAST, u.created_at DESC LIMIT ${limit} OFFSET ${offset}`,
-    params,
+      ORDER BY u.last_active_at DESC NULLS LAST, u.created_at DESC LIMIT $5 OFFSET $6`,
+    [...params, limit, offset],
   );
   await settle(
     db,

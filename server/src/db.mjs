@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS sync_entities (
   PRIMARY KEY (project_id, domain, path)
 );
 CREATE INDEX IF NOT EXISTS sync_entities_project_seq ON sync_entities(project_id, change_seq);
+CREATE INDEX IF NOT EXISTS sync_entities_blob_id ON sync_entities(blob_id) WHERE blob_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS sync_entity_versions (
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   domain TEXT NOT NULL,
@@ -100,8 +101,10 @@ CREATE INDEX IF NOT EXISTS blobs_project_hash ON blobs(project_id, sha256);
 export function createDb(config) {
   const pool = new Pool({
     connectionString: config.databaseUrl,
-    max: 5,
+    max: config.dbPoolMax ?? 25,
     idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: config.dbConnectionTimeoutMs ?? 5_000,
+    statement_timeout: config.dbStatementTimeoutMs ?? 30_000,
   });
   // An idle connection dropped by the database (a restart) is replaced on the next query;
   // left unhandled, the error would end the process.

@@ -2,8 +2,6 @@ import type { ReactNode } from 'react';
 import {
   AlertTriangle,
   Files as FilesIcon,
-  History,
-  MessageSquare,
   Quote,
   Search,
 } from 'lucide-react';
@@ -24,8 +22,6 @@ const SIDES: { id: WritingSide; label: string; icon: typeof FilesIcon }[] = [
   { id: 'files', label: '文件', icon: FilesIcon },
   { id: 'search', label: '搜索', icon: Search },
   { id: 'refs', label: '参考文献', icon: Quote },
-  { id: 'review', label: '审阅', icon: MessageSquare },
-  { id: 'history', label: '历史', icon: History },
 ];
 
 export function WritingSidebar({

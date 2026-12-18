@@ -31,7 +31,16 @@ function render(nodes: HastNode[] | undefined, key = 'n'): ReactNode[] {
 }
 
 /** A fenced code block in an answer: highlighted, with its language and a copy button. */
-export function CodeBlock({ code, language }: { code: string; language?: string }) {
+export function CodeBlock({
+  code,
+  language,
+  deferHighlight = false,
+}: {
+  code: string;
+  language?: string;
+  /** Skip expensive syntax highlighting while the code fence is actively streaming in. */
+  deferHighlight?: boolean;
+}) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -39,15 +48,31 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
     return () => clearTimeout(timer);
   }, [copied]);
   const highlighted = useMemo(() => {
-    if (!language || code.length > HIGHLIGHT_LIMIT || !lowlight.registered(language)) return null;
+    if (
+      deferHighlight ||
+      !language ||
+      code.length > HIGHLIGHT_LIMIT ||
+      !lowlight.registered(language)
+    )
+      return null;
     try {
       return render(lowlight.highlight(language, code).children as HastNode[]);
     } catch {
       return null;
     }
-  }, [code, language]);
+  }, [code, deferHighlight, language]);
+  const streamingLines = useMemo(() => {
+    if (!deferHighlight) return null;
+    const lines = code.split('\n');
+    return lines.map((line, idx) => (
+      <span key={idx} className="sf-code-line">
+        {line}
+        {idx < lines.length - 1 ? '\n' : ''}
+      </span>
+    ));
+  }, [code, deferHighlight]);
   return (
-    <div className="sf-code-block">
+    <div className={`sf-code-block${deferHighlight ? ' is-streaming' : ''}`}>
       <div className="sf-code-block-head">
         <span>{language || t('代码')}</span>
         <button
@@ -66,7 +91,7 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
       </div>
       <pre>
         <code className={language ? `hljs language-${language}` : undefined}>
-          {highlighted ?? code}
+          {streamingLines ?? highlighted ?? code}
         </code>
       </pre>
     </div>

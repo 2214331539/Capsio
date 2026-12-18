@@ -1,7 +1,13 @@
 import type { WorkspaceStore } from '../../stores/workspace';
 import type { ResearchBackend } from '../../platform/research';
+import { collaboration } from '../../platform/collaboration';
 import { nativeCredentials, type CredentialBackend } from '../../platform/credentials';
 import { asConversation, getChatRuntime, newConversation, requestMessages } from '../assistant';
+
+export type OfficialModelAuth = {
+  modelToken(): Promise<string>;
+  status(): Promise<{ endpoint: string }>;
+};
 
 export type TranslationConversationRequest = {
   id: string;
@@ -21,6 +27,7 @@ export async function translationConversation(
   request: TranslationConversationRequest,
   open: (id: string, draft: string) => void,
   credentials: CredentialBackend = nativeCredentials,
+  official: OfficialModelAuth = collaboration,
 ) {
   const runtime = getChatRuntime(store, backend);
   let entity = store.getState().data?.sessions.find((item) => item.id === request.conversationId);
@@ -69,14 +76,30 @@ export async function translationConversation(
     if (retry && !['failed', 'interrupted'].includes(chat.chatRun?.status ?? ''))
       throw new Error('当前没有需要重试的回答。');
     const settings = chat.modelSelection?.settings;
-    if (!settings?.model || !settings.endpoint)
+    const isOfficial = settings?.serviceId === 'capsio';
+    if (!settings?.model || (!settings.endpoint && !isOfficial))
       throw new Error('请在 Capsio 的 AI 助手中配置模型。');
-    const apiKey = await credentials.load({
-      provider: settings.provider,
-      endpoint: settings.endpoint,
-    });
-    if (!apiKey && settings.provider !== 'ollama')
-      throw new Error('请在 Capsio 的 AI 助手中配置模型密钥。');
+    if (settings.provider === 'chatgpt')
+      throw new Error('ChatGPT 账号仅支持在侧边栏 AI 助手中使用，请点击“在侧边栏继续”或切换其他模型。');
+    let apiKey: string | null = null;
+    let endpoint = settings.endpoint;
+    if (isOfficial) {
+      const [token, currentStatus] = await Promise.all([
+        official.modelToken(),
+        official.status().catch(() => ({ endpoint: '' })),
+      ]);
+      apiKey = token?.trim() || null;
+      if (currentStatus.endpoint) endpoint = currentStatus.endpoint;
+      if (!apiKey) throw new Error('请先登录 Capsio 账号后再使用官方模型追问。');
+      if (!endpoint) throw new Error('官方模型服务地址尚未就绪，请稍后重试。');
+    } else {
+      apiKey = await credentials.load({
+        provider: settings.provider,
+        endpoint: settings.endpoint,
+      });
+      if (!apiKey && settings.provider !== 'ollama')
+        throw new Error('请在 Capsio 的 AI 助手中配置模型密钥。');
+    }
     // Loading credentials yields: the sidebar may delete, rename, or finish another turn meanwhile.
     const current = store.getState().data?.sessions.find((item) => item.id === chat.id);
     if (!current) throw new Error('此会话已删除，请重新打开问答窗口。');
@@ -107,6 +130,7 @@ export async function translationConversation(
     if (
       !(await runtime.send(next, {
         ...settings,
+        endpoint,
         apiKey: apiKey ?? undefined,
         messages: requestMessages(next),
       }))
