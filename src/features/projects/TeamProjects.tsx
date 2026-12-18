@@ -32,7 +32,7 @@ import {
 } from '../../platform/collaboration';
 import { nativeLibrary } from '../../platform/library';
 import { isMacOS } from '../../platform/os';
-import { maskPhone } from '../../domain/account';
+import { maskPhone, memberInitial, memberName } from '../../domain/account';
 import {
   classifyCloud,
   isNewCloudProject,
@@ -72,7 +72,7 @@ function statusOf(entry: CloudEntry, reachable: boolean) {
 function Avatar({ member, me }: { member: CollaborationMember; me: boolean }) {
   return (
     <span className={`center-member-avatar${member.pending ? ' pending' : ''}`} aria-hidden="true">
-      {me || member.pending ? <UserRound /> : member.phone.slice(-2)}
+      {me || member.pending ? <UserRound /> : memberInitial(member)}
     </span>
   );
 }
@@ -372,7 +372,7 @@ export function TeamProjects({
                   {owner
                     ? t('你是所有者')
                     : t('所有者 {owner} · 你是{role}', {
-                        owner: ownerMember ? maskPhone(ownerMember.phone) : '—',
+                        owner: ownerMember ? memberName(ownerMember) : '—',
                         role: roleName(selected.remote.role),
                       })}
                 </small>
@@ -428,22 +428,27 @@ export function TeamProjects({
                 <ul className="team-members">
                   {selected.members.map((member) => {
                     const me = member.id === userId;
+                    const display = memberName(member);
                     const editable = canManage && member.role !== 'owner' && !me;
                     const label = member.pending
                       ? t('待注册 · {role}', { role: roleName(member.role) })
                       : roleName(member.role);
+                    const meta = [
+                      !me && member.name?.trim() && member.phone ? maskPhone(member.phone) : '',
+                      member.pending
+                        ? ''
+                        : member.createdAt
+                          ? t('{time}加入', { time: relativeTime(member.createdAt) })
+                          : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ');
                     return (
                       <li key={member.id}>
                         <Avatar member={member} me={me} />
                         <span className="team-member-text">
-                          <strong>{me ? t('我') : maskPhone(member.phone)}</strong>
-                          <small>
-                            {member.pending
-                              ? ''
-                              : member.createdAt
-                                ? t('{time}加入', { time: relativeTime(member.createdAt) })
-                                : ''}
-                          </small>
+                          <strong>{me ? t('我') : display}</strong>
+                          <small>{meta}</small>
                         </span>
                         {editable ? (
                           <Button
@@ -452,7 +457,7 @@ export function TeamProjects({
                             className="team-role"
                             aria-haspopup="menu"
                             aria-label={t('更改 {phone} 的角色', {
-                              phone: maskPhone(member.phone),
+                              phone: display,
                             })}
                             disabled={!!working}
                             onClick={(event) => {
@@ -480,8 +485,8 @@ export function TeamProjects({
                             className="team-remove"
                             aria-label={
                               member.pending
-                                ? t('撤销对 {phone} 的邀请', { phone: maskPhone(member.phone) })
-                                : t('移除 {phone}', { phone: maskPhone(member.phone) })
+                                ? t('撤销对 {phone} 的邀请', { phone: display })
+                                : t('移除 {phone}', { phone: display })
                             }
                             disabled={!!working}
                             onClick={() =>
@@ -489,10 +494,10 @@ export function TeamProjects({
                                 const ok = await confirmAction(
                                   member.pending
                                     ? t('撤销对 {phone} 的邀请？', {
-                                        phone: maskPhone(member.phone),
+                                        phone: display,
                                       })
                                     : t('移除 {phone}？对方将不再同步这个项目。', {
-                                        phone: maskPhone(member.phone),
+                                        phone: display,
                                       }),
                                 );
                                 if (!ok) return;
@@ -673,7 +678,7 @@ export function TeamProjects({
                     await reloadMembers(selected.remote.id);
                     setNotice(
                       t('已把 {phone} 的角色改为{role}。', {
-                        phone: maskPhone(member.phone),
+                        phone: memberName(member),
                         role: roleName(role),
                       }),
                     );

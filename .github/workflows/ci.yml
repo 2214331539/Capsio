@@ -63,9 +63,12 @@ jobs:
       - name: Lint (layer and Tauri boundaries block; hooks dependencies only warn)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm lint
+      - name: Production file line-count guardrail
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: pnpm check:lines
       - name: Release platform mapping and development data
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: node --test scripts/platform.test.mjs scripts/dev-data.test.mjs scripts/prepare-tectonic.test.mjs scripts/check-secrets.test.mjs
+        run: node --test scripts/platform.test.mjs scripts/dev-data.test.mjs scripts/prepare-tectonic.test.mjs scripts/check-secrets.test.mjs scripts/check-file-lines.test.mjs
       - name: Frontend tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm test --maxWorkers=2

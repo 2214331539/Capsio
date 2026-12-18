@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '../../components/primitives';
+import { toast } from '../../components/feedback/Toaster';
 import type { MenuAnchor } from '../../components/primitives/Menu';
 import { WorkspaceFrame } from '../../components/workspace/WorkspaceFrame';
 import { useActiveView } from '../../components/workspace/ViewTransition';
@@ -43,7 +44,13 @@ import {
   saveManuscript,
 } from './manuscripts';
 import { backwardSearch, forwardSearch, parseSynctex, type PdfSpot } from './synctex';
-import { useManuscriptAnalysis, useManuscriptFiles } from './useManuscriptFiles';
+import {
+  ensureBibtexInManuscript,
+  useManuscriptAnalysis,
+  useManuscriptFiles,
+  useProjectLibraryCitations,
+} from './useManuscriptFiles';
+import type { LibraryCitationEntry } from './library-bibtex';
 import {
   WritingActions,
   WritingMenusAndDialogs,
@@ -225,7 +232,14 @@ function WritingWorkspaceView({
     const timer = setTimeout(() => setOutcome(null), 2400);
     return () => clearTimeout(timer);
   }, [build.running, key]);
-  const files = useManuscriptFiles(backend, project.id, manuscript?.folder ?? null, revision);
+  const files = useManuscriptFiles(
+    backend,
+    project.id,
+    manuscript?.folder ?? null,
+    revision,
+    writingRoot,
+  );
+  const libraryCitations = useProjectLibraryCitations(project.id, !!manuscript);
   // LaTeX folders that appear in the project (written by the AI, copied in) become manuscripts.
   useEffect(() => {
     if (readOnly) return;
@@ -454,9 +468,50 @@ function WritingWorkspaceView({
     }
   }
 
+  async function addLibraryBibtex(entry: LibraryCitationEntry, notify = true) {
+    if (!manuscript || readOnly) return;
+    try {
+      const result = await ensureBibtexInManuscript(
+        backend,
+        project.id,
+        files,
+        manuscript.folder,
+        entry,
+        writingRoot,
+      );
+      if (result.added) {
+        setRevision((value) => value + 1);
+        if (notify)
+          toast(t('已将 {key} 写入 {file}', { key: entry.key, file: relative(result.path) }));
+      }
+    } catch (reason) {
+      setError(errorMessage(reason));
+    }
+  }
+  async function citeLibraryPaper(entry: LibraryCitationEntry) {
+    if (!manuscript) return;
+    if (!readOnly) await addLibraryBibtex(entry, false);
+    const snippet = `\\cite{${entry.key}}`;
+    if (activePath && /\.tex$/i.test(activePath) && inside(activePath) && !readOnly) {
+      const session = getFileSession(backend, project.id, activePath, writingRoot);
+      await session.load();
+      session.requestEditorCommand({ type: 'insert', text: snippet });
+      toast(t('已插入 {snippet}', { snippet }));
+      return;
+    }
+    try {
+      await navigator.clipboard?.writeText(snippet);
+      toast(t('已复制 {snippet}，可粘贴到正文', { snippet }));
+    } catch {
+      toast(t('已加入参考文献：{key}', { key: entry.key }));
+    }
+  }
+
   const { extensions, texPaths, words, refs } = useManuscriptAnalysis(
     files,
     manuscript?.folder ?? '',
+    libraryCitations,
+    (entry) => void addLibraryBibtex(entry, true),
   );
   const errors = build.entries.filter((entry) => entry.kind === 'error');
   const warnings = build.entries.filter((entry) => entry.kind !== 'error');
@@ -490,6 +545,8 @@ function WritingWorkspaceView({
       side={side}
       headings={headings}
       refs={refs}
+      libraryCitations={libraryCitations}
+      readOnly={readOnly}
       onSideChange={setSide}
       onOpen={onOpen}
       onReveal={(path, line) => void reveal(path, line)}
@@ -501,6 +558,8 @@ function WritingWorkspaceView({
           : null;
         if (spot) setHighlight({ ...spot, at: Date.now() });
       }}
+      onCiteLibraryPaper={(entry) => void citeLibraryPaper(entry)}
+      onAddLibraryBibtex={(entry) => void addLibraryBibtex(entry, true)}
     />
   );
 

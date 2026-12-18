@@ -1,6 +1,14 @@
-import type { ReactNode } from 'react';
-import { AlertTriangle, Files as FilesIcon, Quote, Search } from 'lucide-react';
-import { Button } from '../../components/primitives';
+import { useMemo, useState, type ReactNode } from 'react';
+import {
+  AlertTriangle,
+  BookOpen,
+  Check,
+  Files as FilesIcon,
+  Plus,
+  Quote,
+  Search,
+} from 'lucide-react';
+import { Button, Input } from '../../components/primitives';
 import { CodeSearch } from '../../components/workspace/CodeSearch';
 import { SideSection } from '../../components/workspace/SideSection';
 import { t } from '../../i18n';
@@ -9,6 +17,7 @@ import type { ResearchBackend } from '../../platform/research';
 import { getFileSession } from '../../editor/sessions';
 import type { Manuscript } from '../../stores/manuscripts';
 import { FileResources } from '../files';
+import type { LibraryCitationEntry } from './library-bibtex';
 import type { ManuscriptRefs } from './useManuscriptFiles';
 
 export type WritingSide = 'files' | 'search' | 'refs' | 'review' | 'history';
@@ -29,10 +38,14 @@ export function WritingSidebar({
   side,
   headings,
   refs,
+  libraryCitations,
+  readOnly,
   onSideChange,
   onOpen,
   onReveal,
   onOutlineJump,
+  onCiteLibraryPaper,
+  onAddLibraryBibtex,
 }: {
   project: Project;
   backend: ResearchBackend;
@@ -43,11 +56,32 @@ export function WritingSidebar({
   side: WritingSide;
   headings: { level: number; title: string; line: number }[];
   refs: ManuscriptRefs;
+  libraryCitations: LibraryCitationEntry[];
+  readOnly: boolean;
   onSideChange(side: WritingSide): void;
   onOpen(path: string | null): void;
   onReveal(path: string, line: number): void;
   onOutlineJump(line: number): void;
+  onCiteLibraryPaper(entry: LibraryCitationEntry): void;
+  onAddLibraryBibtex(entry: LibraryCitationEntry): void;
 }) {
+  const [libraryFilter, setLibraryFilter] = useState('');
+  const libraryByKey = useMemo(
+    () => new Map(libraryCitations.map((entry) => [entry.key, entry])),
+    [libraryCitations],
+  );
+  const filteredLibrary = useMemo(() => {
+    const term = libraryFilter.trim().toLowerCase();
+    if (!term) return libraryCitations;
+    return libraryCitations.filter(
+      (entry) =>
+        entry.title.toLowerCase().includes(term) ||
+        entry.key.toLowerCase().includes(term) ||
+        entry.authors.some((author) => author.toLowerCase().includes(term)) ||
+        entry.year.includes(term),
+    );
+  }, [libraryCitations, libraryFilter]);
+
   const sideBody: Record<WritingSide, ReactNode> = {
     files: (
       <>
@@ -104,17 +138,34 @@ export function WritingSidebar({
       <div className="sf-writing-refs">
         {refs.missing.length ? (
           <SideSection title={t('缺失')} count={refs.missing.length}>
-            {refs.missing.map(([entry, at]) => (
-              <Button
-                key={entry}
-                variant="ghost"
-                className="sf-ref-row is-missing"
-                onClick={() => onReveal(at.path, at.line)}
-              >
-                <AlertTriangle size={13} />
-                <span>{entry}</span>
-              </Button>
-            ))}
+            {refs.missing.map(([entry, at]) => {
+              const matched = libraryByKey.get(entry);
+              return (
+                <div key={entry} className="sf-ref-entry">
+                  <Button
+                    variant="ghost"
+                    className="sf-ref-row is-missing"
+                    onClick={() => onReveal(at.path, at.line)}
+                  >
+                    <AlertTriangle size={13} />
+                    <span>{entry}</span>
+                  </Button>
+                  {matched && !readOnly ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="sf-ref-quick-btn"
+                      tooltip={t('补充 BibTeX 条目到参考文献文件')}
+                      aria-label={t('将 {key} 加入 BibTeX', { key: entry })}
+                      onClick={() => onAddLibraryBibtex(matched)}
+                    >
+                      <Plus size={12} />
+                      <span>Bib</span>
+                    </Button>
+                  ) : null}
+                </div>
+              );
+            })}
           </SideSection>
         ) : null}
         <SideSection title={t('已引用')} count={refs.used.length}>
@@ -141,6 +192,55 @@ export function WritingSidebar({
                 <span>{entry}</span>
               </div>
             ))}
+          </SideSection>
+        ) : null}
+        {libraryCitations.length ? (
+          <SideSection title={t('项目文献库')} count={libraryCitations.length}>
+            {libraryCitations.length > 5 ? (
+              <div className="sf-writing-lib-filter">
+                <Input
+                  type="search"
+                  aria-label={t('筛选文献库论文')}
+                  placeholder={t('筛选论文标题或作者…')}
+                  value={libraryFilter}
+                  onChange={(event) => setLibraryFilter(event.target.value)}
+                />
+              </div>
+            ) : null}
+            {filteredLibrary.map((entry) => {
+              const inBib = refs.bibSet.has(entry.key);
+              return (
+                <div key={entry.paperId} className="sf-ref-lib-item">
+                  <div className="sf-ref-lib-main" title={`${entry.title}\n\\cite{${entry.key}}`}>
+                    <BookOpen size={13} />
+                    <div className="sf-ref-lib-text">
+                      <strong>{entry.title}</strong>
+                      <small>
+                        {entry.key}
+                        {entry.year ? ` · ${entry.year}` : ''}
+                      </small>
+                    </div>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="sf-ref-quick-btn"
+                    disabled={readOnly}
+                    aria-label={t('引用 {title}', { title: entry.title })}
+                    tooltip={
+                      inBib
+                        ? t('插入 {snippet}', { snippet: `\\cite{${entry.key}}` })
+                        : t('自动写入 BibTeX 并插入 {snippet}', { snippet: `\\cite{${entry.key}}` })
+                    }
+                    onClick={() => onCiteLibraryPaper(entry)}
+                  >
+                    {inBib ? <Check size={12} /> : <Plus size={12} />}
+                    <span>{t('引用')}</span>
+                  </Button>
+                </div>
+              );
+            })}
+            {!filteredLibrary.length ? <p className="sf-ide-hint">{t('没有匹配的文献')}</p> : null}
           </SideSection>
         ) : null}
       </div>

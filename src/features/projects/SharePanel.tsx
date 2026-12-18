@@ -11,7 +11,7 @@ import {
   type ProjectSyncState,
   type SyncConflict,
 } from '../../platform/collaboration';
-import { maskPhone, normalizePhone } from '../../domain/account';
+import { maskPhone, memberInitial, memberName, normalizePhone } from '../../domain/account';
 import {
   inviteRoles,
   roleDescriptions,
@@ -178,14 +178,19 @@ export function SharePanel({
           <ul>
             {sorted.map((member) => {
               const me = member.id === userId;
-              const name = me ? t('我') : maskPhone(member.phone);
+              const name = me ? t('我') : memberName(member);
+              const secondary = member.pending
+                ? t('待注册')
+                : !me && member.name?.trim() && member.phone
+                  ? maskPhone(member.phone)
+                  : '';
               const manage = owner && !me && member.role !== 'owner';
               return (
                 <li key={member.id}>
-                  <Avatar seed={member.phone || member.id} label={member.phone.slice(-2) || '·'} />
+                  <Avatar seed={member.phone || member.id} label={memberInitial(member)} />
                   <span className="share-person">
                     <strong>{name}</strong>
-                    {member.pending ? <small>{t('待注册')}</small> : null}
+                    {secondary ? <small>{secondary}</small> : null}
                   </span>
                   {manage ? (
                     <button
@@ -285,7 +290,7 @@ export function SharePanel({
                 const member = menu.member;
                 setMenu(null);
                 void run(async () => {
-                  const name = maskPhone(member.phone);
+                  const name = memberName(member);
                   const ok = await confirmAction(
                     member.pending
                       ? t('撤销对 {phone} 的邀请？', { phone: name })

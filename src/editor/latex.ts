@@ -88,8 +88,16 @@ export type LatexSource = {
   labels(): string[];
   citations(): { key: string; detail?: string }[];
   files(kind: 'image' | 'tex'): string[];
+  /** Called after the user accepts a citation completion (e.g. to append BibTeX from library). */
+  onCitationSelected?(key: string): void;
 };
-type Option = { label: string; detail?: string; insert: string; cursor?: number };
+type Option = {
+  label: string;
+  detail?: string;
+  insert: string;
+  cursor?: number;
+  onSelect?: () => void;
+};
 type Completion = { from: number; to: number; options: Option[]; selected: number };
 
 const COMMANDS: [string, string?][] = [
@@ -249,9 +257,12 @@ export function completionAt(state: EditorState, source: LatexSource): Completio
   if (at)
     return make(
       at,
-      source
-        .citations()
-        .map((item) => ({ label: item.key, detail: item.detail, insert: item.key })),
+      source.citations().map((item) => ({
+        label: item.key,
+        detail: item.detail,
+        insert: item.key,
+        onSelect: () => source.onCitationSelected?.(item.key),
+      })),
     );
   at = argument(/\\(?:ref|eqref|autoref|[cC]ref|pageref|nameref)\{([^}]*)$/);
   if (at)
@@ -302,6 +313,7 @@ function apply(view: EditorView, completion: Completion, option: Option) {
     effects: setCompletion.of(null),
     userEvent: 'input.complete',
   });
+  option.onSelect?.();
   view.focus();
 }
 

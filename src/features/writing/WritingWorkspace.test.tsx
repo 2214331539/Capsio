@@ -471,3 +471,20 @@ it('completes citations, labels and files in LaTeX', () => {
   expect(at(String.raw`\input{sec`)?.options[0].insert).toBe('sections/intro');
   expect(at(String.raw`% \cite{ya`)).toBeNull();
 });
+
+it('invokes onCitationSelected when a citation option is defined on the source', () => {
+  const picked: string[] = [];
+  const source = {
+    labels: () => [],
+    citations: () => [{ key: 'zhang2026proactive', detail: '文献库 · Proactive' }],
+    files: () => [],
+    onCitationSelected: (key: string) => picked.push(key),
+  };
+  const completion = completionAt(
+    EditorState.create({ doc: String.raw`\cite{zha`, selection: { anchor: 9 } }),
+    source,
+  );
+  expect(completion?.options[0].label).toBe('zhang2026proactive');
+  completion?.options[0].onSelect?.();
+  expect(picked).toEqual(['zhang2026proactive']);
+});

@@ -226,6 +226,18 @@ export function CodeEditor({
           effects: EditorView.scrollIntoView(from, { y: 'center' }),
         });
         view.focus();
+      } else if (command?.type === 'insert') {
+        if (!readOnlyRef.current) {
+          const { from, to } = view.state.selection.main;
+          const nextPos = from + command.text.length;
+          view.dispatch({
+            changes: { from, to, insert: command.text },
+            selection: { anchor: nextPos },
+            effects: EditorView.scrollIntoView(nextPos, { y: 'nearest' }),
+            userEvent: 'input',
+          });
+          view.focus();
+        }
       } else if (command?.type === 'toggleWrap') {
         session.editorWrap = !session.editorWrap;
         view.dispatch({

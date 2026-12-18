@@ -16,7 +16,7 @@ import { Popover } from '../components/primitives/Popover';
 import { t } from '../i18n';
 import type { WorkContext } from '../domain/context';
 import { isSyncedProject, type CollaborationProject } from '../platform/collaboration';
-import { maskPhone } from '../domain/account';
+import { memberName } from '../domain/account';
 import { classifyCloud, isNewCloudProject, markCloudSeen, useCloud } from '../stores/cloud';
 import { relativeTime } from '../i18n/format';
 import {
@@ -153,7 +153,7 @@ export function Notifications({
       icon: <UserPlus />,
       title: t('你已加入「{name}」', { name: entry.remote.name }),
       detail: [
-        owner ? t('所有者 {phone}', { phone: maskPhone(owner.phone) }) : '',
+        owner ? t('所有者 {phone}', { phone: memberName(owner) }) : '',
         t(roleNames[entry.remote.role] ?? entry.remote.role),
       ]
         .filter(Boolean)

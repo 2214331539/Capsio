@@ -3,30 +3,31 @@
 //!
 //! Storing heavy runtimes in a per-user persistent directory outside the
 //! application install folder decouples ~1.67 GB of static assets (including
-//! BabelDOC's Python + NumPy environment) from app updates:
-//! - Before an in-app update runs (`updates_prepare`), existing bundled runtimes
-//!   are migrated into the persistent directory (same-volume instant rename on
-//!   Windows), so a lean ~20 MB app update never re-downloads or re-extracts
-//!   unchanged components.
-//! - Each component carries a content stamp/version (`codex-package.json`,
-//!   `capsio-babeldoc.json`, `capsio-source.sha256`, `seed.json`). Whenever a
-//!   component itself is updated (for example, a newer Codex CLI or Yita build),
-//!   only that single component archive is downloaded, SHA-256 verified, and
-//!   atomically swapped into place.
+//! BabelDOC's Python + NumPy environment) from app updates.
 
-use base64::Engine as _;
+mod security;
+mod store;
+
+#[cfg(test)]
+use store::find_bundled_in;
+pub use store::{
+    bundled_dir_for, dev_dir_for, inspect_dir, preserve_bundled_runtimes,
+    quick_translate_executable, resolve_dir,
+};
+
 use futures_util::StreamExt;
+use security::{
+    extract_tar_gz, is_allowed_download_url, updater_pubkey, verify_manifest_signature,
+};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     cmp::Ordering,
     collections::HashMap,
-    fs,
-    path::{Component, Path, PathBuf},
-    process::{Command, Stdio},
+    path::{Path, PathBuf},
     time::Duration,
 };
+use store::{atomic_swap_dir, compare_semver, resolve_with_root, write_meta};
 use tauri::{Emitter, Manager};
 use tokio::{io::AsyncWriteExt, sync::Mutex};
 use uuid::Uuid;
@@ -36,10 +37,7 @@ pub const DEFAULT_RUNTIMES_MANIFEST_URL: &str = match option_env!("CAPSIO_RUNTIM
     None => "https://capsio-download.oss-cn-hangzhou.aliyuncs.com/capsio/runtimes/manifest.json",
 };
 
-const META_FILE: &str = ".capsio-runtime.json";
 const PROGRESS_EVENT: &str = "capsio-runtime-progress";
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Serializes runtime sync operations so concurrent UI clicks never collide on disk.
 #[derive(Default)]
@@ -118,16 +116,6 @@ pub struct InstalledStamp {
     pub stamp: String,
     pub version: String,
     pub source_tag: Option<String>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RuntimeMeta {
-    id: String,
-    stamp: String,
-    version: String,
-    source: String,
-    installed_at: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -265,657 +253,11 @@ pub fn runtimes_root() -> Option<PathBuf> {
     }
 }
 
-fn safe_relative_path(raw: &str) -> Option<PathBuf> {
-    let path = Path::new(raw);
-    if raw.is_empty() || path.is_absolute() {
-        return None;
-    }
-    if path.components().all(|c| matches!(c, Component::Normal(_))) {
-        Some(path.to_path_buf())
-    } else {
-        None
-    }
-}
-
-fn read_meta(dir: &Path) -> Option<RuntimeMeta> {
-    let bytes = fs::read(dir.join(META_FILE)).ok()?;
-    serde_json::from_slice(&bytes).ok()
-}
-
-/// Validates that `dir` holds a runnable copy of `id` and extracts its version stamp.
-pub fn inspect_dir(id: RuntimeId, dir: &Path) -> Option<InstalledStamp> {
-    if !dir.is_dir() {
-        return None;
-    }
-    let meta = read_meta(dir);
-    let source_tag = meta.as_ref().map(|m| m.source.clone());
-    match id {
-        RuntimeId::Codex => {
-            let manifest: Value =
-                serde_json::from_slice(&fs::read(dir.join("codex-package.json")).ok()?).ok()?;
-            let version = manifest["version"].as_str()?.trim().to_string();
-            let entry = manifest["entrypoint"]
-                .as_str()
-                .and_then(safe_relative_path)
-                .unwrap_or_else(|| {
-                    PathBuf::from("bin").join(format!("codex{}", std::env::consts::EXE_SUFFIX))
-                });
-            if !dir.join(entry).is_file() {
-                return None;
-            }
-            Some(InstalledStamp {
-                stamp: version.clone(),
-                version,
-                source_tag,
-            })
-        }
-        RuntimeId::Babeldoc => {
-            let manifest: Value =
-                serde_json::from_slice(&fs::read(dir.join("capsio-babeldoc.json")).ok()?).ok()?;
-            let relative = safe_relative_path(manifest["executable"].as_str()?)?;
-            if !dir.join(relative).is_file() {
-                return None;
-            }
-            let stamp = manifest["stamp"]
-                .as_str()
-                .unwrap_or_default()
-                .trim()
-                .to_string();
-            if stamp.is_empty() {
-                return None;
-            }
-            let babeldoc_ver = manifest["packages"]
-                .as_array()
-                .and_then(|arr| {
-                    arr.iter().find_map(|item| {
-                        item.as_str()
-                            .and_then(|s| s.strip_prefix("babeldoc=="))
-                            .map(str::to_string)
-                    })
-                })
-                .unwrap_or_else(|| stamp.chars().take(8).collect());
-            let version = match manifest["python"].as_str() {
-                Some(py) if !py.is_empty() => format!("{babeldoc_ver} (Python {py})"),
-                _ => babeldoc_ver,
-            };
-            Some(InstalledStamp {
-                stamp,
-                version,
-                source_tag,
-            })
-        }
-        RuntimeId::Yita => {
-            quick_translate_executable(dir)?;
-            let stamp = fs::read_to_string(dir.join("capsio-source.sha256"))
-                .ok()
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .or_else(|| meta.as_ref().map(|m| m.stamp.clone()))
-                .unwrap_or_else(|| "bundled".to_string());
-            let version = meta
-                .as_ref()
-                .map(|m| m.version.clone())
-                .filter(|v| !v.is_empty())
-                .unwrap_or_else(|| stamp.chars().take(10).collect());
-            Some(InstalledStamp {
-                stamp,
-                version,
-                source_tag,
-            })
-        }
-        RuntimeId::TectonicCache => {
-            let record: Value =
-                serde_json::from_slice(&fs::read(dir.join("seed.json")).ok()?).ok()?;
-            if record["complete"] != Value::Bool(true) {
-                return None;
-            }
-            let stamp = record["key"]
-                .as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .unwrap_or_else(|| "seeded".to_string());
-            let version = record["version"]
-                .as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .unwrap_or_else(|| stamp.chars().take(8).collect());
-            Some(InstalledStamp {
-                stamp,
-                version,
-                source_tag,
-            })
-        }
-    }
-}
-
-/// Simple dotted-semver comparison for Codex versions (`0.177.4 > 0.158.0`).
-fn compare_semver(a: &str, b: &str) -> Ordering {
-    let parse = |raw: &str| -> (Vec<u64>, String) {
-        let trimmed = raw.trim().trim_start_matches('v');
-        let (core, pre) = trimmed
-            .split_once('-')
-            .map_or((trimmed, ""), |(c, p)| (c, p));
-        let nums = core
-            .split('.')
-            .map(|part| part.parse::<u64>().unwrap_or(0))
-            .collect();
-        (nums, pre.to_string())
-    };
-    let (ax, apre) = parse(a);
-    let (bx, bpre) = parse(b);
-    let len = ax.len().max(bx.len());
-    for idx in 0..len {
-        let av = ax.get(idx).copied().unwrap_or(0);
-        let bv = bx.get(idx).copied().unwrap_or(0);
-        match av.cmp(&bv) {
-            Ordering::Equal => continue,
-            other => return other,
-        }
-    }
-    match (apre.is_empty(), bpre.is_empty()) {
-        (true, false) => Ordering::Greater,
-        (false, true) => Ordering::Less,
-        _ => apre.cmp(&bpre),
-    }
-}
-
-/// Resolves the best active directory for `id` across managed persistent storage,
-/// bundled app resources, and development `release-resources`.
-pub fn resolve_with_source(
-    id: RuntimeId,
-    bundled: Option<&Path>,
-    dev: Option<&Path>,
-) -> Option<(PathBuf, &'static str, InstalledStamp)> {
-    resolve_with_root(id, runtimes_root().as_deref(), bundled, dev)
-}
-
-pub fn resolve_dir(id: RuntimeId, bundled: Option<&Path>, dev: Option<&Path>) -> Option<PathBuf> {
-    resolve_with_source(id, bundled, dev).map(|(dir, _, _)| dir)
-}
-
-fn resolve_with_root(
-    id: RuntimeId,
-    managed_root: Option<&Path>,
-    bundled: Option<&Path>,
-    dev: Option<&Path>,
-) -> Option<(PathBuf, &'static str, InstalledStamp)> {
-    let managed_path = managed_root.map(|root| root.join(id.as_str()));
-    let managed = managed_path
-        .as_ref()
-        .and_then(|dir| inspect_dir(id, dir).map(|stamp| (dir.clone(), stamp)));
-    let bundled =
-        bundled.and_then(|dir| inspect_dir(id, dir).map(|stamp| (dir.to_path_buf(), stamp)));
-
-    match (managed, bundled) {
-        (Some((m_dir, m_stamp)), Some((b_dir, b_stamp))) => {
-            if m_stamp.stamp == b_stamp.stamp {
-                return Some((m_dir, "managed", m_stamp));
-            }
-            // When both exist with different stamps:
-            // - For Codex, pick the higher semver (so hot-updated 0.178 beats bundled 0.177,
-            //   and a fresh full installer with 0.180 beats old managed 0.177).
-            // - For hash-stamped runtimes (BabelDOC / Yita / Tectonic), keep a remote-updated
-            //   managed copy, otherwise prefer the fresh bundled copy from a new full installer.
-            if id == RuntimeId::Codex {
-                if compare_semver(&b_stamp.version, &m_stamp.version) == Ordering::Greater {
-                    return Some((b_dir, "bundled", b_stamp));
-                }
-                return Some((m_dir, "managed", m_stamp));
-            }
-            if m_stamp.source_tag.as_deref() == Some("remote") {
-                return Some((m_dir, "managed", m_stamp));
-            }
-            Some((b_dir, "bundled", b_stamp))
-        }
-        (Some((m_dir, m_stamp)), None) => Some((m_dir, "managed", m_stamp)),
-        (None, Some((b_dir, b_stamp))) => Some((b_dir, "bundled", b_stamp)),
-        (None, None) => {
-            dev.and_then(|dir| inspect_dir(id, dir).map(|stamp| (dir.to_path_buf(), "dev", stamp)))
-        }
-    }
-}
-
-fn write_meta(
-    dir: &Path,
-    id: RuntimeId,
-    stamp: &InstalledStamp,
-    source: &str,
-) -> Result<(), String> {
-    let meta = RuntimeMeta {
-        id: id.as_str().to_string(),
-        stamp: stamp.stamp.clone(),
-        version: stamp.version.clone(),
-        source: source.to_string(),
-        installed_at: chrono::Utc::now().to_rfc3339(),
-    };
-    let bytes = serde_json::to_vec_pretty(&meta).map_err(|e| e.to_string())?;
-    fs::write(dir.join(META_FILE), bytes).map_err(|e| e.to_string())
-}
-
-fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
-    fs::create_dir_all(dst).map_err(|e| format!("创建目录失败：{} ({e})", dst.display()))?;
-    for entry in fs::read_dir(src).map_err(|e| format!("读取目录失败：{} ({e})", src.display()))?
-    {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let from = entry.path();
-        let to = dst.join(entry.file_name());
-        let meta = fs::symlink_metadata(&from).map_err(|e| e.to_string())?;
-        if meta.file_type().is_symlink() {
-            #[cfg(unix)]
-            {
-                let target = fs::read_link(&from).map_err(|e| e.to_string())?;
-                std::os::unix::fs::symlink(target, &to).map_err(|e| e.to_string())?;
-            }
-            #[cfg(windows)]
-            {
-                // Skip symlinks on Windows; Capsio runtimes use regular files.
-                continue;
-            }
-        } else if meta.is_dir() {
-            copy_dir_recursive(&from, &to)?;
-        } else if meta.is_file() {
-            fs::copy(&from, &to).map_err(|e| format!("复制文件失败：{} ({e})", from.display()))?;
-        }
-    }
-    Ok(())
-}
-
-/// Atomically swaps `staging` into `target`, rolling back on failure.
-fn atomic_swap_dir(staging: &Path, target: &Path) -> Result<(), String> {
-    let parent = target.parent().ok_or("目标目录无父目录")?;
-    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    let backup = if target.exists() {
-        let old = parent.join(format!(
-            ".old-{}-{}",
-            target
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("runtime"),
-            Uuid::new_v4()
-        ));
-        fs::rename(target, &old).map_err(|e| format!("切换旧组件目录失败：{e}"))?;
-        Some(old)
-    } else {
-        None
-    };
-
-    if let Err(err) = fs::rename(staging, target) {
-        if let Some(old) = backup {
-            let _ = fs::rename(&old, target);
-        }
-        return Err(format!("启用新组件目录失败：{err}"));
-    }
-
-    if let Some(old) = backup {
-        let _ = fs::remove_dir_all(&old);
-    }
-    Ok(())
-}
-
-/// Preserves one bundled runtime directory into `managed_root` before an
-/// in-app installer overwrites the application directory.
-fn preserve_one(id: RuntimeId, bundled_dir: &Path, managed_root: &Path) -> Result<bool, String> {
-    let Some(bundled_stamp) = inspect_dir(id, bundled_dir) else {
-        return Ok(false);
-    };
-    let target = managed_root.join(id.as_str());
-    if let Some(existing) = inspect_dir(id, &target) {
-        if existing.stamp == bundled_stamp.stamp {
-            return Ok(false);
-        }
-        // Never overwrite a newer hot-updated runtime with an older bundled copy.
-        if id == RuntimeId::Codex
-            && compare_semver(&existing.version, &bundled_stamp.version) == Ordering::Greater
-        {
-            return Ok(false);
-        }
-        if id != RuntimeId::Codex && existing.source_tag.as_deref() == Some("remote") {
-            return Ok(false);
-        }
-    }
-    fs::create_dir_all(managed_root).map_err(|e| e.to_string())?;
-    let staging = managed_root.join(format!(".migrate-{}-{}", id.as_str(), Uuid::new_v4()));
-
-    // Prefer same-volume atomic move (instant even for 962 MB BabelDOC/NumPy);
-    // fall back to recursive copy across drives or read-only macOS app bundles.
-    let moved = if cfg!(target_os = "macos") {
-        Err(std::io::Error::other("preserve read-only app bundle"))
-    } else {
-        fs::rename(bundled_dir, &staging)
-    };
-    if moved.is_err() {
-        let _ = fs::remove_dir_all(&staging);
-        if let Err(copy_err) = copy_dir_recursive(bundled_dir, &staging) {
-            let _ = fs::remove_dir_all(&staging);
-            return Err(copy_err);
-        }
-    }
-
-    if let Err(err) = write_meta(&staging, id, &bundled_stamp, "migrated")
-        .and_then(|()| atomic_swap_dir(&staging, &target))
-    {
-        let _ = fs::remove_dir_all(&staging);
-        return Err(err);
-    }
-    Ok(true)
-}
-
-/// Called during `updates_prepare` right after all helper processes have stopped
-/// and right before the Tauri installer runs. Migrating bundled runtimes into
-/// the persistent store guarantees that lean updates never wipe `babeldoc`/`numpy`,
-/// `codex`, `yita`, or `tectonic-cache`.
-pub fn preserve_bundled_runtimes<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    let Some(root) = runtimes_root() else {
-        return;
-    };
-    let Ok(resource_dir) = app.path().resource_dir() else {
-        return;
-    };
-    for id in RuntimeId::ALL {
-        let Some(bundled) = find_bundled_in(&resource_dir, id) else {
-            continue;
-        };
-        if let Err(err) = preserve_one(id, &bundled, &root) {
-            eprintln!("[capsio-runtimes] preserve {} skipped: {err}", id.as_str());
-        }
-    }
-}
-
-pub fn quick_translate_executable(dir: &Path) -> Option<PathBuf> {
-    let names: &[&str] = if cfg!(windows) {
-        &["capsio-translate.exe", "Yita.Desktop.exe"]
-    } else {
-        &["capsio-translate", "Yita.Desktop"]
-    };
-    names
-        .iter()
-        .map(|name| dir.join(name))
-        .find(|candidate| candidate.is_file())
-}
-
-pub fn find_bundled_in(resource_dir: &Path, id: RuntimeId) -> Option<PathBuf> {
-    id.bundled_rel_paths()
-        .iter()
-        .map(|rel| resource_dir.join(rel))
-        .find(|dir| dir.is_dir())
-}
-
-pub fn bundled_dir_for<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    id: RuntimeId,
-) -> Option<PathBuf> {
-    let resource_dir = app.path().resource_dir().ok()?;
-    find_bundled_in(&resource_dir, id)
-        .or_else(|| Some(resource_dir.join(id.bundled_rel_paths()[0])))
-}
-
-pub fn dev_dir_for(id: RuntimeId) -> PathBuf {
-    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("release-resources");
-    id.dev_rel_paths()
-        .iter()
-        .map(|rel| base.join(rel))
-        .find(|dir| dir.is_dir())
-        .unwrap_or_else(|| base.join(id.dev_rel_paths()[0]))
-}
-
 fn remote_artifact_for(
     target_map: &HashMap<String, RemoteArtifact>,
     id: RuntimeId,
 ) -> Option<&RemoteArtifact> {
     id.remote_keys().iter().find_map(|key| target_map.get(*key))
-}
-
-fn is_trusted_artifact_host(host: &str, manifest_host: Option<&str>) -> bool {
-    let lower = host.to_ascii_lowercase();
-    if let Some(mhost) = manifest_host {
-        if lower == mhost.to_ascii_lowercase() {
-            return true;
-        }
-    }
-    lower == "capsio.cloud"
-        || lower.ends_with(".capsio.cloud")
-        || lower == "capsio-download.oss-cn-hangzhou.aliyuncs.com"
-}
-
-fn is_allowed_download_url(
-    raw: &str,
-    manifest_host: Option<&str>,
-    allow_loopback_http: bool,
-) -> Result<reqwest::Url, String> {
-    let parsed = reqwest::Url::parse(raw).map_err(|e| format!("下载地址无效：{e}"))?;
-    match parsed.scheme() {
-        "https" => {
-            if let Some(host) = parsed.host_str() {
-                if manifest_host.is_some() && !is_trusted_artifact_host(host, manifest_host) {
-                    return Err(format!("拒绝从非受信域名下载组件包：{host}"));
-                }
-            } else {
-                return Err("下载地址缺少主机名。".into());
-            }
-            Ok(parsed)
-        }
-        "http" if allow_loopback_http => match parsed.host_str() {
-            Some("127.0.0.1" | "localhost") => Ok(parsed),
-            _ => Err("仅允许通过 HTTPS 下载组件包。".into()),
-        },
-        _ => Err("仅允许通过 HTTPS 下载组件包。".into()),
-    }
-}
-
-fn updater_pubkey<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
-    app.config()
-        .plugins
-        .0
-        .get("updater")
-        .and_then(|u| u.get("pubkey"))
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-}
-
-fn decode_minisign_pubkey(raw: &str) -> Result<minisign_verify::PublicKey, String> {
-    let trimmed = raw.trim();
-    if let Ok(pk) = minisign_verify::PublicKey::decode(trimmed) {
-        return Ok(pk);
-    }
-    if let Ok(decoded_bytes) = base64::engine::general_purpose::STANDARD.decode(trimmed) {
-        if let Ok(decoded_text) = std::str::from_utf8(&decoded_bytes) {
-            if let Ok(pk) = minisign_verify::PublicKey::decode(decoded_text.trim()) {
-                return Ok(pk);
-            }
-        }
-    }
-    minisign_verify::PublicKey::from_base64(trimmed).map_err(|e| format!("更新公钥格式无效：{e}"))
-}
-
-fn decode_minisign_signature(raw: &str) -> Result<minisign_verify::Signature, String> {
-    let trimmed = raw.trim();
-    if let Ok(sig) = minisign_verify::Signature::decode(trimmed) {
-        return Ok(sig);
-    }
-    if let Ok(decoded_bytes) = base64::engine::general_purpose::STANDARD.decode(trimmed) {
-        if let Ok(decoded_text) = std::str::from_utf8(&decoded_bytes) {
-            if let Ok(sig) = minisign_verify::Signature::decode(decoded_text.trim()) {
-                return Ok(sig);
-            }
-        }
-    }
-    Err("组件清单签名格式无效。".into())
-}
-
-/// Verifies a detached minisign Ed25519 signature over raw `manifest.json` bytes using the
-/// app's pinned Tauri updater public key.
-fn verify_manifest_signature(
-    pubkey_raw: &str,
-    manifest_bytes: &[u8],
-    sig_raw: &str,
-) -> Result<(), String> {
-    let pk = decode_minisign_pubkey(pubkey_raw)?;
-    let sig = decode_minisign_signature(sig_raw)?;
-    pk.verify(manifest_bytes, &sig, true)
-        .map_err(|_| "组件清单数字签名校验失败，已拒绝加载。".to_string())
-}
-
-fn tar_executable() -> PathBuf {
-    #[cfg(windows)]
-    {
-        let root = std::env::var_os("SystemRoot")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-        root.join("System32").join("tar.exe")
-    }
-    #[cfg(not(windows))]
-    {
-        PathBuf::from("/usr/bin/tar")
-    }
-}
-
-fn tar_command() -> Command {
-    let mut cmd = Command::new(tar_executable());
-    cmd.stdin(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    cmd
-}
-
-/// Inspects a `.tar.gz` archive before extraction to reject path traversal (`..`),
-/// absolute paths, Windows drive prefixes, hardlinks, device nodes, and unsafe symlinks
-/// (TarSlip defense).
-fn validate_tar_entries(archive: &Path) -> Result<(), String> {
-    let output = tar_command()
-        .args(["-tzf"])
-        .arg(archive)
-        .output()
-        .map_err(|e| format!("无法调用系统 tar 校验压缩包：{e}"))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("组件压缩包校验失败：{}", stderr.trim()));
-    }
-    let listing = String::from_utf8_lossy(&output.stdout);
-    let mut count = 0usize;
-    for raw_line in listing.lines() {
-        let entry = raw_line.trim();
-        if entry.is_empty() {
-            continue;
-        }
-        count += 1;
-        if entry.starts_with('/') || entry.starts_with('\\') || entry.contains('\0') {
-            return Err(format!("组件压缩包包含非法绝对路径：{entry}"));
-        }
-        // Reject Windows drive letters like C:...
-        let bytes = entry.as_bytes();
-        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-            return Err(format!("组件压缩包包含非法驱动器路径：{entry}"));
-        }
-        for segment in entry.split(['/', '\\']) {
-            if segment == ".." {
-                return Err(format!("组件压缩包包含路径穿越条目：{entry}"));
-            }
-        }
-    }
-    if count == 0 {
-        return Err("组件压缩包为空。".into());
-    }
-
-    // Second pass with `-tvzf` to check entry types (mode prefix char is ASCII across all locales).
-    let verbose = tar_command()
-        .args(["-tvzf"])
-        .arg(archive)
-        .output()
-        .map_err(|e| format!("无法校验压缩包条目类型：{e}"))?;
-    if !verbose.status.success() {
-        let stderr = String::from_utf8_lossy(&verbose.stderr);
-        return Err(format!("组件压缩包元数据校验失败：{}", stderr.trim()));
-    }
-    let v_listing = String::from_utf8_lossy(&verbose.stdout);
-    for line in v_listing.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        match trimmed.as_bytes().first().copied() {
-            Some(b'h') => {
-                return Err(format!("组件压缩包包含禁止的硬链接条目：{trimmed}"));
-            }
-            Some(b'c' | b'b' | b'p') => {
-                return Err(format!("组件压缩包包含非法设备/管道条目：{trimmed}"));
-            }
-            Some(b'l') => {
-                if cfg!(windows) {
-                    return Err(format!("组件压缩包包含禁止的符号链接条目：{trimmed}"));
-                }
-                // On Unix/macOS, Python runtimes may contain internal relative symlinks
-                // (e.g. `bin/python3 -> python3.11`), but never absolute or `..`-escaping ones.
-                let Some((_, link_target)) = trimmed.rsplit_once(" -> ") else {
-                    return Err(format!("组件压缩包包含无法识别的符号链接：{trimmed}"));
-                };
-                let target = link_target.trim();
-                if target.starts_with('/')
-                    || target.starts_with('\\')
-                    || target.split(['/', '\\']).any(|seg| seg == "..")
-                {
-                    return Err(format!("组件压缩包包含越界符号链接：{trimmed}"));
-                }
-            }
-            _ => {}
-        }
-    }
-    Ok(())
-}
-
-/// Post-extraction verification inside `.staging-*` before swapping into live runtimes dir:
-/// guarantees no symlink escapes the staging root (and on Windows no symlink exists at all).
-fn verify_extracted_tree(root: &Path) -> Result<(), String> {
-    let canonical_root = fs::canonicalize(root).map_err(|e| format!("校验解压目录失败：{e}"))?;
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        for entry in fs::read_dir(&dir).map_err(|e| format!("读取解压目录失败：{e}"))? {
-            let entry = entry.map_err(|e| e.to_string())?;
-            let path = entry.path();
-            let meta = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
-            if meta.file_type().is_symlink() {
-                if cfg!(windows) {
-                    return Err(format!("解压目录包含禁止的符号链接：{}", path.display()));
-                }
-                let raw_target = fs::read_link(&path).map_err(|e| e.to_string())?;
-                if raw_target.is_absolute() {
-                    return Err(format!("解压目录包含绝对符号链接：{}", path.display()));
-                }
-                let resolved = fs::canonicalize(&path)
-                    .map_err(|_| format!("解压目录包含悬空或非法符号链接：{}", path.display()))?;
-                if !resolved.starts_with(&canonical_root) {
-                    return Err(format!("解压目录包含越界符号链接：{}", path.display()));
-                }
-            } else if meta.is_dir() {
-                stack.push(path);
-            }
-        }
-    }
-    Ok(())
-}
-
-fn extract_tar_gz(archive: &Path, destination: &Path) -> Result<(), String> {
-    validate_tar_entries(archive)?;
-    fs::create_dir_all(destination).map_err(|e| e.to_string())?;
-    let output = tar_command()
-        .args(["-xzf"])
-        .arg(archive)
-        .arg("-C")
-        .arg(destination)
-        .output()
-        .map_err(|e| format!("无法解压组件包：{e}"))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("解压组件包失败：{}", stderr.trim()));
-    }
-    verify_extracted_tree(destination)?;
-    Ok(())
 }
 
 async fn fetch_remote_manifest(
@@ -927,7 +269,7 @@ async fn fetch_remote_manifest(
     let manifest_host = parsed.host_str().map(str::to_string);
     let client = crate::platform::network::shared_client()?;
     let response = client
-        .get(parsed.clone())
+        .get(parsed)
         .timeout(Duration::from_secs(20))
         .header("cache-control", "no-cache")
         .send()
@@ -1120,7 +462,6 @@ where
         });
 
         let client = crate::platform::network::transfer_client()?;
-
         let response = client
             .get(parsed_url)
             .send()
@@ -1387,7 +728,10 @@ pub async fn runtimes_sync(
 
 #[cfg(test)]
 mod tests {
+    use super::security::{decode_minisign_pubkey, tar_command};
+    use super::store::preserve_one;
     use super::*;
+    use std::fs;
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use tempfile::tempdir;
@@ -1451,7 +795,6 @@ mod tests {
         assert_eq!(dir, managed.join("codex"));
         assert_eq!(stamp.version, "0.177.4");
 
-        // When a newer full installer bundles 0.180.0, bundled wins over older managed 0.177.4.
         make_codex_dir(&bundled.join("codex"), "0.180.0");
         let (dir, src, stamp) = resolve_with_root(
             RuntimeId::Codex,
@@ -1464,7 +807,6 @@ mod tests {
         assert_eq!(dir, bundled.join("codex"));
         assert_eq!(stamp.version, "0.180.0");
 
-        // In a lean update (no bundled codex), managed copy is used seamlessly.
         let (dir, src, _) =
             resolve_with_root(RuntimeId::Codex, Some(&managed), None, None).unwrap();
         assert_eq!(src, "managed");
@@ -1483,7 +825,6 @@ mod tests {
         assert_eq!(installed.stamp, "stamp-aaa");
         assert_eq!(installed.version, "0.6.2 (Python 3.11.15)");
 
-        // Re-running with the same stamp is a no-op.
         let bundled2 = tmp.path().join("bundled-babeldoc-2");
         make_babeldoc_dir(&bundled2, "stamp-aaa");
         assert!(!preserve_one(RuntimeId::Babeldoc, &bundled2, &managed).unwrap());
@@ -1529,7 +870,6 @@ mod tests {
         let managed = tmp.path().join("managed");
         make_codex_dir(&managed.join("codex"), "0.177.4");
 
-        // 1. Tampered SHA-256 must fail and leave existing 0.177.4 intact.
         let bad_artifact = RemoteArtifact {
             version: "0.178.0".into(),
             stamp: "0.178.0".into(),
@@ -1556,7 +896,6 @@ mod tests {
             "0.177.4"
         );
 
-        // 2. Valid SHA-256 downloads, extracts, and atomically swaps to 0.178.0.
         let good_artifact = RemoteArtifact {
             sha256: good_sha,
             ..bad_artifact
@@ -1611,7 +950,6 @@ mod tests {
             new_exe
         );
 
-        // Legacy install directory layout and Yita.Desktop binary still resolve cleanly.
         let legacy_res = tmp.path().join("legacy-resources");
         let legacy_qt = legacy_res.join("yita");
         fs::create_dir_all(&legacy_qt).unwrap();
@@ -1637,16 +975,13 @@ mod tests {
 
     #[test]
     fn manifest_signature_and_artifact_host_checks_reject_tampering() {
-        // Capsio's pinned minisign pubkey from tauri.conf.json decodes cleanly.
         let pinned_b64 = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDEwMDdGQTY2RTEyQ0JFMTkKUldRWnZpemhadm9IRVB6dytPSlE5Q3NJT0VUYURzcXVsWTJIT3J2OG5PKzRYa3lqU2VUZXRpOFQK";
         assert!(decode_minisign_pubkey(pinned_b64).is_ok());
 
-        // Official minisign-verify test vector (Ed25519 signature over "test").
         let vec_pk = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
         let vec_sig = "untrusted comment: signature from minisign secret key\nRWQf6LRCGA9i59SLOFxz6NxvbvFiQJocZoIFopUB0xffsyOV bungled";
         assert!(verify_manifest_signature(vec_pk, b"test", vec_sig).is_err());
 
-        // Host allowlist prevents redirects to untrusted third-party origins.
         assert!(is_allowed_download_url(
             "https://capsio-download.oss-cn-hangzhou.aliyuncs.com/capsio/runtimes/codex.tar.gz",
             Some("capsio-download.oss-cn-hangzhou.aliyuncs.com"),

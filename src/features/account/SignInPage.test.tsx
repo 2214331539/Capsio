@@ -2,7 +2,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { passwordProblem, SignInPage } from './SignInPage';
-import { describeError, isPhone, maskPhone, normalizePhone } from '../../domain/account';
+import {
+  describeError,
+  isPhone,
+  maskPhone,
+  memberInitial,
+  memberName,
+  normalizePhone,
+} from '../../domain/account';
 
 const api = vi.hoisted(() => ({
   status: vi.fn(),
@@ -141,6 +148,12 @@ it('reads phone numbers, passwords and failures the way people write and expect 
   expect(isPhone('1380013800')).toBe(false);
   expect(isPhone('12800138000')).toBe(false);
   expect(maskPhone('13800138000')).toBe('138****8000');
+  expect(memberName({ name: ' 小潘同学 ', phone: '13800138000' })).toBe('小潘同学');
+  expect(memberName({ name: '   ', phone: '13800138000' })).toBe('138****8000');
+  expect(memberName({ phone: '13800138000' })).toBe('138****8000');
+  expect(memberInitial({ name: 'alice', phone: '13800138000' })).toBe('A');
+  expect(memberInitial({ name: '小潘', phone: '13800138000' })).toBe('小');
+  expect(memberInitial({ phone: '13800138000' })).toBe('00');
   expect(passwordProblem('abc123')).toBe('密码需要 8–64 位。');
   expect(passwordProblem('12345678')).toBe('密码需要同时包含字母和数字。');
   expect(passwordProblem('paper2026')).toBe('');

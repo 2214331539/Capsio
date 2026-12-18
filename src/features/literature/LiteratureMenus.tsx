@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type RefObject } from 'react';
-import { Check, Folder, FolderPlus, Languages, NotebookPen, Upload } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Check, FileText, Folder, FolderPlus, Languages, NotebookPen, Upload } from 'lucide-react';
 import { Modal } from '../../components/Modal';
 import { Button, Input } from '../../components/primitives';
 import { Menu } from '../../components/primitives/Menu';
@@ -563,5 +564,37 @@ export function LiteratureMenus({
         </div>
       </div>
     </>
+  );
+}
+
+export function LibraryDragGhost({
+  drag,
+  root,
+}: {
+  drag: { paths: string[]; x: number; y: number; target: string | null; copy: boolean } | null;
+  root: string | null;
+}) {
+  if (!drag) return null;
+  return createPortal(
+    <div
+      className="library-drag-ghost"
+      aria-hidden="true"
+      style={{ transform: `translate3d(${drag.x + 14}px, ${drag.y + 12}px, 0)` }}
+    >
+      <FileText size={13} />
+      <span className="library-drag-ghost-name">
+        {drag.paths.length > 1
+          ? t('已选 {count} 项', { count: drag.paths.length })
+          : filename(drag.paths[0])}
+      </span>
+      {drag.target !== null ? (
+        <span className="library-drag-ghost-dest">
+          {t(drag.copy ? '复制到 {folder}' : '移动到 {folder}', {
+            folder: drag.target || filename(root ?? t('文献库')),
+          })}
+        </span>
+      ) : null}
+    </div>,
+    document.body,
   );
 }

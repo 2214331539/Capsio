@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from 'zustand';
-import { FileText, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useSidebarSlot } from '../../components/layout/SidebarSlot';
 import { toast } from '../../components/feedback';
 import { Button } from '../../components/primitives';
@@ -11,14 +11,10 @@ import type { WorkContext } from '../../domain/context';
 import { errorMessage } from '../../domain/errors';
 import { storageKeys } from '../../domain/storage-keys';
 import type { Project } from '../../domain/workspace';
-import {
-  browserCommand,
-  browserLayout,
-  hideBrowsers,
-  type BrowserTab,
-} from '../../platform/browser-pane';
+import { browserLayout, hideBrowsers } from '../../platform/browser-pane';
 import { canEditProject, requestProjectSync } from '../../platform/collaboration';
-import { emit, on } from '../../platform/events';
+import { on } from '../../platform/events';
+import { writeStorage } from '../../platform/storage';
 import {
   nativeLibrary,
   noteFiles,
@@ -27,15 +23,13 @@ import {
   type LibraryScan,
   type PaperReference,
 } from '../../platform/library';
-import type { Recommendation } from '../../platform/radar';
 import type { PdfBackend, ResearchBackend } from '../../platform/research';
-import { writeStorage } from '../../platform/storage';
 import { beginFileOperation, getFileRuntime } from '../../editor/sessions';
 import { showPdfSpot, type PdfSpot } from '../../reader/pdf-sync';
 import { skipResumeHint } from '../../reader/resume';
 import { sharedRecord } from '../../reader/shared-record';
 import { useWorkspaceStore } from '../../stores/context';
-import { isTranslationTab, paperOfTab, translationTab, useTranslationStatus } from '../translation';
+import { isTranslationTab, paperOfTab, useTranslationStatus } from '../translation';
 import { BatchBar } from './BatchBar';
 import { ImportLibrary } from './ImportLibrary';
 import {
@@ -50,6 +44,7 @@ import {
 import { createLibraryFileEvents, LibrarySidebar, type LibraryDraft } from './LibrarySidebar';
 import { LiteratureCenter } from './LiteratureCenter';
 import {
+  LibraryDragGhost,
   LiteratureMenus,
   type LiteratureDialog,
   type LiteratureMenuState,
@@ -57,10 +52,6 @@ import {
   type MoveMenuState,
 } from './LiteratureMenus';
 import {
-  closeLocalNote,
-  closeLocalTab,
-  closeOtherLocalTabs,
-  closeRightLocalTabs,
   emptyLocalSession,
   notesDirty,
   notesPending,
@@ -74,6 +65,7 @@ import {
 import { useBrowserTabs } from './useBrowserTabs';
 import { useLibraryMutations } from './useLibraryMutations';
 import { useLibraryPointerDrag } from './useLibraryPointerDrag';
+import { useLibrarySessionActions } from './useLibrarySessionActions';
 import '../../components/workspace/files.css';
 import './local-literature.css';
 
@@ -477,126 +469,26 @@ export function LocalLiterature({
     });
   }
   openPathRef.current = open;
-  async function openWebTab() {
-    const tab = await browserCommand<BrowserTab>({ op: 'open', project_id: project.id });
-    setSession((s) => ({
-      ...s,
-      tabs: [
-        ...s.tabs.filter((existing) => existing.id !== tab.id),
-        { id: tab.id, title: t('浏览器新页'), kind: 'web' },
-      ],
-      active: tab.id,
-    }));
-  }
-  newBrowserRef.current = { onNewBrowserHandled, openWebTab };
-  async function newWeb() {
-    await run(openWebTab);
-  }
-  function rememberClosed(tabs: LocalTab[]) {
-    const restorable = tabs.filter((tab) => tab.kind !== 'web');
-    if (!restorable.length) return;
-    closedTabs.current = [...closedTabs.current, ...restorable].slice(-15);
-    setClosedCount(closedTabs.current.length);
-  }
-  async function closeTab(id: string) {
-    const tab = currentSession.current.tabs.find((t) => t.id === id);
-    if (!tab) return;
-    if (tab.kind === 'web') await browserCommand({ op: 'close', id });
-    else rememberClosed([tab]);
-    setSession((s) => closeLocalTab(s, id));
-  }
-  async function closeOtherTabs(keepId: string | null) {
-    const removed = currentSession.current.tabs.filter((t) => t.id !== keepId);
-    for (const tab of removed)
-      if (tab.kind === 'web') await browserCommand({ op: 'close', id: tab.id });
-    rememberClosed(removed);
-    setSession((s) => closeOtherLocalTabs(s, keepId));
-  }
-  async function closeRightTabs(id: string | null) {
-    const tabs = currentSession.current.tabs;
-    const index = id ? tabs.findIndex((t) => t.id === id) : -1;
-    const removed = id ? (index >= 0 ? tabs.slice(index + 1) : []) : tabs;
-    for (const tab of removed)
-      if (tab.kind === 'web') await browserCommand({ op: 'close', id: tab.id });
-    rememberClosed(removed);
-    setSession((s) => closeRightLocalTabs(s, id));
-  }
-  function reopenClosedTab() {
-    while (closedTabs.current.length > 0) {
-      const next = closedTabs.current.pop()!;
-      setClosedCount(closedTabs.current.length);
-      if (next.kind === 'pdf' && next.paperId) {
-        const bound = scan.papers.find((p) => p.id === next.paperId);
-        if (!bound) continue;
-        setSession((s) => openLocalPdf(s, bound.id, filename(bound.path)));
-        return;
-      }
-      if (next.kind === 'text' && next.path) {
-        if (!scan.entries.some((e) => e.path === next.path)) continue;
-        setSession((s) => openLocalText(s, next.path!, next.title));
-        return;
-      }
-      if (next.kind === 'recommendations') {
-        openRecommendations();
-        return;
-      }
+  const target = menu?.path ?? selected;
+  const targetEntry = scan.entries.find((e) => e.path === target);
+  const targetFolder = targetEntry?.directory ? target : parent(target);
+  const selectedBundle = (path: string) =>
+    resolveTransferPaths(scan, selectedPaths.has(path) ? selectedPaths : [path]);
+  const binding = scan.papers.find((p) => p.path === target || p.notePath === target);
+  async function showMenu(path: string, x: number, y: number, tab?: LiteratureTabMenu) {
+    await hideBrowsers();
+    if (path) {
+      setSelected(path);
+      if (!selectedPaths.has(path)) setSelectedPaths(new Set([path]));
     }
-  }
-  /** Shows the project's recommended papers, in their one tab. */
-  function openRecommendations() {
-    setSession((s) => {
-      const existing = s.tabs.find((tab) => tab.kind === 'recommendations');
-      if (existing) return { ...s, active: existing.id };
-      const tab = { id: 'recommendations', kind: 'recommendations' as const, title: t('推荐') };
-      return { ...s, tabs: [...s.tabs, tab], active: tab.id };
+    setMenu({
+      path,
+      x: Math.min(x, window.innerWidth - 215),
+      y: Math.min(y, window.innerHeight - 360),
+      tab,
     });
   }
-  recommendationsRef.current = {
-    recommendationFocus,
-    onRecommendationsHandled,
-    openRecommendations,
-  };
-  /** Opens a paper the recommendations just added, rescanning if it is not listed yet. */
-  async function openAddedPaper(id: string) {
-    const listed = scan.papers.find((paper) => paper.id === id);
-    const papers = listed
-      ? scan.papers
-      : (await library.command(project.id, { op: 'scan' })).papers;
-    const bound = papers.find((paper) => paper.id === id);
-    if (bound) setSession((s) => openLocalPdf(s, id, filename(bound.path)));
-  }
-  /** Hands a recommended paper to the assistant as what the user is looking at. */
-  function askAbout(paper: Recommendation) {
-    onContext({
-      projectId: project.id,
-      workspace: 'literature',
-      title: paper.originalTitle,
-      text: [paper.originalTitle, paper.authors.join(', '), paper.summary, paper.url]
-        .filter(Boolean)
-        .join('\n'),
-    });
-    emit('capsio-open-project', { projectId: project.id });
-  }
-  /** Shows a page of a paper, from a page link in its note or translation. */
-  function openPaperPage(id: string, page: number) {
-    const bound = scan.papers.find((p) => p.id === id);
-    if (!bound) return;
-    // The reader opens on this page by request, not as a return to where it was left.
-    skipResumeHint(id);
-    writeStorage(storageKeys.readerPage(id), String(page));
-    setSession((s) => openLocalPdf(s, id, filename(bound.path)));
-    requestAnimationFrame(() => emit('capsio-pdf-page', { paperId: id, page }));
-  }
-  /** Opens a paper's full-text translation beside it, as its note opens. */
-  function openTranslation(paperId: string) {
-    const id = translationTab(paperId);
-    setSession((s) => ({
-      ...s,
-      notes: s.notes.includes(id) ? s.notes : [...s.notes, id],
-      activeNote: id,
-      showNotes: true,
-    }));
-  }
+  const openTranslationRef = useRef<(paperId: string) => void>(() => {});
   const { mutate, choose, detach, importFiles, transferMany, trashBatch, translateBatch } =
     useLibraryMutations({
       projectId: project.id,
@@ -609,7 +501,7 @@ export function LocalLiterature({
       run,
       protect,
       refresh,
-      openTranslation,
+      openTranslation: (paperId) => openTranslationRef.current(paperId),
       setScan,
       setSession,
       setSelected,
@@ -617,30 +509,65 @@ export function LocalLiterature({
       setClipboard,
       setImportProgress,
     });
-  async function saveNoteIfNeeded(id: string) {
-    if (isTranslationTab(id)) return true;
-    const note = paperNote(library, project.id, id);
-    if (note.getSnapshot().phase === 'saving' || note.getSnapshot().phase === 'loading')
-      return false;
-    if (note.getSnapshot().dirty && !(await note.save())) {
-      setError(note.getSnapshot().error ?? t('保存失败，请重试。'));
-      return false;
-    }
-    return !(note.getSnapshot().dirty || note.getSnapshot().phase === 'saving');
-  }
-  async function closeNote(id: string) {
-    // A translation saves as it goes; only notes have edits to keep.
-    if (!(await saveNoteIfNeeded(id))) return;
-    setSession((s) => closeLocalNote(s, id));
-  }
-  async function closeNotesBatch(ids: string[]) {
-    const closable: string[] = [];
-    for (const id of ids) {
-      if (await saveNoteIfNeeded(id)) closable.push(id);
-    }
-    if (!closable.length) return;
-    setSession((s) => closable.reduce((acc, id) => closeLocalNote(acc, id), s));
-  }
+  const {
+    openWebTab,
+    newWeb,
+    closeTab,
+    closeOtherTabs,
+    closeRightTabs,
+    reopenClosedTab,
+    openRecommendations,
+    openAddedPaper,
+    askAbout,
+    openPaperPage,
+    openTranslation,
+    closeNote,
+    closeNotesBatch,
+    showTabMenu,
+    showNoteTabMenu,
+    openMoveDialog,
+    startRename,
+    startFolder,
+    commitDraft,
+    handleKeyDown,
+  } = useLibrarySessionActions({
+    projectId: project.id,
+    library,
+    scan,
+    session,
+    currentSession,
+    closedTabs,
+    alive,
+    readOnly,
+    busy,
+    target,
+    draft,
+    selectedBundle,
+    run,
+    mutate,
+    onContext,
+    showMenu,
+    setSession,
+    setClosedCount,
+    setMenu,
+    setDialog,
+    setDraft,
+    setCollapsed,
+    setSelected,
+    setSelectedPaths,
+    setError,
+    setSearchOpen,
+    searchRef: search,
+    active,
+    paperId: paper?.id,
+  });
+  openTranslationRef.current = openTranslation;
+  newBrowserRef.current = { onNewBrowserHandled, openWebTab };
+  recommendationsRef.current = {
+    recommendationFocus,
+    onRecommendationsHandled,
+    openRecommendations,
+  };
   const reader = useMemo<PdfBackend>(
     () => ({ readPdf: (id) => library.pdf(project.id, id) }),
     [library, project.id],
@@ -670,122 +597,6 @@ export function LocalLiterature({
   function stepMatch(delta: 1 | -1) {
     if (!matchedPaths.length) return;
     setMatchIndex((current) => (current + delta + matchedPaths.length) % matchedPaths.length);
-  }
-  const target = menu?.path ?? selected;
-  const targetEntry = scan.entries.find((e) => e.path === target);
-  const targetFolder = targetEntry?.directory ? target : parent(target);
-  const selectedBundle = (path: string) =>
-    resolveTransferPaths(scan, selectedPaths.has(path) ? selectedPaths : [path]);
-  const binding = scan.papers.find((p) => p.path === target || p.notePath === target);
-  async function showMenu(path: string, x: number, y: number, tab?: LiteratureTabMenu) {
-    await hideBrowsers();
-    if (path) {
-      setSelected(path);
-      if (!selectedPaths.has(path)) setSelectedPaths(new Set([path]));
-    }
-    setMenu({
-      path,
-      x: Math.min(x, window.innerWidth - 215),
-      y: Math.min(y, window.innerHeight - 360),
-      tab,
-    });
-  }
-  function showTabMenu(id: string, x: number, y: number) {
-    const pinned = id === '__library__';
-    const index = session.tabs.findIndex((t) => t.id === id);
-    const tab = index >= 0 ? session.tabs[index] : undefined;
-    const path = tab?.paperId
-      ? (scan.papers.find((p) => p.id === tab.paperId)?.path ?? '')
-      : (tab?.path ?? '');
-    void showMenu(path, x, y, {
-      pane: 'main',
-      id,
-      pinned,
-      hasOthers: pinned ? session.tabs.length > 0 : session.tabs.length > 1,
-      hasRight: pinned ? session.tabs.length > 0 : index >= 0 && index < session.tabs.length - 1,
-    });
-  }
-  function showNoteTabMenu(id: string, x: number, y: number) {
-    const index = session.notes.indexOf(id);
-    void showMenu('', x, y, {
-      pane: 'note',
-      id,
-      pinned: false,
-      hasOthers: session.notes.length > 1,
-      hasRight: index >= 0 && index < session.notes.length - 1,
-    });
-  }
-  function openMoveDialog(path = target) {
-    setMenu(null);
-    const paths = selectedBundle(path);
-    if (!paths.length) return;
-    setError('');
-    setDialog({ kind: 'move', paths });
-  }
-  /** Names an existing row where it stands in the tree; Enter keeps the name, Esc drops it. */
-  function startRename(path = target) {
-    setMenu(null);
-    const entry = scan.entries.find((e) => e.path === path);
-    if (!entry || readOnly || busy) return;
-    // The row has to be showing: open the folders above it.
-    setCollapsed((current) => {
-      const next = new Set(current);
-      for (let folder = parent(path); folder; folder = parent(folder)) next.delete(folder);
-      return next;
-    });
-    setDraft({
-      id: path,
-      kind: entry.directory ? 'folder' : 'file',
-      parent: parent(path),
-      value: entry.name,
-    });
-  }
-  function startFolder(folder: string) {
-    setMenu(null);
-    if (readOnly || !scan.root || busy) return;
-    if (folder)
-      setCollapsed((current) => {
-        const next = new Set(current);
-        next.delete(folder);
-        return next;
-      });
-    setDraft({ parent: folder, value: '' });
-  }
-  function commitDraft() {
-    if (!draft) return;
-    const name = draft.value.trim();
-    if (!name) {
-      setDraft(null);
-      return;
-    }
-    if (/[\\/:*?"<>|]/.test(name) || name === '.' || name === '..') {
-      setDraft({ ...draft, error: t('名称不能包含 \\ / : * ? " < > |') });
-      return;
-    }
-    const path = join(draft.parent, name);
-    if (draft.id && name === filename(draft.id)) {
-      setDraft(null);
-      return;
-    }
-    // Renaming only the letter case keeps the same place, so it does not collide with itself.
-    if (
-      path.toLowerCase() !== draft.id?.toLowerCase() &&
-      scan.entries.some((entry) => entry.path.toLowerCase() === path.toLowerCase())
-    ) {
-      setDraft({ ...draft, error: t('此位置已存在文件或文件夹“{name}”。', { name }) });
-      return;
-    }
-    setDraft(null);
-    if (draft.id) {
-      void mutate({ op: 'transfer', path: draft.id, destination: path, copy: false });
-      return;
-    }
-    void mutate({ op: 'mkdir', path }).then((success) => {
-      if (success && alive.current) {
-        setSelected(path);
-        setSelectedPaths(new Set([path]));
-      }
-    });
   }
   const { pointerDrag, onPointerDown } = useLibraryPointerDrag({
     busy,
@@ -954,48 +765,7 @@ export function LocalLiterature({
     <div
       className="literature-studio local-library"
       ref={host}
-      onKeyDown={(e) => {
-        if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-        const key = e.key.toLowerCase();
-        const eventTarget = e.target as Element | null;
-        if (key === 'f') {
-          if (e.shiftKey) {
-            e.preventDefault();
-            setSearchOpen(true);
-            requestAnimationFrame(() => search.current?.focus());
-            return;
-          }
-          // Let PDF reader or note pane handle in-document Ctrl+F; only open library search
-          // when focus is in the sidebar/library table or no PDF is currently open.
-          if (eventTarget?.closest('.pdf-reader, .local-note-body')) return;
-          if (
-            paper &&
-            active?.kind === 'pdf' &&
-            !eventTarget?.closest('.literature-sidebar, .library-table')
-          ) {
-            e.preventDefault();
-            emit('capsio-pdf-find', { assetId: paper.id });
-            return;
-          }
-          e.preventDefault();
-          setSearchOpen(true);
-          requestAnimationFrame(() => search.current?.focus());
-          return;
-        }
-        if (eventTarget?.closest('[role="dialog"]')) return;
-        if (key === 'w' && !e.shiftKey) {
-          if (eventTarget?.closest('.local-note-group') && session.activeNote) {
-            e.preventDefault();
-            void closeNote(session.activeNote);
-          } else if (active) {
-            e.preventDefault();
-            void closeTab(active.id).catch((err) => setError(errorMessage(err)));
-          }
-        } else if (key === 't' && e.shiftKey && closedTabs.current.length > 0) {
-          e.preventDefault();
-          reopenClosedTab();
-        }
-      }}
+      onKeyDown={handleKeyDown}
       onDragOver={(e) => {
         if (!readOnly && scan.root && e.dataTransfer.types.includes('Files')) setPageDrag(true);
       }}
@@ -1219,32 +989,7 @@ export function LocalLiterature({
           });
         }}
       />
-      {pointerDrag
-        ? createPortal(
-            <div
-              className="library-drag-ghost"
-              aria-hidden="true"
-              style={{
-                transform: `translate3d(${pointerDrag.x + 14}px, ${pointerDrag.y + 12}px, 0)`,
-              }}
-            >
-              <FileText size={13} />
-              <span className="library-drag-ghost-name">
-                {pointerDrag.paths.length > 1
-                  ? t('已选 {count} 项', { count: pointerDrag.paths.length })
-                  : filename(pointerDrag.paths[0])}
-              </span>
-              {pointerDrag.target !== null ? (
-                <span className="library-drag-ghost-dest">
-                  {t(pointerDrag.copy ? '复制到 {folder}' : '移动到 {folder}', {
-                    folder: pointerDrag.target || filename(scan.root ?? t('文献库')),
-                  })}
-                </span>
-              ) : null}
-            </div>,
-            document.body,
-          )
-        : null}
+      <LibraryDragGhost drag={pointerDrag} root={scan.root} />
     </div>
   );
 }

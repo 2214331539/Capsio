@@ -15,6 +15,13 @@ GlobalWorkerOptions.workerSrc = workerUrl;
 
 type Size = { width: number; height: number };
 
+/** Explicitly releases a detached or unmounting canvas's GPU/RAM backing store. */
+function releaseCanvas(canvas: HTMLCanvasElement | null | undefined) {
+  if (!canvas) return;
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
 /** A copy of what the canvas shows now, laid over it, to fade away once the new page is drawn. */
 function ghostOf(canvas: HTMLCanvasElement, host: HTMLElement | null) {
   if (reducedMotion() || !host || !canvas.width || typeof canvas.animate !== 'function')
@@ -26,18 +33,22 @@ function ghostOf(canvas: HTMLCanvasElement, host: HTMLElement | null) {
   copy.setAttribute('aria-hidden', 'true');
   copy.className = 'sf-pdf-ghost';
   host.append(copy);
+  const cleanup = () => {
+    releaseCanvas(copy);
+    copy.remove();
+  };
   return {
     fadeOut: () => {
-      const done = () => copy.remove();
-      copy
-        .animate([{ opacity: 1 }, { opacity: 0 }], {
-          duration: motion.content,
-          easing: easing.standard,
-        })
-        .addEventListener('finish', done);
+      const animation = copy.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: motion.content,
+        easing: easing.standard,
+      });
+      animation.addEventListener('finish', cleanup, { once: true });
+      animation.addEventListener('cancel', cleanup, { once: true });
       // Left at full opacity until it finishes, so it covers the swap.
       copy.style.opacity = '0';
     },
+    dispose: cleanup,
   };
 }
 
@@ -76,19 +87,26 @@ function Page({
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
+    const target = canvas.current;
+    return () => releaseCanvas(target);
+  }, []);
+  useEffect(() => {
     if (!visible || !canvas.current) return;
     let cancelled = false;
     let task: { cancel(): void; promise: Promise<void> } | undefined;
+    let buffer: HTMLCanvasElement | null = null;
+    let ghost: ReturnType<typeof ghostOf> = null;
     void document.getPage(number).then((page) => {
       if (cancelled || !canvas.current) return;
       const viewport = page.getViewport({ scale: drawScale });
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       // Drawn off screen, then swapped in whole: resizing a canvas clears it, which flashes white.
-      const buffer = window.document.createElement('canvas');
+      buffer = window.document.createElement('canvas');
       buffer.width = Math.floor(viewport.width * dpr);
       buffer.height = Math.floor(viewport.height * dpr);
+      const localBuffer = buffer;
       task = page.render({
-        canvas: buffer,
+        canvas: localBuffer,
         viewport,
         transform: dpr === 1 ? undefined : [dpr, 0, 0, dpr, 0, 0],
       });
@@ -97,18 +115,26 @@ function Page({
           const target = canvas.current;
           if (cancelled || !target) return;
           const fade = shown.current !== null && shown.current !== document;
-          const ghost = fade ? ghostOf(target, host.current) : null;
-          target.width = buffer.width;
-          target.height = buffer.height;
-          target.getContext('2d')?.drawImage(buffer, 0, 0);
+          ghost = fade ? ghostOf(target, host.current) : null;
+          target.width = localBuffer.width;
+          target.height = localBuffer.height;
+          target.getContext('2d')?.drawImage(localBuffer, 0, 0);
           shown.current = document;
           ghost?.fadeOut();
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          releaseCanvas(localBuffer);
+          if (buffer === localBuffer) buffer = null;
+        });
     });
     return () => {
       cancelled = true;
       task?.cancel();
+      releaseCanvas(buffer);
+      buffer = null;
+      ghost?.dispose();
+      ghost = null;
     };
   }, [document, number, drawScale, visible]);
   return (

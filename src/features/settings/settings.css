@@ -333,7 +333,14 @@
 .settings-team li {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   gap: 12px;
+}
+.settings-team-member {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
 }
 .settings-team-empty {
   font-size: var(--sf-font-size-md);

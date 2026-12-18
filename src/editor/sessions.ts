@@ -13,7 +13,8 @@ export type FileSnapshot = {
 };
 export type EditorCommand =
   | { type: 'find' | 'replace' | 'toggleWrap' | 'undo' | 'redo' }
-  | { type: 'reveal'; from: number; to: number };
+  | { type: 'reveal'; from: number; to: number }
+  | { type: 'insert'; text: string };
 export type FileSavedHandler = (
   file: FileContent,
   previousVersion: string | null,

@@ -1,21 +1,5 @@
 import { t, translateError } from '../i18n';
-import { Button, Input } from '../components/primitives';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import {
-  ChevronLeft,
-  ChevronRight,
-  Crop,
-  Highlighter,
-  Maximize,
-  MessageSquare,
-  NotebookPen,
-  Search,
-  SunMoon,
-  ZoomIn,
-  ZoomOut,
-  Rows3,
-  PanelTop,
-} from 'lucide-react';
 import {
   getDocument,
   GlobalWorkerOptions,
@@ -49,6 +33,13 @@ import {
 } from './pdf-find';
 import { PdfFindBar } from './PdfFindBar';
 import { PdfRegionCapture } from './PdfRegionCapture';
+import {
+  PdfQuickTools,
+  PdfToolbar,
+  TINT_ORDER,
+  type ReadingMode,
+  type ReadingTint,
+} from './PdfToolbar';
 import './reader.css';
 import { PdfOutlinePanel } from './PdfOutlinePanel';
 import { storageKeys } from '../domain/storage-keys';
@@ -56,14 +47,6 @@ import { emit, on } from '../platform/events';
 import { readStorage, writeStorage } from '../platform/storage';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
-type ReadingMode = 'paged' | 'continuous';
-type ReadingTint = 'default' | 'sepia' | 'dark';
-const TINT_ORDER: readonly ReadingTint[] = ['default', 'sepia', 'dark'];
-const TINT_LABELS: Record<ReadingTint, string> = {
-  default: '页面色调：默认原色（点击切换护眼暖纸）',
-  sepia: '页面色调：护眼暖纸（点击切换暗色护眼）',
-  dark: '页面色调：暗色护眼（点击恢复默认原色）',
-};
 // top is the offset inside the current page, not the whole continuous document.
 type ReadingPosition = { page: number; zoom: number; top: number; left: number; mode: ReadingMode };
 const readingPositions = new WeakMap<PdfBackend, Map<string, ReadingPosition>>();
@@ -687,107 +670,22 @@ export default function PdfReader({
     });
   }
   const controls = (
-    <div className="toolbar" aria-label={t('PDF 阅读工具')}>
-      <Button
-        variant="ghost"
-        iconOnly
-        aria-label={t('上一页')}
-        disabled={page <= 1 || !document}
-        onClick={() => navigate(page - 1)}
-      >
-        <ChevronLeft />
-      </Button>
-      <label className="pdf-page-input">
-        <Input
-          aria-label={t('页码')}
-          type="number"
-          min={1}
-          max={document?.numPages ?? 1}
-          value={page}
-          onChange={(e) => navigate(Number(e.target.value))}
-        />
-        <span>/ {document?.numPages ?? '—'}</span>
-      </label>
-      <Button
-        variant="ghost"
-        iconOnly
-        aria-label={t('下一页')}
-        disabled={!document || page >= document.numPages}
-        onClick={() => navigate(page + 1)}
-      >
-        <ChevronRight />
-      </Button>
-      <span className="toolbar-separator" />
-      <Button
-        variant="ghost"
-        className="pdf-mode-toggle"
-        aria-pressed={mode === 'continuous'}
-        aria-label={mode === 'paged' ? t('切换为连续滚动') : t('切换为分页阅览')}
-        onClick={toggleMode}
-      >
-        {mode === 'continuous' ? <Rows3 /> : <PanelTop />}
-        <span className="pdf-mode-label">
-          {mode === 'continuous' ? t('连续滚动') : t('分页阅览')}
-        </span>
-      </Button>
-      <span className="toolbar-separator" />
-      <Button
-        variant="ghost"
-        iconOnly
-        aria-label={t('缩小 PDF')}
-        onClick={() => {
-          changeZoom(Math.max(0.5, zoom - 0.15));
-        }}
-      >
-        <ZoomOut />
-      </Button>
-      <span className="muted">{Math.round(zoom * 100)}%</span>
-      <Button
-        variant="ghost"
-        iconOnly
-        aria-label={t('放大 PDF')}
-        onClick={() => {
-          changeZoom(Math.min(2, zoom + 0.15));
-        }}
-      >
-        <ZoomIn />
-      </Button>
-      <Button
-        variant="ghost"
-        iconOnly
-        aria-label={t('适应宽度')}
-        onClick={() => {
-          changeZoom(1);
-        }}
-      >
-        <Maximize />
-      </Button>
-      {record ? (
-        <Button
-          variant="ghost"
-          aria-label={t('批注列表')}
-          aria-pressed={listOpen}
-          className="pdf-annotations-toggle"
-          onClick={() => setListOpen((open) => !open)}
-        >
-          <Highlighter />
-          {annotations.length ? <span>{annotations.length}</span> : null}
-        </Button>
-      ) : null}
-      {!compact && (
-        <>
-          <span className="spacer" />
-          <Button variant="ghost" onClick={() => onTool('assistant')}>
-            <MessageSquare />
-            {t('提问')}
-          </Button>
-          <Button variant="ghost" onClick={() => onTool('notes')}>
-            <NotebookPen />
-            {t('记笔记')}
-          </Button>
-        </>
-      )}
-    </div>
+    <PdfToolbar
+      page={page}
+      numPages={document?.numPages ?? null}
+      hasDocument={!!document}
+      mode={mode}
+      zoom={zoom}
+      compact={compact}
+      hasRecord={!!record}
+      listOpen={listOpen}
+      annotationCount={annotations.length}
+      onNavigate={navigate}
+      onToggleMode={toggleMode}
+      onChangeZoom={changeZoom}
+      onToggleAnnotations={() => setListOpen((open) => !open)}
+      onTool={onTool}
+    />
   );
   return (
     <div
@@ -821,46 +719,19 @@ export default function PdfReader({
       )}
       <div className="pdf-reader-body">
         {!findOpen && !capturing && document ? (
-          <div className="pdf-quick-tools" role="toolbar" aria-label={t('快捷阅读工具')}>
-            <Button
-              variant="ghost"
-              size="sm"
-              iconOnly
-              aria-label={t('在 PDF 中查找')}
-              tooltip={t('在当前论文中查找 (Ctrl/⌘ + F)')}
-              onClick={() => {
-                setBarQuiet(false);
-                setFindOpen(true);
-              }}
-            >
-              <Search size={14} />
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              iconOnly
-              aria-label={t('框选截图问 AI')}
-              tooltip={t('框选图表或公式截图发送给 AI')}
-              onClick={() => {
-                setBarQuiet(false);
-                setPicked(null);
-                setCapturing(true);
-              }}
-            >
-              <Crop size={14} />
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              iconOnly
-              aria-label={t(TINT_LABELS[tint])}
-              aria-pressed={tint !== 'default'}
-              tooltip={t(TINT_LABELS[tint])}
-              onClick={cycleTint}
-            >
-              <SunMoon size={14} />
-            </Button>
-          </div>
+          <PdfQuickTools
+            tint={tint}
+            onOpenFind={() => {
+              setBarQuiet(false);
+              setFindOpen(true);
+            }}
+            onStartCapture={() => {
+              setBarQuiet(false);
+              setPicked(null);
+              setCapturing(true);
+            }}
+            onCycleTint={cycleTint}
+          />
         ) : null}
         {findOpen ? (
           <PdfFindBar

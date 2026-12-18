@@ -452,6 +452,79 @@
   min-height: 0;
   overflow: auto;
 }
+.sf-ref-entry {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 6px;
+}
+.sf-ref-entry > .sf-ref-row {
+  flex: 1;
+  min-width: 0;
+}
+.sf-ref-quick-btn.sf-button {
+  flex: none;
+  gap: 3px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0 6px;
+  border-radius: var(--sf-radius-sm);
+  color: var(--sf-text-secondary);
+  font-size: 11px;
+}
+.sf-ref-quick-btn.sf-button:hover {
+  color: var(--sf-text-primary);
+}
+.sf-writing-lib-filter {
+  padding: 4px 10px 6px;
+}
+.sf-writing-lib-filter .sf-input {
+  height: 26px;
+  font-size: var(--sf-font-size-xs);
+}
+.sf-ref-lib-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px 4px 14px;
+  border-radius: var(--sf-radius-sm);
+}
+.sf-ref-lib-item:hover {
+  background: var(--sf-surface-hover);
+}
+.sf-ref-lib-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+.sf-ref-lib-main > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--sf-text-muted);
+}
+.sf-ref-lib-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.sf-ref-lib-text strong {
+  overflow: hidden;
+  color: var(--sf-text-primary);
+  font-size: var(--sf-font-size-xs);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-ref-lib-text small {
+  overflow: hidden;
+  color: var(--sf-text-muted);
+  font-family: var(--sf-font-mono);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* Dialogs */
 .sf-writing-templates {

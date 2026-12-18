@@ -22,6 +22,19 @@ export function maskPhone(phone: string): string {
   return /^\d{11}$/.test(digits) ? `${digits.slice(0, 3)}****${digits.slice(7)}` : phone;
 }
 
+/** Display label for a collaborator: nickname when set, otherwise masked phone number. */
+export function memberName(member: { name?: string | null; phone: string }): string {
+  const nickname = member.name?.trim();
+  return nickname || maskPhone(member.phone);
+}
+
+/** Short avatar monogram derived from nickname or the last two digits of the phone number. */
+export function memberInitial(member: { name?: string | null; phone: string }): string {
+  const nickname = member.name?.trim();
+  if (nickname) return [...nickname][0].toUpperCase();
+  return member.phone.slice(-2) || '·';
+}
+
 /**
  * A collaboration failure as one sentence: the server's own message without
  * the HTTP wrapper, or a plain explanation when the service cannot answer.

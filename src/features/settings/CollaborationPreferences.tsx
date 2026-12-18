@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useStore } from 'zustand';
 import { t, translateError } from '../../i18n';
-import { maskPhone } from '../../domain/account';
+import { maskPhone, memberName } from '../../domain/account';
 import { isSyncedProject, type ProjectSyncState } from '../../platform/collaboration';
 import { classifyCloud, refreshCloud, useCloud } from '../../stores/cloud';
 import { ProjectSyncControl, roleName } from '../projects';
@@ -85,15 +85,24 @@ export function CollaborationPreferences({ focusProjectId }: { focusProjectId?: 
                 </header>
                 <SyncProblemCallout sync={sync ?? cloud.sync[remote.id]} />
                 <ul aria-label={t('成员')}>
-                  {(members ?? []).map((member) => (
-                    <li key={member.id}>
-                      <span>{member.id === userId ? t('我') : maskPhone(member.phone)}</span>
-                      <small>
-                        {roleName(member.role)}
-                        {member.pending ? ` · ${t('待加入')}` : ''}
-                      </small>
-                    </li>
-                  ))}
+                  {(members ?? []).map((member) => {
+                    const me = member.id === userId;
+                    const nickname = !me ? member.name?.trim() : '';
+                    return (
+                      <li key={member.id}>
+                        <span className="settings-team-member">
+                          <span>{me ? t('我') : memberName(member)}</span>
+                          {nickname && member.phone ? (
+                            <small>{maskPhone(member.phone)}</small>
+                          ) : null}
+                        </span>
+                        <small>
+                          {roleName(member.role)}
+                          {member.pending ? ` · ${t('待加入')}` : ''}
+                        </small>
+                      </li>
+                    );
+                  })}
                   {!members ? <li className="muted">{t('正在载入成员…')}</li> : null}
                 </ul>
               </section>

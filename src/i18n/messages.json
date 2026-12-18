@@ -4372,5 +4372,71 @@
   "前 {pages} 页已就绪，正在后台翻译其余页面 {progress}%": [
     "前 {pages} 页已就绪，正在后台翻译其余页面 {progress}%",
     "First {pages} pages ready · translating remaining pages {progress}%"
+  ],
+  "写入参考文献文件失败，请检查文件状态后重试。": [
+    "写入参考文献文件失败，请检查文件状态后重试。",
+    "Failed to write the bibliography file. Check the file status and try again."
+  ],
+  "补充 BibTeX 条目到参考文献文件": [
+    "补充 BibTeX 条目到参考文献文件",
+    "Add BibTeX entry to the bibliography file"
+  ],
+  "将 {key} 加入 BibTeX": ["将 {key} 加入 BibTeX", "Add {key} to BibTeX"],
+  "项目文献库": ["项目文献库", "Project library"],
+  "筛选文献库论文": ["筛选文献库论文", "Filter library papers"],
+  "筛选论文标题或作者…": ["筛选论文标题或作者…", "Filter by title or author…"],
+  "引用 {title}": ["引用 {title}", "Cite {title}"],
+  "插入 {snippet}": ["插入 {snippet}", "Insert {snippet}"],
+  "自动写入 BibTeX 并插入 {snippet}": [
+    "自动写入 BibTeX 并插入 {snippet}",
+    "Add BibTeX entry and insert {snippet}"
+  ],
+  "没有匹配的文献": ["没有匹配的文献", "No matching papers"],
+  "已将 {key} 写入 {file}": ["已将 {key} 写入 {file}", "Added {key} to {file}"],
+  "已插入 {snippet}": ["已插入 {snippet}", "Inserted {snippet}"],
+  "已复制 {snippet}，可粘贴到正文": [
+    "已复制 {snippet}，可粘贴到正文",
+    "Copied {snippet} — paste it into your manuscript"
+  ],
+  "已加入参考文献：{key}": ["已加入参考文献：{key}", "Added to bibliography: {key}"],
+  "ChatGPT 订阅通过内置 Agent 使用": [
+    "ChatGPT 订阅通过内置 Agent 使用",
+    "ChatGPT plan runs through the built-in Agent"
+  ],
+  "聊天与翻译接口已验证通过": [
+    "聊天与翻译接口已验证通过",
+    "Chat and translation endpoint verified"
+  ],
+  "尚未验证，点击「编辑」并保存可测试连接": [
+    "尚未验证，点击「编辑」并保存可测试连接",
+    "Not verified yet — click Edit and save to test this connection"
+  ],
+  "ChatGPT 订阅原生支持内置 Agent": [
+    "ChatGPT 订阅原生支持内置 Agent",
+    "ChatGPT plan natively supports the built-in Agent"
+  ],
+  "已验证支持内置 Agent 工具调用": [
+    "已验证支持内置 Agent 工具调用",
+    "Verified for built-in Agent tool calling"
+  ],
+  "当前接口未通过 Agent 工具调用验证，仍可用于对话与翻译": [
+    "当前接口未通过 Agent 工具调用验证，仍可用于对话与翻译",
+    "Agent tool-calling check failed; still usable for chat and translation"
+  ],
+  "该原始协议仅支持对话与翻译；内置 Agent 需要 OpenAI Responses 兼容接口": [
+    "该原始协议仅支持对话与翻译；内置 Agent 需要 OpenAI Responses 兼容接口",
+    "This native protocol supports chat and translation only; the built-in Agent requires an OpenAI Responses compatible API"
+  ],
+  "尚未验证，点击「编辑」并保存可检测 Agent 兼容性": [
+    "尚未验证，点击「编辑」并保存可检测 Agent 兼容性",
+    "Not verified yet — click Edit and save to check Agent compatibility"
+  ],
+  "该原始协议支持对话、划词与全文翻译；内置 Agent 需要 OpenAI Responses 协议（可通过 OpenRouter 或兼容网关接入）。密钥只存在这台电脑上，不随项目同步。": [
+    "该原始协议支持对话、划词与全文翻译；内置 Agent 需要 OpenAI Responses 协议（可通过 OpenRouter 或兼容网关接入）。密钥只存在这台电脑上，不随项目同步。",
+    "This native protocol supports chat, selection and full-text translation. The built-in Agent requires the OpenAI Responses protocol (e.g. via OpenRouter or a compatible gateway). Keys stay on this computer and do not sync."
+  ],
+  "支持对话、翻译与文献总结；保存时会自动检测该接口是否支持内置 Agent 工具调用。密钥只存在这台电脑上，不随项目同步。": [
+    "支持对话、翻译与文献总结；保存时会自动检测该接口是否支持内置 Agent 工具调用。密钥只存在这台电脑上，不随项目同步。",
+    "Supports chat, translation and paper summaries; saving checks whether this endpoint supports built-in Agent tool calling. Keys stay on this computer and do not sync."
   ]
 }

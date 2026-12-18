@@ -249,6 +249,36 @@ export function ModelPreferences({
   const row = (profile: ModelProfile, services: readonly string[]) => {
     const verified =
       profile.verification?.model === profile.model ? profile.verification : undefined;
+    const isChatGPT = profile.provider === 'chatgpt';
+    const nativeNonAgent = profile.provider === 'anthropic' || profile.provider === 'gemini';
+    const chatTone = isChatGPT ? 'none' : verified ? (verified.chat ? 'ok' : 'bad') : 'none';
+    const agentTone = isChatGPT
+      ? 'ok'
+      : verified
+        ? verified.agent
+          ? 'ok'
+          : 'bad'
+        : nativeNonAgent
+          ? 'bad'
+          : 'none';
+    const chatTitle = isChatGPT
+      ? t('ChatGPT 订阅通过内置 Agent 使用')
+      : verified
+        ? verified.chat
+          ? t('聊天与翻译接口已验证通过')
+          : t('聊天接口不可用')
+        : t('尚未验证，点击「编辑」并保存可测试连接');
+    const agentTitle = isChatGPT
+      ? t('ChatGPT 订阅原生支持内置 Agent')
+      : verified
+        ? verified.agent
+          ? t('已验证支持内置 Agent 工具调用')
+          : translateError(
+              verified.agentError || t('当前接口未通过 Agent 工具调用验证，仍可用于对话与翻译'),
+            )
+        : nativeNonAgent
+          ? t('该原始协议仅支持对话与翻译；内置 Agent 需要 OpenAI Responses 兼容接口')
+          : t('尚未验证，点击「编辑」并保存可检测 Agent 兼容性');
     return (
       <li key={profile.id} className="settings-models-row">
         <div className="settings-models-name">
@@ -259,8 +289,12 @@ export function ModelPreferences({
         </div>
         <div className="settings-models-tags">
           {profile.id === defaultId ? <span data-tone="default">{t('默认')}</span> : null}
-          <span data-tone={verified ? (verified.chat ? 'ok' : 'bad') : 'none'}>{t('聊天')}</span>
-          <span data-tone={verified ? (verified.agent ? 'ok' : 'bad') : 'none'}>Agent</span>
+          <span data-tone={chatTone} title={chatTitle}>
+            {t('聊天')}
+          </span>
+          <span data-tone={agentTone} title={agentTitle}>
+            Agent
+          </span>
         </div>
         <div className="settings-models-actions">
           {profile.id !== defaultId ? (
