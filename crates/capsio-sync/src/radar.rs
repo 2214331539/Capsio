@@ -6,10 +6,43 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 const STOP_WORDS: &[&str] = &[
-    "the", "and", "for", "with", "from", "into", "using", "via", "towards", "toward", "based",
-    "study", "paper", "survey", "review", "analysis", "approach", "method", "model", "models",
-    "system", "systems", "learning", "deep", "neural", "network", "networks", "new", "novel",
-    "large", "project", "research", "default", "experiment", "papers", "notes", "pdf",
+    "the",
+    "and",
+    "for",
+    "with",
+    "from",
+    "into",
+    "using",
+    "via",
+    "towards",
+    "toward",
+    "based",
+    "study",
+    "paper",
+    "survey",
+    "review",
+    "analysis",
+    "approach",
+    "method",
+    "model",
+    "models",
+    "system",
+    "systems",
+    "learning",
+    "deep",
+    "neural",
+    "network",
+    "networks",
+    "new",
+    "novel",
+    "large",
+    "project",
+    "research",
+    "default",
+    "experiment",
+    "papers",
+    "notes",
+    "pdf",
 ];
 
 /// Builds a concise search query from project metadata (`question`, `field`, `name`) and
@@ -165,13 +198,21 @@ pub fn parse_openalex_works(data: &Value) -> Vec<RadarPaper> {
             .map(str::trim)
             .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
             .map(str::to_string)
-            .or_else(|| arxiv_id.as_ref().map(|ax| format!("https://arxiv.org/pdf/{ax}.pdf")));
+            .or_else(|| {
+                arxiv_id
+                    .as_ref()
+                    .map(|ax| format!("https://arxiv.org/pdf/{ax}.pdf"))
+            });
 
         let url = work["primary_location"]["landing_page_url"]
             .as_str()
             .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
             .map(str::to_string)
-            .or_else(|| arxiv_id.as_ref().map(|ax| format!("https://arxiv.org/abs/{ax}")))
+            .or_else(|| {
+                arxiv_id
+                    .as_ref()
+                    .map(|ax| format!("https://arxiv.org/abs/{ax}"))
+            })
             .or_else(|| doi.as_ref().map(|d| format!("https://doi.org/{d}")))
             .or_else(|| pdf_url.clone())
             .or_else(|| work["id"].as_str().map(str::to_string))

@@ -262,12 +262,25 @@ pub(crate) async fn sync(
     }
     outcome.pulled = remote_items.len();
 
-    // 2. What is in the project's folders now.
+    // 2. What is in the project's folders now (offload directory traversal & hashing off Tokio worker).
     let mut local: BTreeMap<String, Item> = local_records(&data, project);
-    for (domain, root) in &roots {
-        for (rel, item) in scan(root, *domain, &state.entries, &mut outcome.skipped)? {
-            local.insert(key(*domain, &rel), item);
+    let scan_roots = roots.clone();
+    let scan_entries = state.entries.clone();
+    let (scanned, skipped) = tokio::task::spawn_blocking(move || -> Result<_, String> {
+        let mut found = Vec::new();
+        let mut skipped = 0usize;
+        for (domain, root) in &scan_roots {
+            for (rel, item) in scan(root, *domain, &scan_entries, &mut skipped)? {
+                found.push((key(*domain, &rel), item));
+            }
         }
+        Ok((found, skipped))
+    })
+    .await
+    .map_err(|error| format!("本地同步扫描任务异常：{error}"))??;
+    outcome.skipped += skipped;
+    for (item_key, item) in scanned {
+        local.insert(item_key, item);
     }
     let code_busy = roots
         .get(&Domain::Code)
@@ -483,22 +496,38 @@ pub(crate) async fn sync(
             }
         }
         let result = match (remote_hash(&entity), entity["blobId"].as_str()) {
-            (None, _) => match fs::remove_file(&file) {
-                Ok(()) => Ok(Entry {
-                    revision,
-                    ..Entry::default()
-                }),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Entry {
-                    revision,
-                    ..Entry::default()
-                }),
-                Err(error) => Err(error.to_string()),
-            },
+            (None, _) => {
+                let target_file = file.clone();
+                tokio::task::spawn_blocking(move || match fs::remove_file(&target_file) {
+                    Ok(()) => Ok(Entry {
+                        revision,
+                        ..Entry::default()
+                    }),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Entry {
+                        revision,
+                        ..Entry::default()
+                    }),
+                    Err(error) => Err(error.to_string()),
+                })
+                .await
+                .map_err(|error| error.to_string())
+                .and_then(|res| res)
+            }
             (Some(hash), Some(blob)) => match remote.download(blob).await {
-                Ok(bytes) if format!("{:x}", Sha256::digest(&bytes)) == hash => {
-                    write_file(&file, &bytes).map(|entry| Entry { revision, ..entry })
+                Ok(bytes) => {
+                    let expected = hash.to_string();
+                    let target_file = file.clone();
+                    tokio::task::spawn_blocking(move || {
+                        if format!("{:x}", Sha256::digest(&bytes)) != expected {
+                            return Err("下载的文件内容校验失败。".into());
+                        }
+                        write_file_with_hash(&target_file, &bytes, Some(expected))
+                            .map(|entry| Entry { revision, ..entry })
+                    })
+                    .await
+                    .map_err(|error| error.to_string())
+                    .and_then(|res| res)
                 }
-                Ok(_) => Err("下载的文件内容校验失败。".into()),
                 Err(error) => Err(error),
             },
             (Some(_), None) => Err("同步记录缺少文件内容。".into()),
@@ -678,8 +707,17 @@ pub(crate) async fn sync(
                 size,
                 ..
             }) => {
-                let bytes = match fs::read(&*file) {
-                    Ok(bytes) => bytes,
+                let source_file = file.clone();
+                let read_result = tokio::task::spawn_blocking(move || {
+                    let bytes = fs::read(&source_file).map_err(|error| error.to_string())?;
+                    let digest = format!("{:x}", Sha256::digest(&bytes));
+                    Ok::<_, String>((bytes, digest))
+                })
+                .await
+                .map_err(|error| error.to_string())
+                .and_then(|res| res);
+                let (bytes, digest) = match read_result {
+                    Ok(pair) => pair,
                     Err(error) => {
                         outcome.errors.push(format!("{path}：{error}"));
                         retry(&mut deferred_from);
@@ -687,10 +725,10 @@ pub(crate) async fn sync(
                     }
                 };
                 // Describe the bytes that are sent, even if the file changed since the scan.
-                *hash = format!("{:x}", Sha256::digest(&bytes));
+                *hash = digest;
                 *size = bytes.len() as u64;
                 match remote
-                    .upload(project, bytes, super::content_type_for_path(path))
+                    .upload(project, bytes, hash, super::content_type_for_path(path))
                     .await
                 {
                     Ok(blob) => json!({
@@ -784,8 +822,15 @@ pub(crate) async fn sync(
             state.roots.insert(domain.name().to_string(), root_id(root));
         }
     }
-    keep_doc_bases(device.data(), project, &roots[&Domain::Doc], &state);
-    save_state(device.data(), project, &state)?;
+    let data_dir = device.data().to_path_buf();
+    let project_id = project.to_string();
+    let doc_root = roots[&Domain::Doc].clone();
+    tokio::task::spawn_blocking(move || {
+        keep_doc_bases(&data_dir, &project_id, &doc_root, &state);
+        save_state(&data_dir, &project_id, &state)
+    })
+    .await
+    .map_err(|error| format!("保存同步状态失败：{error}"))??;
     Ok(outcome)
 }
 

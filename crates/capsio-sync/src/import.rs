@@ -22,17 +22,34 @@ pub struct FetchedPaper {
 pub fn extract_first_url(raw: &str) -> Option<String> {
     for token in raw.split_whitespace() {
         let candidate = token
-            .trim_start_matches(|c: char| matches!(c, '(' | '[' | '{' | '<' | '"' | '\'' | '（' | '【' | '《'))
+            .trim_start_matches(|c: char| {
+                matches!(c, '(' | '[' | '{' | '<' | '"' | '\'' | '（' | '【' | '《')
+            })
             .trim_end_matches(|c: char| {
                 matches!(
                     c,
-                    '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}' | '>' | '"' | '\'' | '）' | '】' | '》' | '。' | '，'
+                    '.' | ','
+                        | ';'
+                        | ':'
+                        | '!'
+                        | '?'
+                        | ')'
+                        | ']'
+                        | '}'
+                        | '>'
+                        | '"'
+                        | '\''
+                        | '）'
+                        | '】'
+                        | '》'
+                        | '。'
+                        | '，'
                 )
             });
-        if candidate.starts_with("https://") || candidate.starts_with("http://") {
-            if Url::parse(candidate).is_ok() {
-                return Some(candidate.to_string());
-            }
+        if (candidate.starts_with("https://") || candidate.starts_with("http://"))
+            && Url::parse(candidate).is_ok()
+        {
+            return Some(candidate.to_string());
         }
     }
     // Also handle bare arXiv IDs like `arXiv:2401.12345` or `2401.12345v2`.
@@ -135,18 +152,18 @@ pub fn resolve_known_pdf_url(url: &Url) -> Option<(String, Option<String>)> {
     }
 
     // OpenReview
-    if host == "openreview.net" || host == "www.openreview.net" {
-        if path == "/forum" || path == "/pdf" {
-            let id = url
-                .query_pairs()
-                .find(|(k, _)| k == "id")
-                .map(|(_, v)| v.into_owned())
-                .filter(|v| !v.is_empty())?;
-            return Some((
-                format!("https://openreview.net/pdf?id={id}"),
-                Some(format!("openreview-{id}.pdf")),
-            ));
-        }
+    if (host == "openreview.net" || host == "www.openreview.net")
+        && (path == "/forum" || path == "/pdf")
+    {
+        let id = url
+            .query_pairs()
+            .find(|(k, _)| k == "id")
+            .map(|(_, v)| v.into_owned())
+            .filter(|v| !v.is_empty())?;
+        return Some((
+            format!("https://openreview.net/pdf?id={id}"),
+            Some(format!("openreview-{id}.pdf")),
+        ));
     }
 
     // ACL Anthology
@@ -162,19 +179,19 @@ pub fn resolve_known_pdf_url(url: &Url) -> Option<(String, Option<String>)> {
     }
 
     // bioRxiv / medRxiv
-    if host.ends_with("biorxiv.org") || host.ends_with("medrxiv.org") {
-        if path.starts_with("/content/") {
-            let base = path
-                .trim_end_matches('/')
-                .strip_suffix(".full.pdf")
-                .or_else(|| path.trim_end_matches('/').strip_suffix(".full"))
-                .unwrap_or(path.trim_end_matches('/'));
-            let slug = base.rsplit('/').next().unwrap_or("paper");
-            return Some((
-                format!("https://{host}{base}.full.pdf"),
-                Some(format!("{slug}.pdf")),
-            ));
-        }
+    if (host.ends_with("biorxiv.org") || host.ends_with("medrxiv.org"))
+        && path.starts_with("/content/")
+    {
+        let base = path
+            .trim_end_matches('/')
+            .strip_suffix(".full.pdf")
+            .or_else(|| path.trim_end_matches('/').strip_suffix(".full"))
+            .unwrap_or(path.trim_end_matches('/'));
+        let slug = base.rsplit('/').next().unwrap_or("paper");
+        return Some((
+            format!("https://{host}{base}.full.pdf"),
+            Some(format!("{slug}.pdf")),
+        ));
     }
 
     // Direct PDF URL
@@ -202,7 +219,9 @@ pub fn parse_html_paper_meta(html: &str, base: &Url) -> (Option<String>, Option<
         };
         let header = &tag[..end];
         let lower = header.to_ascii_lowercase();
-        if !lower.starts_with("meta ") && !lower.starts_with("meta\t") && !lower.starts_with("meta\n")
+        if !lower.starts_with("meta ")
+            && !lower.starts_with("meta\t")
+            && !lower.starts_with("meta\n")
         {
             continue;
         }
@@ -316,8 +335,9 @@ pub async fn fetch_paper_from_input(
     raw_input: &str,
     title_hint: Option<&str>,
 ) -> Result<FetchedPaper, String> {
-    let source_str = extract_first_url(raw_input)
-        .ok_or_else(|| "未识别到有效的论文链接，请粘贴 arXiv、OpenReview 或 PDF 链接。".to_string())?;
+    let source_str = extract_first_url(raw_input).ok_or_else(|| {
+        "未识别到有效的论文链接，请粘贴 arXiv、OpenReview 或 PDF 链接。".to_string()
+    })?;
     let source_url = Url::parse(&source_str).map_err(|_| "论文链接格式无效。".to_string())?;
     ensure_public_url(&source_url)?;
 
@@ -376,7 +396,8 @@ pub async fn fetch_paper_from_input(
             });
         }
 
-        let html_bytes = read_bounded(resp, MAX_HTML_BYTES, "网页内容过大，无法解析论文链接。").await?;
+        let html_bytes =
+            read_bounded(resp, MAX_HTML_BYTES, "网页内容过大，无法解析论文链接。").await?;
         let html = String::from_utf8_lossy(&html_bytes);
         let (meta_pdf, meta_title) = parse_html_paper_meta(&html, &final_url);
         let resolved_pdf = meta_pdf.ok_or_else(|| {
@@ -459,7 +480,10 @@ mod tests {
     #[test]
     fn extracts_urls_from_wechat_and_browser_share_text() {
         assert_eq!(
-            extract_first_url("【好论文】Attention Is All You Need (https://arxiv.org/abs/1706.03762)。").as_deref(),
+            extract_first_url(
+                "【好论文】Attention Is All You Need (https://arxiv.org/abs/1706.03762)。"
+            )
+            .as_deref(),
             Some("https://arxiv.org/abs/1706.03762")
         );
         assert_eq!(
@@ -506,7 +530,10 @@ mod tests {
         let base = Url::parse("https://iclr.cc/virtual/2026/poster/1").unwrap();
         let (pdf, title) = parse_html_paper_meta(html, &base);
         assert_eq!(pdf.as_deref(), Some("https://iclr.cc/papers/memento.pdf"));
-        assert_eq!(title.as_deref(), Some("Memento: Proactive & Streaming Video"));
+        assert_eq!(
+            title.as_deref(),
+            Some("Memento: Proactive & Streaming Video")
+        );
     }
 
     #[test]
@@ -522,6 +549,8 @@ mod tests {
             let url = Url::parse(bad).unwrap();
             assert!(ensure_public_url(&url).is_err(), "{bad}");
         }
-        assert!(ensure_public_url(&Url::parse("https://arxiv.org/pdf/1706.03762.pdf").unwrap()).is_ok());
+        assert!(
+            ensure_public_url(&Url::parse("https://arxiv.org/pdf/1706.03762.pdf").unwrap()).is_ok()
+        );
     }
 }

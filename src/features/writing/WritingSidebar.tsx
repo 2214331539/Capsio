@@ -1,10 +1,5 @@
 import type { ReactNode } from 'react';
-import {
-  AlertTriangle,
-  Files as FilesIcon,
-  Quote,
-  Search,
-} from 'lucide-react';
+import { AlertTriangle, Files as FilesIcon, Quote, Search } from 'lucide-react';
 import { Button } from '../../components/primitives';
 import { CodeSearch } from '../../components/workspace/CodeSearch';
 import { SideSection } from '../../components/workspace/SideSection';

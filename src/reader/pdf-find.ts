@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { sanitizePdfText } from './pdf-text';
 
 export type PdfFindMatch = {
   /** 1-based page number. */
@@ -43,7 +44,7 @@ export async function findInPdf(
         const content = await pdfPage.getTextContent();
         if (signal.aborted) return [];
         text = (content?.items ?? [])
-          .map((item) => ('str' in item ? item.str : ''))
+          .map((item) => ('str' in item ? sanitizePdfText(item.str) : ''))
           .join(' ')
           .slice(0, 24000);
         cachedTexts.set(pageNumber, text);

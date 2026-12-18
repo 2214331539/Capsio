@@ -67,8 +67,7 @@ export function MobileLiterature({
       (p) => p.folder === selectedFolder || p.folder.startsWith(`${selectedFolder}/`),
     );
   }, [papers, selectedFolder]);
-  const allFolderPinned =
-    folderPapers.length > 0 && folderPapers.every((paper) => paper.pinned);
+  const allFolderPinned = folderPapers.length > 0 && folderPapers.every((paper) => paper.pinned);
 
   async function toggleFolderOffline(folderTarget = selectedFolder) {
     if (!activeProjectId || folderCaching) return;
@@ -455,9 +454,7 @@ export function MobileLiterature({
                     <span className="cm-paper-thumb-ext">PDF</span>
                     {paper.hasTranslation ? <span className="cm-paper-thumb-tr">译</span> : null}
                     {paper.pinned || cached ? (
-                      <span
-                        className={`cm-paper-thumb-dot${paper.pinned ? ' is-pinned' : ''}`}
-                      />
+                      <span className={`cm-paper-thumb-dot${paper.pinned ? ' is-pinned' : ''}`} />
                     ) : null}
                   </div>
 
@@ -538,9 +535,7 @@ export function MobileLiterature({
         open={pickerOpen}
         title={t('选择项目')}
         subtitle={
-          activeProject
-            ? t('当前项目共 {count} 篇论文', { count: papers.length })
-            : undefined
+          activeProject ? t('当前项目共 {count} 篇论文', { count: papers.length }) : undefined
         }
         expandable={false}
         onClose={() => setPickerOpen(false)}

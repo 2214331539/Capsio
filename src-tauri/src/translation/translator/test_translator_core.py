@@ -391,6 +391,75 @@ class ConcurrencyAndThinkingTests(unittest.TestCase):
         self.assertEqual(core.classify_error_kind("RateLimitError: 429"), "model")
         self.assertEqual(core.classify_error_kind("ValueError: malformed PDF xref table"), "paper")
 
+    def test_numeric_benchmark_rows_and_pseudocode_filters(self):
+        # Pure numeric / model-ID benchmark table rows should be skipped cleanly.
+        self.assertTrue(core.is_non_prose_fragment("78.4  81.2  +2.8  91.5  88.0  74.3  82.1"))
+        self.assertTrue(core.is_non_prose_fragment("GPT-4o  62.1  58.4  71.0  64.2  69.8  65.1"))
+        self.assertTrue(core.is_non_prose_fragment("LLaVA-1.6-7B 84.2±0.3 79.1 88.5 N/A 83.3"))
+        # Prose or translatable row labels containing numbers must NOT be skipped.
+        self.assertFalse(
+            core.is_non_prose_fragment("We achieve 84.2, 79.1, 88.5, and 81.4 across four tasks.")
+        )
+        self.assertFalse(core.is_non_prose_fragment("Ours 84.2 79.1 88.5 81.4 83.3"))
+        # Algorithm pseudocode & code lines should be skipped cleanly.
+        self.assertTrue(core.is_non_prose_fragment("end for"))
+        self.assertTrue(core.is_non_prose_fragment("for t = 1 to T do"))
+        self.assertTrue(core.is_non_prose_fragment("x_t <- f_theta(x_{t-1}, u_t)"))
+        self.assertTrue(core.is_non_prose_fragment("while |S| < K do"))
+        self.assertTrue(core.is_non_prose_fragment("def forward(self, x):"))
+        self.assertTrue(core.is_non_prose_fragment("import torch.nn as nn"))
+        # Real English prose starting with For / If / While must NOT be skipped.
+        self.assertFalse(
+            core.is_non_prose_fragment("For each video segment, we extract frame embeddings.")
+        )
+        self.assertFalse(
+            core.is_non_prose_fragment("If the memory budget is exceeded, older tokens are evicted.")
+        )
+
+    def test_personal_glossary_loading_matching_and_cache_salt(self):
+        import tempfile
+        from pathlib import Path
+
+        raw = "# domain terms\nKV Cache => KV 缓存\nEgoServe = EgoServe\nProactive Agent -> 主动智能体\n"
+        entries = core.parse_personal_glossary(raw)
+        self.assertEqual(
+            entries,
+            [
+                ("KV Cache", "KV 缓存"),
+                ("EgoServe", "EgoServe"),
+                ("Proactive Agent", "主动智能体"),
+            ],
+        )
+        adapter = core.PersonalGlossaryAdapter(entries)
+        matched = adapter.get_active_entries_for_text(
+            "We evaluate our proactive agent with KV cache compression."
+        )
+        self.assertEqual(
+            matched,
+            [("KV Cache", "KV 缓存"), ("Proactive Agent", "主动智能体")],
+        )
+        # Word-boundary guard: "bank" should not match "benchmark".
+        bank_adapter = core.PersonalGlossaryAdapter([("bank", "河岸")])
+        self.assertEqual(bank_adapter.get_active_entries_for_text("on the riverbank"), [])
+        self.assertEqual(bank_adapter.get_active_entries_for_text("near the river bank."), [("bank", "河岸")])
+
+        # Cache salt is empty when no glossary term matches, and changes when target changes.
+        self.assertEqual(core.personal_glossary_cache_salt(adapter, "Unrelated sentence."), "")
+        salt1 = core.personal_glossary_cache_salt(adapter, "Using KV Cache here.")
+        self.assertEqual(len(salt1), 10)
+        adapter2 = core.PersonalGlossaryAdapter([("KV Cache", "键值缓存")])
+        salt2 = core.personal_glossary_cache_salt(adapter2, "Using KV Cache here.")
+        self.assertNotEqual(salt1, salt2)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "desktop-settings.json").write_text(
+                '{"personalGlossary": "EgoServe => EgoServe 基准"}',
+                encoding="utf-8",
+            )
+            loaded = core.load_personal_glossary_from_dir(tmp)
+            self.assertIsNotNone(loaded)
+            self.assertEqual(loaded.get_active_entries_for_text("On EgoServe."), [("EgoServe", "EgoServe 基准")])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -620,7 +620,8 @@ export function LocalLiterature({
   async function saveNoteIfNeeded(id: string) {
     if (isTranslationTab(id)) return true;
     const note = paperNote(library, project.id, id);
-    if (note.getSnapshot().phase === 'saving' || note.getSnapshot().phase === 'loading') return false;
+    if (note.getSnapshot().phase === 'saving' || note.getSnapshot().phase === 'loading')
+      return false;
     if (note.getSnapshot().dirty && !(await note.save())) {
       setError(note.getSnapshot().error ?? t('保存失败，请重试。'));
       return false;

@@ -572,7 +572,9 @@ it('caches entire folders offline, toggles Wi-Fi precache, and shows in-app APK 
 
   // Switch to Profile: toggle Wi-Fi precache, run precache, and tap APK download
   await user.click(screen.getByRole('button', { name: '我的' }));
-  const wifiSwitch = await screen.findByRole('checkbox', { name: '仅在 Wi-Fi 下自动预缓存最近论文' });
+  const wifiSwitch = await screen.findByRole('checkbox', {
+    name: '仅在 Wi-Fi 下自动预缓存最近论文',
+  });
   await user.click(wifiSwitch);
   expect((wifiSwitch as HTMLInputElement).checked).toBe(true);
 

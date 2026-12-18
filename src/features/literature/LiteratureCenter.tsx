@@ -154,10 +154,15 @@ export function LiteratureCenter({
   const activePdfId = active?.kind === 'pdf' ? paper?.id : undefined;
   useEffect(() => {
     if (!activePdfId) return;
-    setRecentPdfIds((previous) => [activePdfId, ...previous.filter((id) => id !== activePdfId)].slice(0, 3));
+    setRecentPdfIds((previous) =>
+      [activePdfId, ...previous.filter((id) => id !== activePdfId)].slice(0, 3),
+    );
   }, [activePdfId]);
   const openPdfIds = useMemo(
-    () => new Set(session.tabs.filter((tab) => tab.kind === 'pdf' && tab.paperId).map((tab) => tab.paperId!)),
+    () =>
+      new Set(
+        session.tabs.filter((tab) => tab.kind === 'pdf' && tab.paperId).map((tab) => tab.paperId!),
+      ),
     [session.tabs],
   );
   const keptPapers = useMemo(() => {

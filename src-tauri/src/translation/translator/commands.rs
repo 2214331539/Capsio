@@ -133,17 +133,19 @@ pub async fn translation_pdf<R: tauri::Runtime>(
     let preview = paths(&app, &project_id, &paper_id)
         .ok()
         .map(|(_, _, fp)| preview_path(&base(&app), &fp));
-    crate::ipc::blocking(move || match service.translation_bytes(&project_id, &paper_id) {
-        Ok(bytes) => Ok(tauri::ipc::Response::new(bytes)),
-        Err(err) => {
-            if let Some(preview_file) = preview.filter(|p| p.is_file()) {
-                if let Ok(bytes) = std::fs::read(&preview_file) {
-                    return Ok(tauri::ipc::Response::new(bytes));
+    crate::ipc::blocking(
+        move || match service.translation_bytes(&project_id, &paper_id) {
+            Ok(bytes) => Ok(tauri::ipc::Response::new(bytes)),
+            Err(err) => {
+                if let Some(preview_file) = preview.filter(|p| p.is_file()) {
+                    if let Ok(bytes) = std::fs::read(&preview_file) {
+                        return Ok(tauri::ipc::Response::new(bytes));
+                    }
                 }
+                Err(err)
             }
-            Err(err)
-        }
-    })
+        },
+    )
     .await
 }
 

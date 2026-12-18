@@ -26,9 +26,13 @@ pub fn updates_configured(app: tauri::AppHandle) -> bool {
 /// `codex`, `yita`, `tectonic-cache`) into the persistent runtimes store so
 /// lean updates never wipe or re-extract unchanged components (such as NumPy).
 #[tauri::command]
-pub fn updates_prepare(app: tauri::AppHandle) {
-    release_main_window(&app);
-    crate::platform::runtimes::preserve_bundled_runtimes(&app);
+pub async fn updates_prepare(app: tauri::AppHandle) -> Result<(), String> {
+    crate::ipc::blocking(move || {
+        release_main_window(&app);
+        crate::platform::runtimes::preserve_bundled_runtimes(&app);
+        Ok(())
+    })
+    .await
 }
 
 pub fn release_main_window(app: &tauri::AppHandle) {
@@ -41,6 +45,7 @@ pub fn release_main_window(app: &tauri::AppHandle) {
     if let Some(papers) = app.try_state::<crate::agent::papers::PaperState>() {
         papers.close_owner("main");
     }
+    crate::translation::translator::stop_active(app, std::time::Duration::from_secs(15));
     crate::translation::yita::stop(app);
     crate::browser::close_owner(app, "main");
     if let Some(terminal) = app.try_state::<crate::experiments::terminal::TerminalState>() {

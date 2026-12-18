@@ -46,6 +46,10 @@ const FIRST_PASS: Duration = Duration::from_secs(45);
 const PASS: Duration = Duration::from_secs(2 * 60);
 /// A paper that fails by itself (not the model) is left alone after this many tries.
 const ATTEMPTS: u32 = 3;
+/// Background auto-translation skips books/theses above these limits so unattended scans
+/// never burn quota; opening a paper in the Translation tab still translates it on demand.
+const BG_AUTO_MAX_BYTES: u64 = 25 * 1024 * 1024;
+const BG_AUTO_MAX_PAGES: u32 = 80;
 
 /// What the translation pane shows: the translated PDF, progress, or why it is waiting.
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -546,6 +550,50 @@ fn notify<R: tauri::Runtime>(app: &tauri::AppHandle<R>, job: &Job, mut status: S
     );
 }
 
+/// Stops any active full-text translation job cleanly (e.g., before updating the app or
+/// hot-swapping the bundled `babeldoc` runtime) and waits briefly for the Python subprocess
+/// to exit so file handles inside the runtime directory are released.
+pub fn stop_active<R: tauri::Runtime>(app: &tauri::AppHandle<R>, hold_for: Duration) {
+    let Some(translator) = app.try_state::<TranslatorState>() else {
+        return;
+    };
+    let had_running = {
+        let Ok(mut inner) = translator.inner.lock() else {
+            return;
+        };
+        let hold_until = Instant::now() + hold_for;
+        if inner
+            .paused_until
+            .is_none_or(|current| current < hold_until)
+        {
+            inner.paused_until = Some(hold_until);
+        }
+        if let Some(fp) = inner.running.as_ref().map(|running| {
+            running.stop.store(true, Ordering::SeqCst);
+            running.job.fingerprint.clone()
+        }) {
+            inner.preempted.insert(fp);
+            true
+        } else {
+            false
+        }
+    };
+    if !had_running {
+        return;
+    }
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while Instant::now() < deadline {
+        let still_running = translator
+            .inner
+            .lock()
+            .is_ok_and(|inner| inner.running.is_some());
+        if !still_running {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// Starts the background translation: a first look shortly after launch, then one every
 /// couple of minutes or whenever something asks.
 pub fn start<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
@@ -566,6 +614,52 @@ pub fn start<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             wait = PASS;
         }
     });
+}
+
+/// Fast pure-Rust heuristic estimating total PDF pages from `/Pages` tree `/Count <N>` entries.
+fn estimate_pdf_page_count(bytes: &[u8]) -> Option<u32> {
+    let needle = b"/Count";
+    let mut best: Option<u32> = None;
+    let mut i = 0usize;
+    while i + needle.len() < bytes.len() {
+        if &bytes[i..i + needle.len()] == needle {
+            let mut j = i + needle.len();
+            // Must be a PDF key boundary (whitespace before digits, not `/Counter`).
+            if j < bytes.len() && matches!(bytes[j], b' ' | b'\t' | b'\r' | b'\n') {
+                while j < bytes.len() && matches!(bytes[j], b' ' | b'\t' | b'\r' | b'\n') {
+                    j += 1;
+                }
+                let start = j;
+                while j < bytes.len() && bytes[j].is_ascii_digit() {
+                    j += 1;
+                }
+                if j > start {
+                    if let Ok(text) = std::str::from_utf8(&bytes[start..j]) {
+                        if let Ok(count) = text.parse::<u32>() {
+                            if (1..=50_000).contains(&count) {
+                                best = Some(best.map_or(count, |prev| prev.max(count)));
+                            }
+                        }
+                    }
+                }
+                i = j;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    best
+}
+
+/// Returns a short reason when `path` is too large for unattended background auto-translation.
+fn exceeds_background_auto_limit(path: &Path) -> Option<String> {
+    let len = std::fs::metadata(path).ok()?.len();
+    if len > BG_AUTO_MAX_BYTES {
+        return Some(format!("{} MB", len / (1024 * 1024)));
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let pages = estimate_pdf_page_count(&bytes)?;
+    (pages > BG_AUTO_MAX_PAGES).then(|| format!("{pages} pages"))
 }
 
 /// One look over every literature folder: decide what this device translates, claim it,
@@ -685,6 +779,9 @@ fn pass<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
                     continue;
                 }
                 if local.failures.get(&fingerprint).copied().unwrap_or(0) >= ATTEMPTS {
+                    continue;
+                }
+                if exceeds_background_auto_limit(&source).is_some() {
                     continue;
                 }
                 let seen = translator
@@ -1429,17 +1526,28 @@ mod tests {
         assert_eq!(untranslated(&log), 3);
         // Incremental reader parses appended chunks and preserves structured error kind.
         let mut inc = EventReader::default();
-        std::fs::write(&log, "{\"type\": \"progress\", \"value\": 15.0, \"stage\": \"Parse Page Layout\"}\n").unwrap();
+        std::fs::write(
+            &log,
+            "{\"type\": \"progress\", \"value\": 15.0, \"stage\": \"Parse Page Layout\"}\n",
+        )
+        .unwrap();
         inc.poll(&log);
         assert_eq!(inc.progress, Some((15.0, Some("Parse Page Layout".into()))));
         {
             let mut f = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
-            writeln!(f, "{{\"type\": \"error\", \"kind\": \"paper\", \"message\": \"malformed xref 404\"}}").unwrap();
+            writeln!(
+                f,
+                "{{\"type\": \"error\", \"kind\": \"paper\", \"message\": \"malformed xref 404\"}}"
+            )
+            .unwrap();
         }
         inc.finish(&log);
         assert_eq!(
             inc.end,
-            Some(Err(RunError::classified("malformed xref 404", Some("paper".into()))))
+            Some(Err(RunError::classified(
+                "malformed xref 404",
+                Some("paper".into())
+            )))
         );
         let mut prev = EventReader::default();
         std::fs::write(
@@ -1494,5 +1602,33 @@ mod tests {
         assert!(inner.prioritize_wanted_with_job("urgent".into(), Some(make("urgent"))));
         assert_eq!(inner.queue.front().unwrap().fingerprint, "urgent");
         assert!(!inner.prioritize_wanted("urgent".into()));
+    }
+
+    #[test]
+    fn background_auto_limit_skips_oversized_books_by_page_count() {
+        let dir = tempfile::tempdir().unwrap();
+        let paper = dir.path().join("paper.pdf");
+        std::fs::write(
+            &paper,
+            b"%PDF-1.7\n1 0 obj << /Type /Pages /Count 14 /Kids [] >> endobj\n",
+        )
+        .unwrap();
+        assert_eq!(
+            estimate_pdf_page_count(&std::fs::read(&paper).unwrap()),
+            Some(14)
+        );
+        assert!(exceeds_background_auto_limit(&paper).is_none());
+
+        let thesis = dir.path().join("thesis.pdf");
+        std::fs::write(
+            &thesis,
+            b"%PDF-1.7\n1 0 obj << /Type /Pages /Count 180 /Kids [] >> endobj\n",
+        )
+        .unwrap();
+        assert_eq!(
+            estimate_pdf_page_count(&std::fs::read(&thesis).unwrap()),
+            Some(180)
+        );
+        assert!(exceeds_background_auto_limit(&thesis).is_some());
     }
 }

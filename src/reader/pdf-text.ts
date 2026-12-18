@@ -17,12 +17,65 @@ export async function loadTextPdf(data: ArrayBuffer | Uint8Array): Promise<PDFDo
   });
 }
 
+function isGarbledCodeUnit(code: number): boolean {
+  // C0 control characters (except \t, \n, \r) — notably \u0001 emitted by BabelDOC's
+  // subsetted CJK fonts for space glyphs — plus DEL/C1 controls, Private Use Area
+  // (U+E000..U+F8FF), and Unicode replacement/noncharacters (U+FFFD..U+FFFF).
+  return (
+    (code <= 0x1f && code !== 0x09 && code !== 0x0a && code !== 0x0d) ||
+    (code >= 0x7f && code <= 0x9f) ||
+    (code >= 0xe000 && code <= 0xf8ff) ||
+    code >= 0xfffd
+  );
+}
+
+function isInvisibleFormatCodeUnit(code: number): boolean {
+  return (
+    code === 0x00ad ||
+    (code >= 0x200b && code <= 0x200f) ||
+    (code >= 0x202a && code <= 0x202e) ||
+    code === 0xfeff
+  );
+}
+
+/** True when a string contains unmapped PDF control/PUA/replacement glyphs that render as □. */
+export function hasGarbledPdfText(text: string): boolean {
+  for (let i = 0; i < text.length; i += 1) {
+    if (isGarbledCodeUnit(text.charCodeAt(i))) return true;
+  }
+  return false;
+}
+
+/**
+ * Replaces unmapped PDF control/PUA/replacement code units with ASCII spaces while
+ * preserving exact string length so PDF.js text-layer geometry remains aligned.
+ */
+export function sanitizePdfText(text: string): string {
+  if (!hasGarbledPdfText(text)) return text;
+  let out = '';
+  for (let i = 0; i < text.length; i += 1) {
+    out += isGarbledCodeUnit(text.charCodeAt(i)) ? ' ' : text[i];
+  }
+  return out;
+}
+
+/** Cleans a PDF heading or bookmark title into readable, single-spaced text. */
+export function sanitizePdfHeading(text: string): string {
+  let out = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (isInvisibleFormatCodeUnit(code)) continue;
+    out += isGarbledCodeUnit(code) ? ' ' : text[i];
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
+
 export async function pdfPageText(pdf: PDFDocumentProxy, number: number): Promise<string> {
   const page = await pdf.getPage(number);
   try {
     const content = await page.getTextContent();
     return content.items
-      .map((item) => ('str' in item ? item.str + (item.hasEOL ? '\n' : ' ') : ''))
+      .map((item) => ('str' in item ? sanitizePdfText(item.str) + (item.hasEOL ? '\n' : ' ') : ''))
       .join('');
   } finally {
     page.cleanup();

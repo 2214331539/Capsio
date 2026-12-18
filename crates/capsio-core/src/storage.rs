@@ -172,10 +172,7 @@ impl Storage {
         fs::create_dir_all(&self.directory).map_err(io_error)?;
         if let Some(old) = current {
             if let Some(cached) = cache.as_ref() {
-                atomic_bytes(
-                    &self.directory.join("workspace.backup.json"),
-                    &cached.bytes,
-                )?;
+                atomic_bytes(&self.directory.join("workspace.backup.json"), &cached.bytes)?;
             } else {
                 atomic_bytes(
                     &self.directory.join("workspace.backup.json"),

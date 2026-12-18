@@ -2,6 +2,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import '../platform/stream-iteration';
 
 import type { PdfHeading, PdfOutline } from '../domain/pdf-outline';
+import { hasGarbledPdfText, sanitizePdfHeading, sanitizePdfText } from './pdf-text';
 export type { PdfHeading, PdfOutline } from '../domain/pdf-outline';
 
 interface TextLine {
@@ -23,7 +24,7 @@ const MAX_ENTRIES = 10000;
 export function normalizeOutline(outline: PdfOutline): PdfOutline {
   const entries: PdfHeading[] = [];
   for (const entry of outline.entries) {
-    const title = entry.title.replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE);
+    const title = sanitizePdfHeading(entry.title).slice(0, MAX_TITLE);
     if (!title) continue;
     entries.push({
       ...entry,
@@ -37,14 +38,27 @@ export function normalizeOutline(outline: PdfOutline): PdfOutline {
   return { ...outline, entries };
 }
 
-function allCapitals(text: string) {
-  const letters = text.replace(/[^\p{L}]/gu, '');
-  return (
-    letters.length >= 3 && letters === letters.toUpperCase() && letters !== letters.toLowerCase()
-  );
+/**
+ * True when an automatically extracted outline contains unmapped PDF control/PUA
+ * glyphs (such as `\u0001` from translated CJK fonts) that also interfered with
+ * numbered-heading detection and warrants a one-time re-extraction.
+ */
+export function hasGarbledOutline(outline: PdfOutline): boolean {
+  return !outline.customized && outline.entries.some((entry) => hasGarbledPdfText(entry.title));
 }
 
-const numbered = /^(\d{1,2}(?:\.\d{1,2}){0,4})[.)]?\s+\S/;
+function allCapitals(text: string) {
+  const letters = text.replace(/[^\p{L}]/gu, '');
+  const cased = letters.replace(/[^\p{Lu}\p{Ll}]/gu, '');
+  // CJK characters are caseless \p{L}: a Chinese sentence with an acronym like "GT"
+  // must not be mistaken for an English ALL-CAPS heading.
+  return cased.length >= 3 && cased.length === letters.length && cased === cased.toUpperCase();
+}
+
+const numbered = /^(\d{1,2}(?:\.\d{1,2}){0,4})[.)]?\s+[\p{L}\p{N}「“"'([（【]/u;
+const appendixNumbered =
+  /^([A-Z](?:\.\d{1,2}){1,3}|[A-Z][.)])\s+[\p{L}\p{N}「“"'([（【]|^([A-Z])\s+\p{Script=Han}/u;
+const sectionReference = /^\d{1,2}(?:\.\d{1,2}){0,4}\s*节(?:所述|所示|中|讨论|探讨|介绍)/;
 const named =
   /^(?:abstract|introduction|background|related work|method(?:s|ology)?|experiments?|results?|discussion|conclusions?|limitations?|acknowledg(?:e)?ments?|references|bibliography|appendix(?:\s+[A-Z])?|摘要|引言|绪论|相关工作|方法|实验|结果|讨论|结论|参考文献|附录)(?:\s*[:：.]?\s*)$/i;
 const caption = /^(?:fig(?:ure)?\.?|table|algorithm|图|表|算法)\s*\d/i;
@@ -73,7 +87,7 @@ export function detectHeadings(lines: TextLine[], pageCount: number): PdfHeading
       text.length > 160 ||
       caption.test(text) ||
       stamp.test(text) ||
-      /^\W*\d+\W*$/.test(text)
+      /^[^\p{L}\p{N}]*\d+[^\p{L}\p{N}]*$/u.test(text)
     )
       return false;
     if (
@@ -83,10 +97,12 @@ export function detectHeadings(lines: TextLine[], pageCount: number): PdfHeading
     )
       return false;
     if (line.page === 1 && line.y > line.height * 0.8 && line.size > bodySize * 1.5) return false;
+    if (sectionReference.test(text)) return false;
     if (named.test(text)) return true;
     const numberedTitle =
       numbered.test(text) ||
-      /^(?:[IVX]{1,5}[.)]|[A-Z][.)]|第[一二三四五六七八九十百\d]+[章节])\s*\S/.test(text);
+      appendixNumbered.test(text) ||
+      /^(?:[IVX]{1,5}[.)]|第[一二三四五六七八九十百\d]+[章节])\s*\S/.test(text);
     if (numberedTitle) return line.emphasis || line.size >= bodySize * 1.08;
     return (
       line.size >= bodySize * 1.18 &&
@@ -100,11 +116,15 @@ export function detectHeadings(lines: TextLine[], pageCount: number): PdfHeading
   );
   return candidates.map((line, index) => {
     const numbering = line.title.match(numbered);
+    const appendix = !numbering ? line.title.match(appendixNumbered) : null;
+    const appendixPrefix = appendix ? (appendix[1] ?? appendix[2] ?? '').replace(/[.)]$/, '') : '';
     const level = numbering
       ? numbering[1].split('.').length - 1
-      : named.test(line.title)
-        ? 0
-        : Math.min(2, headingSizes.indexOf(Math.round(line.size * 2) / 2));
+      : appendixPrefix
+        ? appendixPrefix.split('.').length - 1
+        : named.test(line.title)
+          ? 0
+          : Math.min(2, headingSizes.indexOf(Math.round(line.size * 2) / 2));
     return {
       id: `text-${line.page}-${index}`,
       title: line.title,
@@ -187,20 +207,26 @@ export async function readPdfOutline(
     const content = await page.getTextContent();
     signal.throwIfAborted();
     const segments = content.items
-      .filter((item) => 'str' in item && item.str.trim())
-      .map((item) => {
-        if (!('str' in item)) throw new Error('Invalid PDF text item');
-        return {
-          title: item.str.trim(),
-          x: item.transform[4] as number,
-          y: item.transform[5] as number,
-          size: Math.hypot(item.transform[2], item.transform[3]) || item.height,
-          width: item.width,
-        };
+      .flatMap((item) => {
+        if (!('str' in item)) return [];
+        const raw = sanitizePdfText(item.str);
+        const title = sanitizePdfHeading(raw);
+        if (!title) return [];
+        return [
+          {
+            title,
+            leadingSpace: /^\s/.test(raw),
+            trailingSpace: /\s$/.test(raw),
+            x: item.transform[4] as number,
+            y: item.transform[5] as number,
+            size: Math.hypot(item.transform[2], item.transform[3]) || item.height,
+            width: item.width,
+          },
+        ];
       })
       .sort((a, b) => (Math.abs(a.y - b.y) > 2 ? b.y - a.y : a.x - b.x));
-    const pageLines: (TextLine & { end: number })[] = [];
-    let previous: (TextLine & { end: number }) | undefined;
+    const pageLines: (TextLine & { end: number; trailingSpace: boolean })[] = [];
+    let previous: (TextLine & { end: number; trailingSpace: boolean }) | undefined;
     for (const segment of segments) {
       if (
         previous &&
@@ -209,16 +235,24 @@ export async function readPdfOutline(
         segment.x - previous.end < Math.max(12, segment.size * 2) &&
         Math.abs(previous.size - segment.size) < 1
       ) {
-        previous.title +=
-          (segment.x - previous.end > segment.size * 0.15 ? ' ' : '') + segment.title;
+        const needsSpace =
+          previous.trailingSpace ||
+          segment.leadingSpace ||
+          segment.x - previous.end > segment.size * 0.15;
+        previous.title += (needsSpace ? ' ' : '') + segment.title;
+        previous.trailingSpace = segment.trailingSpace;
         previous.end = segment.x + segment.width;
       } else {
         previous = {
-          ...segment,
+          title: segment.title,
+          x: segment.x,
+          y: segment.y,
+          size: segment.size,
           emphasis: false,
           page: number,
           height: page.view[3] - page.view[1],
           end: segment.x + segment.width,
+          trailingSpace: segment.trailingSpace,
         };
         pageLines.push(previous);
       }

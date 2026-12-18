@@ -7,7 +7,10 @@ import { useMobileApp } from '../state/MobileContext';
 type Mode = 'code' | 'password' | 'register';
 
 function formatHost(url: string): string {
-  const clean = url.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  const clean = url
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/+$/, '');
   return clean || 'capsio.cloud';
 }
 
@@ -83,11 +86,7 @@ export function MobileSignIn() {
       <div className="cm-signin-shell">
         {isRegister ? (
           <div className="cm-signin-back-row">
-            <button
-              type="button"
-              className="cm-signin-back"
-              onClick={() => switchMode('code')}
-            >
+            <button type="button" className="cm-signin-back" onClick={() => switchMode('code')}>
               <ArrowLeft size={17} aria-hidden="true" />
               <span>{t('返回登录')}</span>
             </button>
@@ -247,9 +246,7 @@ export function MobileSignIn() {
           >
             <Server size={13} aria-hidden="true" />
             <span>
-              {showServer
-                ? t('收起服务器设置')
-                : `${t('同步服务器')} · ${formatHost(endpoint)}`}
+              {showServer ? t('收起服务器设置') : `${t('同步服务器')} · ${formatHost(endpoint)}`}
             </span>
           </button>
         </footer>

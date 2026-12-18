@@ -3,6 +3,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import {
   changeHeadingLevel,
   detectHeadings,
+  hasGarbledOutline,
   normalizeOutline,
   readPdfOutline,
   visibleHeadings,
@@ -278,4 +279,67 @@ it('folds subtrees, searches folded titles, and changes a whole subtree depth', 
   expect(changeHeadingLevel(entries, 'b', -1).map((entry) => entry.level)).toEqual([0, 0, 1, 0]);
   expect(entries[1].level).toBe(1);
   expect(changeHeadingLevel(entries, 'a', 1)).toBe(entries);
+});
+
+it('sanitizes translated-PDF control/PUA glyphs and recovers numbered & appendix sections', async () => {
+  const items = [
+    { str: '1\u0001引言', transform: [13, 0, 0, 13, 50, 740], width: 60, height: 13 },
+    { str: '3.4\u0001标注流水线', transform: [12, 0, 0, 12, 50, 700], width: 95, height: 12 },
+    {
+      str: '4.2 \u0001节所述，以检索来自\u0001 M',
+      transform: [11.5, 0, 0, 11.5, 50, 670],
+      width: 140,
+      height: 11.5,
+    },
+    {
+      str: 'A.\u0001EgoServe\u0001基准',
+      transform: [13, 0, 0, 13, 50, 640],
+      width: 120,
+      height: 13,
+    },
+    { str: 'A.1\u0001标注细节', transform: [12, 0, 0, 12, 50, 610], width: 85, height: 12 },
+    { str: 'B\u0001方法', transform: [13, 0, 0, 13, 50, 580], width: 55, height: 13 },
+    {
+      str: '1 = 完全不相关或与\u0001GT\u0001矛盾',
+      transform: [12, 0, 0, 12, 50, 550],
+      width: 160,
+      height: 12,
+    },
+    ...Array.from({ length: 12 }, (_, i) => ({
+      str: '这是一段普通的论文正文内容，用来确定正文字号大小。',
+      transform: [10, 0, 0, 10, 50, 500 - i * 14],
+      width: 300,
+      height: 10,
+    })),
+  ];
+  const pdf = {
+    numPages: 1,
+    getOutline: async () => null,
+    getPage: async () => ({
+      view: [0, 0, 600, 800],
+      getTextContent: async () => ({ items, styles: {} }),
+    }),
+  };
+  const result = await readPdfOutline(
+    pdf as unknown as PDFDocumentProxy,
+    new AbortController().signal,
+    vi.fn(),
+  );
+  expect(result.entries.map((entry) => [entry.title, entry.level])).toEqual([
+    ['1 引言', 0],
+    ['3.4 标注流水线', 1],
+    ['A. EgoServe 基准', 0],
+    ['A.1 标注细节', 1],
+    ['B 方法', 0],
+  ]);
+
+  const cachedGarbled = {
+    version: 1 as const,
+    source: 'detected' as const,
+    customized: false,
+    entries: [{ id: 'x', title: 'A.1\u0001标注\uE001细节\uFFFD', page: 1, level: 1 }],
+  };
+  expect(hasGarbledOutline(cachedGarbled)).toBe(true);
+  expect(hasGarbledOutline({ ...cachedGarbled, customized: true })).toBe(false);
+  expect(normalizeOutline(cachedGarbled).entries[0].title).toBe('A.1 标注 细节');
 });

@@ -138,7 +138,9 @@ test('500 errors scrub internal database details while assertTranslationRequest 
   assert.throws(
     () =>
       assertTranslationRequest({
-        messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:...' } }] }],
+        messages: [
+          { role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:...' } }] },
+        ],
       }),
     (err) => err?.status === 400 && err?.code === 'translation_only_endpoint',
   );

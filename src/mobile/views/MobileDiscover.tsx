@@ -342,9 +342,7 @@ export function MobileDiscover() {
                           </span>
                         ) : null}
                         {paper.venue ? <span className="cm-tag">{paper.venue}</span> : null}
-                        {paper.published ? (
-                          <span className="cm-tag">{paper.published}</span>
-                        ) : null}
+                        {paper.published ? <span className="cm-tag">{paper.published}</span> : null}
                         {typeof paper.citations === 'number' && paper.citations > 0 ? (
                           <span className="cm-tag">
                             {t('引用 {count}', { count: paper.citations })}
@@ -368,11 +366,7 @@ export function MobileDiscover() {
                         >
                           {paper.saved ? <Check size={14} /> : <CloudDownload size={14} />}
                           <span>
-                            {paper.saved
-                              ? t('已收藏入库')
-                              : saving
-                                ? t('入库中…')
-                                : t('收藏入库')}
+                            {paper.saved ? t('已收藏入库') : saving ? t('入库中…') : t('收藏入库')}
                           </span>
                         </button>
                         <button
@@ -433,7 +427,11 @@ export function MobileDiscover() {
           </div>
 
           {expList.length > 0 ? (
-            <div className="cm-chip-strip cm-chip-strip-flush" role="toolbar" aria-label={t('按实验筛选')}>
+            <div
+              className="cm-chip-strip cm-chip-strip-flush"
+              role="toolbar"
+              aria-label={t('按实验筛选')}
+            >
               <button
                 type="button"
                 className={`cm-chip${selectedExpId === '' ? ' is-active' : ''}`}
@@ -454,7 +452,11 @@ export function MobileDiscover() {
             </div>
           ) : null}
 
-          <div className="cm-chip-strip cm-chip-strip-flush" role="toolbar" aria-label={t('按状态筛选')}>
+          <div
+            className="cm-chip-strip cm-chip-strip-flush"
+            role="toolbar"
+            aria-label={t('按状态筛选')}
+          >
             {(
               [
                 ['all', t('全部状态')],

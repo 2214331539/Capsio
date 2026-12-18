@@ -28,9 +28,7 @@ fn parse_version(raw: &str) -> ParsedVersion {
         Some((c, p)) => (c, p.to_string()),
         None => (trimmed, String::new()),
     };
-    let mut nums = core
-        .split('.')
-        .map(|part| part.parse::<u64>().unwrap_or(0));
+    let mut nums = core.split('.').map(|part| part.parse::<u64>().unwrap_or(0));
     ParsedVersion {
         major: nums.next().unwrap_or(0),
         minor: nums.next().unwrap_or(0),
@@ -120,7 +118,11 @@ fn parse_manifest(value: &Value) -> ManifestEntry {
         .map(str::to_string);
     let sha256 = value["sha256"]
         .as_str()
-        .or_else(|| platform.and_then(|p| p.get("sha256")).and_then(Value::as_str))
+        .or_else(|| {
+            platform
+                .and_then(|p| p.get("sha256"))
+                .and_then(Value::as_str)
+        })
         .map(str::trim)
         .filter(|s| s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit()))
         .map(str::to_string);
@@ -250,7 +252,11 @@ mod tests {
         });
         let parsed = parse_manifest(&dedicated);
         assert_eq!(parsed.version.as_deref(), Some("0.6.0-alpha.7"));
-        assert!(parsed.download_url.as_deref().unwrap().starts_with("https://"));
+        assert!(parsed
+            .download_url
+            .as_deref()
+            .unwrap()
+            .starts_with("https://"));
         assert_eq!(parsed.sha256.as_deref(), Some("a".repeat(64).as_str()));
 
         let tauri_style = json!({

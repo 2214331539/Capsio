@@ -77,11 +77,7 @@ pub fn read_manifest(exe_path: &Path) -> Result<Option<SfxManifest>, String> {
 }
 
 /// Copies the pure installer stub (`0..stub_len`) out of `exe_path` into `dest` (`uninstall.exe`).
-pub fn write_uninstaller_stub(
-    exe_path: &Path,
-    stub_len: u64,
-    dest: &Path,
-) -> Result<(), String> {
+pub fn write_uninstaller_stub(exe_path: &Path, stub_len: u64, dest: &Path) -> Result<(), String> {
     let input = File::open(exe_path).map_err(|e| format!("读取安装器失败：{e}"))?;
     let mut limited = input.take(stub_len);
     if let Some(parent) = dest.parent() {
@@ -136,8 +132,43 @@ impl<R: Read> Read for HashingReader<R> {
     }
 }
 
+/// Pre-verifies the entire compressed SFX payload SHA-256 before any target directory
+/// is created, modified, or has running processes stopped.
+pub fn verify_payload_sha256(exe_path: &Path, manifest: &SfxManifest) -> Result<(), String> {
+    let expected = manifest.payload_sha256.trim();
+    if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("安装包缺少合法的 SHA-256 校验值。".into());
+    }
+    let mut file = File::open(exe_path).map_err(|e| format!("无法读取安装包：{e}"))?;
+    file.seek(SeekFrom::Start(manifest.stub_len))
+        .map_err(|e| e.to_string())?;
+    let mut limited = file.take(manifest.payload_len);
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 512 * 1024];
+    let mut read_total: u64 = 0;
+    loop {
+        let n = limited
+            .read(&mut buf)
+            .map_err(|e| format!("校验安装包读取失败：{e}"))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        read_total += n as u64;
+    }
+    if read_total != manifest.payload_len {
+        return Err("安装包载荷长度不完整，请重新下载安装包。".into());
+    }
+    let actual_sha = format!("{:x}", hasher.finalize());
+    if !actual_sha.eq_ignore_ascii_case(expected) {
+        return Err("安装包完整性校验失败（SHA-256 不匹配），请重新下载安装包。".into());
+    }
+    Ok(())
+}
+
 /// Streams and extracts the Zstd tar payload directly from `exe_path` into `install_dir`,
-/// computing SHA-256 over the compressed stream and reporting live progress.
+/// pre-verifying SHA-256 before touching `install_dir` and re-verifying the stream during
+/// extraction to guard against TOCTOU tampering.
 pub fn extract_payload<F>(
     exe_path: &Path,
     manifest: &SfxManifest,
@@ -147,6 +178,7 @@ pub fn extract_payload<F>(
 where
     F: FnMut(ExtractProgress),
 {
+    verify_payload_sha256(exe_path, manifest)?;
     fs::create_dir_all(install_dir)
         .map_err(|e| format!("无法创建安装目录 {}：{e}", install_dir.display()))?;
 
@@ -470,16 +502,25 @@ mod tests {
 
         let uninst = dir.path().join("uninstall.exe");
         write_uninstaller_stub(&setup, read_back.stub_len, &uninst).unwrap();
-        assert_eq!(fs::read(&uninst).unwrap(), b"FAKE-PE-STUB-HEADER-1234567890");
+        assert_eq!(
+            fs::read(&uninst).unwrap(),
+            b"FAKE-PE-STUB-HEADER-1234567890"
+        );
         assert!(read_manifest(&uninst).unwrap().is_none());
 
-        // Flip a byte inside the compressed payload -> must fail integrity check or zstd decode.
+        // Flip a byte inside the compressed payload -> must fail integrity check BEFORE
+        // creating or writing any file into `out2`.
         let mut tampered = fs::read(&setup).unwrap();
         let mid = (read_back.stub_len + read_back.payload_len / 2) as usize;
         tampered[mid] ^= 0xFF;
         let bad_setup = dir.path().join("bad.exe");
         fs::write(&bad_setup, tampered).unwrap();
         let bad_manifest = read_manifest(&bad_setup).unwrap().unwrap();
-        assert!(extract_payload(&bad_setup, &bad_manifest, &dir.path().join("out2"), |_| {}).is_err());
+        let out2 = dir.path().join("out2");
+        assert!(extract_payload(&bad_setup, &bad_manifest, &out2, |_| {}).is_err());
+        assert!(
+            !out2.exists(),
+            "tampered installer must not create or partially write into target dir"
+        );
     }
 }

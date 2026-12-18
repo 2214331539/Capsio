@@ -40,7 +40,9 @@ pub fn instructions(
     if paper_tools {
         text.push_str("读 PDF 优先用 capsio_read_paper，它更快，也不产生文件；它读不了或任务需要脚本提取时可以用你自己的办法。<current-material> 里的“论文文件”是当前打开的论文，可直接传给 capsio_read_paper；其他论文先用 capsio_list_papers 查看，未打开的论文也能读取。capsio_read_paper 每次最多 8 页，继续时传返回的 nextCursor 页码、页内偏移和 expectedVersion。用户问整篇论文（总结、方法、实验、结论、贡献、局限等）时，从第 1 页连续读到 truncated 为 false 再回答，不能只根据当前页作答；只问某个细节时可以先用 capsio_search_paper 定位。truncated 表示未读完，不得假称读取或检索了全文。");
     } else if domain == "literature" || domain == "code" {
-        text.push_str("此历史会话没有论文宿主工具，不要调用它；可以直接用你自己的办法读取或处理 PDF。");
+        text.push_str(
+            "此历史会话没有论文宿主工具，不要调用它；可以直接用你自己的办法读取或处理 PDF。",
+        );
     }
     if domain == "code" && managed_runs {
         text.push_str("Python 任务可读取 capsio_list_runs 返回的 pythonEnvironment；正式运行的 executable=python 使用实验当前选择的解释器。解释器变化只影响新启动的运行，已有进程保持原环境。");
@@ -1047,9 +1049,13 @@ mod tests {
                 if event["method"] == "item/tool/call" {
                     assert_eq!(event["params"]["threadId"], handle.thread_id);
                     assert_eq!(event["params"]["turnId"], turn["turn"]["id"]);
-                    let result =
-                        execute(app.handle(), &handle, PermissionMode::Auto, &event["params"])
-                            .unwrap();
+                    let result = execute(
+                        app.handle(),
+                        &handle,
+                        PermissionMode::Auto,
+                        &event["params"],
+                    )
+                    .unwrap();
                     if event["params"]["tool"] == "capsio_start_run" {
                         let same = execute(
                             app.handle(),
@@ -1061,7 +1067,9 @@ mod tests {
                         assert_eq!(result["run"]["id"], same["run"]["id"]);
                         let mut changed = event["params"].clone();
                         changed["arguments"]["name"] = json!("different");
-                        assert!(execute(app.handle(), &handle, PermissionMode::Auto, &changed).is_err());
+                        assert!(
+                            execute(app.handle(), &handle, PermissionMode::Auto, &changed).is_err()
+                        );
                         run_id = result["run"]["id"].as_str().map(str::to_string);
                     }
                     session.respond(&event["id"],json!({"success":true,"contentItems":[{"type":"inputText","text":result.to_string()}]})).unwrap();

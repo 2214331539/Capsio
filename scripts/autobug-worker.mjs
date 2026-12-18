@@ -277,7 +277,10 @@ function runCliAgent({ bin, args, prompt, cwd, timeoutMs, onLog }) {
       isWin &&
       !/\.exe$/i.test(bin) &&
       spawnSync(bin, ['--version'], { cwd, shell: false }).error?.code === 'ENOENT';
-    if (needsCmdShim && (SHELL_META_RE.test(bin) || args.some((a) => SHELL_META_RE.test(String(a))))) {
+    if (
+      needsCmdShim &&
+      (SHELL_META_RE.test(bin) || args.some((a) => SHELL_META_RE.test(String(a))))
+    ) {
       resolve({
         success: false,
         exitCode: -1,

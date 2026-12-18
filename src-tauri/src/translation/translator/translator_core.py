@@ -6,8 +6,11 @@ interpreter (including Capsio's bundled BabelDOC Python) without network or heav
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import os
+from pathlib import Path
 import re
 import threading
 import time
@@ -473,10 +476,81 @@ def is_document_already_target_language(sample_texts, lang_out="zh-CN"):
     return prose_stops < 12
 
 
+_NUMERIC_CELL_RE = re.compile(
+    r"^(?:[(\[]?[+\-±~≈<>≤≥]?\d+(?:[.,]\d+)?(?:±\d+(?:\.\d+)?)?"
+    r"(?:%|ms|s|GB|MB|KB|M|B|K|x|×)?[)\],;:]*|[-–—/]+|N/?A)$",
+    re.IGNORECASE,
+)
+_PSEUDOCODE_END_RE = re.compile(
+    r"^(?:end\s*(?:for|while|if|function|procedure)|else\s*:?)$",
+    re.IGNORECASE,
+)
+_CODE_DECL_RE = re.compile(
+    r"^(?:def\s+[A-Za-z_]\w*\s*\(|class\s+[A-Za-z_]\w*[\s(:]|"
+    r"import\s+[A-Za-z_][\w.]*|from\s+[A-Za-z_][\w.]*\s+import\s+)"
+)
+_PSEUDOCODE_ASSIGN_RE = re.compile(
+    r"^[A-Za-z_][\w\[\]().,{}^_]*\s*(?:←|<-|:=)\s*\S+"
+)
+_PSEUDOCODE_CTRL_RE = re.compile(
+    r"^(?:for|while|if|elif|else\s+if|return)\b",
+    re.IGNORECASE,
+)
+_PSEUDOCODE_OP_RE = re.compile(
+    r"(?:←|<-|:=|==|!=|<=|>=|≤|≥|∈|\b(?:do|then)\s*$|[A-Za-z_]\w*\([^)]{1,40}\))"
+)
+
+
+def _is_numeric_benchmark_row(cleaned):
+    """True for dense numeric/metric benchmark table rows without translatable English prose."""
+    if len(cleaned) > 220:
+        return False
+    tokens = cleaned.split()
+    if len(tokens) < 4 or len(tokens) > 24:
+        return False
+    words = _ASCII_WORD_RE.findall(cleaned)
+    lower_words = [w.lower() for w in words]
+    if any(w in _PROSE_STOPWORDS or w in _COMMON_TRANSLATABLE_SHORT for w in lower_words):
+        return False
+    numeric_hits = sum(1 for tok in tokens if _NUMERIC_CELL_RE.match(tok))
+    if (numeric_hits / len(tokens)) < 0.60:
+        return False
+    plain_lower = [w for w in words if w.islower() and len(w) >= 3]
+    return len(plain_lower) <= 2
+
+
+def _is_pseudocode_or_code_line(cleaned):
+    """True for unmistakable Algorithm-box pseudocode or source-code lines."""
+    if len(cleaned) > 140:
+        return False
+    if _PSEUDOCODE_END_RE.match(cleaned) or _CODE_DECL_RE.match(cleaned):
+        return True
+    tokens = cleaned.split()
+    if len(tokens) > 12:
+        return False
+    # Real English sentences typically end with sentence punctuation.
+    if cleaned.endswith((".", "!", "?", "。", "！", "？")):
+        return False
+    words = [w.lower() for w in _ASCII_WORD_RE.findall(cleaned)]
+    prose_stops = sum(1 for w in words if w in _PROSE_STOPWORDS)
+    if _PSEUDOCODE_ASSIGN_RE.match(cleaned) and prose_stops <= 1:
+        return True
+    if _PSEUDOCODE_CTRL_RE.match(cleaned) and _PSEUDOCODE_OP_RE.search(cleaned):
+        # Allow "for" itself in stopwords count when it opens a loop.
+        extra_stops = prose_stops - (1 if words and words[0] == "for" else 0)
+        if extra_stops <= 1:
+            return True
+    return False
+
+
 def is_non_prose_fragment(text):
-    """True for pure model/dataset/metric/code/JSON identifiers with no translatable English prose."""
+    """True for pure model/dataset/metric/code/JSON/benchmark/pseudocode fragments without prose."""
     cleaned = _PLACEHOLDER_STRIP_RE.sub(" ", text or "").strip()
-    if not cleaned or len(cleaned) > 96:
+    if not cleaned:
+        return False
+    if _is_numeric_benchmark_row(cleaned) or _is_pseudocode_or_code_line(cleaned):
+        return True
+    if len(cleaned) > 96:
         return False
     if _JSON_CODE_LINE_RE.match(cleaned):
         return True
@@ -1148,3 +1222,89 @@ def compute_yolo_graze_trims(yolo_boxes, fallback_boxes, max_graze=1.8):
             if ny2 > ny + 1.0:
                 trims[idx] = (ny, ny2)
     return trims
+
+
+def parse_personal_glossary(raw_text, max_entries=200):
+    """Parse Yita's PersonalGlossary text (`source => target` / `source = target`) into ordered pairs."""
+    if not raw_text or not isinstance(raw_text, str):
+        return []
+    ordered = {}
+    for raw_line in raw_text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        sep = None
+        for candidate in ("=>", "->", "="):
+            if candidate in line:
+                sep = candidate
+                break
+        if sep is None:
+            continue
+        src, dst = line.split(sep, 1)
+        src = src.strip()
+        dst = dst.strip()
+        if not src or not dst or len(src) > 120 or len(dst) > 120:
+            continue
+        ordered[src.lower()] = (src, dst)
+        if len(ordered) >= max_entries:
+            break
+    return list(ordered.values())
+
+
+class PersonalGlossaryAdapter:
+    """Lightweight BabelDOC-compatible glossary matcher backed by the user's Yita PersonalGlossary."""
+
+    def __init__(self, entries, name="CapsioPersonalGlossary"):
+        self.name = name
+        self.entries = list(entries)
+        self._matchers = []
+        for src, dst in self.entries:
+            if re.match(r"^[A-Za-z0-9]", src) and re.search(r"[A-Za-z0-9]$", src):
+                pattern = re.compile(r"(?<![A-Za-z0-9])" + re.escape(src) + r"(?![A-Za-z0-9])", re.IGNORECASE)
+                self._matchers.append((src, dst, pattern, None))
+            else:
+                self._matchers.append((src, dst, None, src.lower()))
+
+    def get_active_entries_for_text(self, text):
+        if not text or not self._matchers:
+            return []
+        lower_text = text.lower()
+        active = []
+        for src, dst, pattern, needle in self._matchers:
+            if pattern is not None:
+                if pattern.search(text):
+                    active.append((src, dst))
+            elif needle and needle in lower_text:
+                active.append((src, dst))
+        return active
+
+
+def load_personal_glossary_from_dir(data_dir):
+    """Load Yita's PersonalGlossary from `<data_dir>/desktop-settings.json` (or `settings.json`)."""
+    if not data_dir:
+        return None
+    base = Path(data_dir)
+    for filename in ("desktop-settings.json", "settings.json"):
+        path = base / filename
+        if not path.is_file():
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        raw = payload.get("personalGlossary") or payload.get("PersonalGlossary") or ""
+        entries = parse_personal_glossary(raw)
+        if entries:
+            return PersonalGlossaryAdapter(entries)
+    return None
+
+
+def personal_glossary_cache_salt(glossary, text):
+    """Short deterministic cache salt for paragraphs matching user glossary terms (empty when unused)."""
+    if glossary is None or not text:
+        return ""
+    active = glossary.get_active_entries_for_text(text)
+    if not active:
+        return ""
+    canonical = "\n".join(f"{src}=>{dst}" for src, dst in sorted(active))
+    return hashlib.sha1(canonical.encode("utf-8")).hexdigest()[:10]

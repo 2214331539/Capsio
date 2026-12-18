@@ -208,7 +208,8 @@ export function FileWorkspace(props: FileWorkspaceProps) {
     const next = current.filter((item) => item !== path);
     runtime.tabs.set(scope, next);
     if (activePath === path) {
-      const nextPath = index >= 0 ? (next[Math.min(index, next.length - 1)] ?? null) : (next.at(-1) ?? null);
+      const nextPath =
+        index >= 0 ? (next[Math.min(index, next.length - 1)] ?? null) : (next.at(-1) ?? null);
       if (nextPath) runtime.active.set(scope, nextPath);
       else runtime.active.delete(scope);
       if (mounted.current && activeScope.current === scope) onActivePathChange?.(nextPath);

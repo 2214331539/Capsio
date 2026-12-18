@@ -20,6 +20,7 @@ import '../platform/stream-iteration';
 import { reportError } from '../platform/error-reports';
 import type { PaperAnnotation } from '../platform/library';
 import { annotationAt, toBox, toPdfRects, type PdfRect } from './annotations';
+import { sanitizePdfText } from './pdf-text';
 import { anchorFor, blocksOf, rectsFor, type Block, type TextAnchor } from './text-anchor';
 import { easing, motion, reducedMotion } from '../platform/motion';
 
@@ -225,7 +226,15 @@ export function PdfPageSurface({
             }
             if (annotationResult.error)
               console.warn('PDF annotations failed:', annotationResult.error);
-            const content = textResult.value;
+            const rawContent = textResult.value;
+            const content = rawContent
+              ? {
+                  ...rawContent,
+                  items: rawContent.items.map((item) =>
+                    'str' in item ? { ...item, str: sanitizePdfText(item.str) } : item,
+                  ),
+                }
+              : null;
             blocksRef.current = blocksOf(content?.items ?? []);
             setBlocks(blocksRef.current);
             const annotations = annotationResult.value ?? [];

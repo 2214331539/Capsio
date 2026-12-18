@@ -9,9 +9,17 @@
 // Usage:
 //   node scripts/publish-runtimes.mjs [windows-x86_64|darwin-aarch64]
 
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+  createReadStream,
+  existsSync,
+  readFileSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import https from 'node:https';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { signatureV4 } from '../server/src/oss.mjs';
 import { targetInfo } from './platform.mjs';
@@ -220,4 +228,46 @@ await uploadSource(
   manifestBody.length,
   keys,
 );
+// Sign manifest.json with the same Tauri Ed25519 minisign key whenever available,
+// publishing manifest.json.sig alongside manifest.json for desktop signature verification.
+const signingKeyPath =
+  process.env.TAURI_SIGNING_PRIVATE_KEY_PATH || join(homedir(), '.tauri', 'capsio.key');
+const signingKey =
+  process.env.TAURI_SIGNING_PRIVATE_KEY ||
+  (existsSync(signingKeyPath) ? readFileSync(signingKeyPath, 'utf8') : '');
+if (signingKey && process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD !== undefined) {
+  const tmpManifest = join(tmpdir(), `capsio-runtimes-manifest-${Date.now()}.json`);
+  try {
+    writeFileSync(tmpManifest, manifestBody);
+    const sigOut = execFileSync(
+      process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
+      ['exec', 'tauri', 'signer', 'sign', tmpManifest],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          TAURI_SIGNING_PRIVATE_KEY: signingKey,
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD,
+        },
+      },
+    );
+    const sigFile = `${tmpManifest}.sig`;
+    const sigBytes = existsSync(sigFile) ? readFileSync(sigFile) : Buffer.from(sigOut.trim());
+    if (existsSync(sigFile)) unlinkSync(sigFile);
+    if (sigBytes.length > 0) {
+      await uploadSource(
+        `${MANIFEST_KEY}.sig`,
+        'text/plain; charset=utf-8',
+        sigBytes,
+        sigBytes.length,
+        keys,
+      );
+      console.log(
+        `Runtime manifest signature published: https://${PUBLIC_HOST}/${MANIFEST_KEY}.sig`,
+      );
+    }
+  } finally {
+    if (existsSync(tmpManifest)) unlinkSync(tmpManifest);
+  }
+}
 console.log(`Runtime manifest published: https://${PUBLIC_HOST}/${MANIFEST_KEY}`);

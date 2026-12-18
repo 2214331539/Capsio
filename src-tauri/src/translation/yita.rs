@@ -33,11 +33,9 @@ fn executable<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, S
     let id = crate::platform::runtimes::RuntimeId::Yita;
     let bundled = crate::platform::runtimes::bundled_dir_for(app, id);
     let development = crate::platform::runtimes::dev_dir_for(id);
-    if let Some(dir) = crate::platform::runtimes::resolve_dir(
-        id,
-        bundled.as_deref(),
-        Some(development.as_path()),
-    ) {
+    if let Some(dir) =
+        crate::platform::runtimes::resolve_dir(id, bundled.as_deref(), Some(development.as_path()))
+    {
         if let Some(candidate) = crate::platform::runtimes::quick_translate_executable(&dir) {
             return Ok(candidate);
         }
@@ -632,9 +630,7 @@ mod tests {
                             })
                             .unwrap();
                         if body.len() >= size {
-                            seen_bodies.push(
-                                serde_json::from_str::<Value>(&body[..size]).unwrap(),
-                            );
+                            seen_bodies.push(serde_json::from_str::<Value>(&body[..size]).unwrap());
                             break;
                         }
                     }

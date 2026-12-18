@@ -436,8 +436,7 @@ export const nativeMobile: MobileBackend = {
   unpinFolder: (projectId, folder) => call('mobile_unpin_folder', { projectId, folder }),
   precacheRecent: (projectId, maxPapers = 10, maxMb = 120) =>
     call('mobile_precache_recent', { projectId, maxPapers, maxMb }),
-  checkUpdate: (manifestUrl) =>
-    call('mobile_check_update', { manifestUrl: manifestUrl ?? null }),
+  checkUpdate: (manifestUrl) => call('mobile_check_update', { manifestUrl: manifestUrl ?? null }),
   openExternalUrl: async (url) => {
     if (isTauri()) {
       await call('mobile_open_url', { url });

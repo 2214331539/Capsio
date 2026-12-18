@@ -414,7 +414,8 @@
   font-size: var(--sf-font-size-sm);
 }
 /* How to find a place in the original, or a problem, on the left; the buttons stay whole. */
-.paper-translation-bar > :is(.paper-translation-tip, .paper-translation-preview-status, [role='alert']) {
+.paper-translation-bar
+  > :is(.paper-translation-tip, .paper-translation-preview-status, [role='alert']) {
   min-width: 0;
   margin-right: auto;
   overflow: hidden;

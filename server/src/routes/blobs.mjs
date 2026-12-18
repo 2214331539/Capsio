@@ -93,7 +93,10 @@ export async function handleBlobs(request, response, { config, db }, path, user)
           ),
           { status: 413, code: 'storage_full' },
         );
-      if (!pending.rows[0] && (await pendingBlobCount(client, ownerId)) >= MAX_PENDING_BLOBS_PER_OWNER)
+      if (
+        !pending.rows[0] &&
+        (await pendingBlobCount(client, ownerId)) >= MAX_PENDING_BLOBS_PER_OWNER
+      )
         throw Object.assign(new Error('未完成的上传文件过多，请稍后再试。'), {
           status: 429,
           code: 'too_many_pending_uploads',

@@ -461,6 +461,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "libc",
+ "minisign-verify",
  "notify",
  "objc2",
  "objc2-foundation",

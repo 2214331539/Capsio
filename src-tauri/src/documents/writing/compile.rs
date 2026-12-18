@@ -135,11 +135,7 @@ pub(super) fn seed_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<P
     let id = crate::platform::runtimes::RuntimeId::TectonicCache;
     let bundled = crate::platform::runtimes::bundled_dir_for(app, id);
     let development = crate::platform::runtimes::dev_dir_for(id);
-    crate::platform::runtimes::resolve_dir(
-        id,
-        bundled.as_deref(),
-        Some(development.as_path()),
-    )
+    crate::platform::runtimes::resolve_dir(id, bundled.as_deref(), Some(development.as_path()))
 }
 
 /// Copies the bundled packages into the engine's cache once (again when an update ships

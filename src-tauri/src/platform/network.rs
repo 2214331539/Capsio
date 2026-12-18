@@ -11,8 +11,9 @@
 //! Local addresses never go through a proxy.
 use serde_json::Value;
 use std::sync::RwLock;
+use std::time::Duration;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Proxy {
     System,
     Off,
@@ -20,7 +21,14 @@ pub enum Proxy {
     Manual(String),
 }
 
+#[derive(Clone)]
+struct PooledClients {
+    api: reqwest::Client,
+    transfer: reqwest::Client,
+}
+
 static CURRENT: RwLock<Proxy> = RwLock::new(Proxy::System);
+static CLIENT_POOL: RwLock<Option<(Proxy, PooledClients)>> = RwLock::new(None);
 const LOCAL: &str = "localhost,127.0.0.1,::1";
 const SET_BY_USER: [&str; 6] = [
     "HTTPS_PROXY",
@@ -47,8 +55,17 @@ pub fn from_settings(data: &Value) -> Proxy {
 /// Takes the proxy from the workspace as it was loaded or saved.
 pub fn update(data: Option<&Value>) {
     let next = data.map_or(Proxy::System, from_settings);
-    if let Ok(mut current) = CURRENT.write() {
+    let changed = if let Ok(mut current) = CURRENT.write() {
+        let diff = *current != next;
         *current = next;
+        diff
+    } else {
+        true
+    };
+    if changed {
+        if let Ok(mut pool) = CLIENT_POOL.write() {
+            *pool = None;
+        }
     }
 }
 
@@ -79,6 +96,53 @@ pub fn parse(raw: &str) -> Result<String, String> {
 /// An HTTP client builder with the proxy in force.
 pub fn client(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
     client_for(&current(), builder)
+}
+
+fn pooled_clients() -> Result<PooledClients, String> {
+    let proxy = current();
+    if let Ok(guard) = CLIENT_POOL.read() {
+        if let Some((cached_proxy, clients)) = guard.as_ref() {
+            if *cached_proxy == proxy {
+                return Ok(clients.clone());
+            }
+        }
+    }
+    let api = client_for(
+        &proxy,
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(15))
+            .pool_max_idle_per_host(8)
+            .pool_idle_timeout(Duration::from_secs(90)),
+    )
+    .build()
+    .map_err(|error| format!("创建网络客户端失败：{error}"))?;
+    let transfer = client_for(
+        &proxy,
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(60))
+            .pool_max_idle_per_host(6)
+            .pool_idle_timeout(Duration::from_secs(90)),
+    )
+    .build()
+    .map_err(|error| format!("创建传输客户端失败：{error}"))?;
+    let built = PooledClients { api, transfer };
+    if let Ok(mut guard) = CLIENT_POOL.write() {
+        *guard = Some((proxy, built.clone()));
+    }
+    Ok(built)
+}
+
+/// Shared connection-pooled HTTP client for JSON/API requests (TLS + HTTP/2/Keep-Alive reuse).
+/// Callers set per-request timeouts on the `RequestBuilder`.
+pub fn shared_client() -> Result<reqwest::Client, String> {
+    pooled_clients().map(|pool| pool.api)
+}
+
+/// Shared connection-pooled HTTP client for large OSS/runtime uploads and downloads
+/// (no total-transfer timeout, 60s idle read timeout).
+pub fn transfer_client() -> Result<reqwest::Client, String> {
+    pooled_clients().map(|pool| pool.transfer)
 }
 
 fn client_for(proxy: &Proxy, builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {

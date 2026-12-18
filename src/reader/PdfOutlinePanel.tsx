@@ -10,6 +10,7 @@ import { errorMessage } from '../domain/errors';
 import { outlineMetadata } from '../platform/reader';
 import {
   changeHeadingLevel,
+  hasGarbledOutline,
   normalizeOutline,
   readPdfOutline,
   titleOnlyBookmarks,
@@ -79,8 +80,12 @@ export function PdfOutlinePanel({
         const record = await outlineMetadata(fingerprint);
         if (controller.signal.aborted) return;
         revision.current = record.revision;
-        if (record.outline && !titleOnlyBookmarks(record.outline, pdf.numPages)) {
-          setOutline(record.outline);
+        if (
+          record.outline &&
+          !titleOnlyBookmarks(record.outline, pdf.numPages) &&
+          !hasGarbledOutline(record.outline)
+        ) {
+          setOutline(normalizeOutline(record.outline));
           return;
         }
       }
@@ -96,7 +101,7 @@ export function PdfOutlinePanel({
           const record = await outlineMetadata(fingerprint);
           if (controller.signal.aborted) return;
           revision.current = record.revision;
-          if (record.outline) setOutline(record.outline);
+          if (record.outline) setOutline(normalizeOutline(record.outline));
         }
       }
     }

@@ -14,6 +14,7 @@
 //!   only that single component archive is downloaded, SHA-256 verified, and
 //!   atomically swapped into place.
 
+use base64::Engine as _;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -22,13 +23,12 @@ use std::{
     cmp::Ordering,
     collections::HashMap,
     fs,
-    io::Write,
     path::{Component, Path, PathBuf},
     process::{Command, Stdio},
     time::Duration,
 };
 use tauri::{Emitter, Manager};
-use tokio::sync::Mutex;
+use tokio::{io::AsyncWriteExt, sync::Mutex};
 use uuid::Uuid;
 
 pub const DEFAULT_RUNTIMES_MANIFEST_URL: &str = match option_env!("CAPSIO_RUNTIMES_MANIFEST_URL") {
@@ -238,7 +238,11 @@ pub fn runtimes_root() -> Option<PathBuf> {
     {
         std::env::var_os("LOCALAPPDATA")
             .or_else(|| std::env::var_os("APPDATA"))
-            .map(|base| PathBuf::from(base).join("com.capsio.desktop").join("runtimes"))
+            .map(|base| {
+                PathBuf::from(base)
+                    .join("com.capsio.desktop")
+                    .join("runtimes")
+            })
     }
     #[cfg(target_os = "macos")]
     {
@@ -441,7 +445,8 @@ fn resolve_with_root(
     let managed = managed_path
         .as_ref()
         .and_then(|dir| inspect_dir(id, dir).map(|stamp| (dir.clone(), stamp)));
-    let bundled = bundled.and_then(|dir| inspect_dir(id, dir).map(|stamp| (dir.to_path_buf(), stamp)));
+    let bundled =
+        bundled.and_then(|dir| inspect_dir(id, dir).map(|stamp| (dir.to_path_buf(), stamp)));
 
     match (managed, bundled) {
         (Some((m_dir, m_stamp)), Some((b_dir, b_stamp))) => {
@@ -466,13 +471,18 @@ fn resolve_with_root(
         }
         (Some((m_dir, m_stamp)), None) => Some((m_dir, "managed", m_stamp)),
         (None, Some((b_dir, b_stamp))) => Some((b_dir, "bundled", b_stamp)),
-        (None, None) => dev.and_then(|dir| {
-            inspect_dir(id, dir).map(|stamp| (dir.to_path_buf(), "dev", stamp))
-        }),
+        (None, None) => {
+            dev.and_then(|dir| inspect_dir(id, dir).map(|stamp| (dir.to_path_buf(), "dev", stamp)))
+        }
     }
 }
 
-fn write_meta(dir: &Path, id: RuntimeId, stamp: &InstalledStamp, source: &str) -> Result<(), String> {
+fn write_meta(
+    dir: &Path,
+    id: RuntimeId,
+    stamp: &InstalledStamp,
+    source: &str,
+) -> Result<(), String> {
     let meta = RuntimeMeta {
         id: id.as_str().to_string(),
         stamp: stamp.stamp.clone(),
@@ -486,7 +496,8 @@ fn write_meta(dir: &Path, id: RuntimeId, stamp: &InstalledStamp, source: &str) -
 
 fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
     fs::create_dir_all(dst).map_err(|e| format!("创建目录失败：{} ({e})", dst.display()))?;
-    for entry in fs::read_dir(src).map_err(|e| format!("读取目录失败：{} ({e})", src.display()))? {
+    for entry in fs::read_dir(src).map_err(|e| format!("读取目录失败：{} ({e})", src.display()))?
+    {
         let entry = entry.map_err(|e| e.to_string())?;
         let from = entry.path();
         let to = dst.join(entry.file_name());
@@ -653,21 +664,99 @@ fn remote_artifact_for(
     target_map: &HashMap<String, RemoteArtifact>,
     id: RuntimeId,
 ) -> Option<&RemoteArtifact> {
-    id.remote_keys()
-        .iter()
-        .find_map(|key| target_map.get(*key))
+    id.remote_keys().iter().find_map(|key| target_map.get(*key))
 }
 
-fn is_allowed_download_url(raw: &str, allow_loopback_http: bool) -> Result<reqwest::Url, String> {
+fn is_trusted_artifact_host(host: &str, manifest_host: Option<&str>) -> bool {
+    let lower = host.to_ascii_lowercase();
+    if let Some(mhost) = manifest_host {
+        if lower == mhost.to_ascii_lowercase() {
+            return true;
+        }
+    }
+    lower == "capsio.cloud"
+        || lower.ends_with(".capsio.cloud")
+        || lower == "capsio-download.oss-cn-hangzhou.aliyuncs.com"
+}
+
+fn is_allowed_download_url(
+    raw: &str,
+    manifest_host: Option<&str>,
+    allow_loopback_http: bool,
+) -> Result<reqwest::Url, String> {
     let parsed = reqwest::Url::parse(raw).map_err(|e| format!("下载地址无效：{e}"))?;
     match parsed.scheme() {
-        "https" => Ok(parsed),
+        "https" => {
+            if let Some(host) = parsed.host_str() {
+                if manifest_host.is_some() && !is_trusted_artifact_host(host, manifest_host) {
+                    return Err(format!("拒绝从非受信域名下载组件包：{host}"));
+                }
+            } else {
+                return Err("下载地址缺少主机名。".into());
+            }
+            Ok(parsed)
+        }
         "http" if allow_loopback_http => match parsed.host_str() {
             Some("127.0.0.1" | "localhost") => Ok(parsed),
             _ => Err("仅允许通过 HTTPS 下载组件包。".into()),
         },
         _ => Err("仅允许通过 HTTPS 下载组件包。".into()),
     }
+}
+
+fn updater_pubkey<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
+    app.config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|u| u.get("pubkey"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+fn decode_minisign_pubkey(raw: &str) -> Result<minisign_verify::PublicKey, String> {
+    let trimmed = raw.trim();
+    if let Ok(pk) = minisign_verify::PublicKey::decode(trimmed) {
+        return Ok(pk);
+    }
+    if let Ok(decoded_bytes) = base64::engine::general_purpose::STANDARD.decode(trimmed) {
+        if let Ok(decoded_text) = std::str::from_utf8(&decoded_bytes) {
+            if let Ok(pk) = minisign_verify::PublicKey::decode(decoded_text.trim()) {
+                return Ok(pk);
+            }
+        }
+    }
+    minisign_verify::PublicKey::from_base64(trimmed).map_err(|e| format!("更新公钥格式无效：{e}"))
+}
+
+fn decode_minisign_signature(raw: &str) -> Result<minisign_verify::Signature, String> {
+    let trimmed = raw.trim();
+    if let Ok(sig) = minisign_verify::Signature::decode(trimmed) {
+        return Ok(sig);
+    }
+    if let Ok(decoded_bytes) = base64::engine::general_purpose::STANDARD.decode(trimmed) {
+        if let Ok(decoded_text) = std::str::from_utf8(&decoded_bytes) {
+            if let Ok(sig) = minisign_verify::Signature::decode(decoded_text.trim()) {
+                return Ok(sig);
+            }
+        }
+    }
+    Err("组件清单签名格式无效。".into())
+}
+
+/// Verifies a detached minisign Ed25519 signature over raw `manifest.json` bytes using the
+/// app's pinned Tauri updater public key.
+fn verify_manifest_signature(
+    pubkey_raw: &str,
+    manifest_bytes: &[u8],
+    sig_raw: &str,
+) -> Result<(), String> {
+    let pk = decode_minisign_pubkey(pubkey_raw)?;
+    let sig = decode_minisign_signature(sig_raw)?;
+    pk.verify(manifest_bytes, &sig, true)
+        .map_err(|_| "组件清单数字签名校验失败，已拒绝加载。".to_string())
 }
 
 fn tar_executable() -> PathBuf {
@@ -696,7 +785,8 @@ fn tar_command() -> Command {
 }
 
 /// Inspects a `.tar.gz` archive before extraction to reject path traversal (`..`),
-/// absolute paths, or Windows drive prefixes (TarSlip defense).
+/// absolute paths, Windows drive prefixes, hardlinks, device nodes, and unsafe symlinks
+/// (TarSlip defense).
 fn validate_tar_entries(archive: &Path) -> Result<(), String> {
     let output = tar_command()
         .args(["-tzf"])
@@ -732,6 +822,81 @@ fn validate_tar_entries(archive: &Path) -> Result<(), String> {
     if count == 0 {
         return Err("组件压缩包为空。".into());
     }
+
+    // Second pass with `-tvzf` to check entry types (mode prefix char is ASCII across all locales).
+    let verbose = tar_command()
+        .args(["-tvzf"])
+        .arg(archive)
+        .output()
+        .map_err(|e| format!("无法校验压缩包条目类型：{e}"))?;
+    if !verbose.status.success() {
+        let stderr = String::from_utf8_lossy(&verbose.stderr);
+        return Err(format!("组件压缩包元数据校验失败：{}", stderr.trim()));
+    }
+    let v_listing = String::from_utf8_lossy(&verbose.stdout);
+    for line in v_listing.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        match trimmed.as_bytes().first().copied() {
+            Some(b'h') => {
+                return Err(format!("组件压缩包包含禁止的硬链接条目：{trimmed}"));
+            }
+            Some(b'c' | b'b' | b'p') => {
+                return Err(format!("组件压缩包包含非法设备/管道条目：{trimmed}"));
+            }
+            Some(b'l') => {
+                if cfg!(windows) {
+                    return Err(format!("组件压缩包包含禁止的符号链接条目：{trimmed}"));
+                }
+                // On Unix/macOS, Python runtimes may contain internal relative symlinks
+                // (e.g. `bin/python3 -> python3.11`), but never absolute or `..`-escaping ones.
+                let Some((_, link_target)) = trimmed.rsplit_once(" -> ") else {
+                    return Err(format!("组件压缩包包含无法识别的符号链接：{trimmed}"));
+                };
+                let target = link_target.trim();
+                if target.starts_with('/')
+                    || target.starts_with('\\')
+                    || target.split(['/', '\\']).any(|seg| seg == "..")
+                {
+                    return Err(format!("组件压缩包包含越界符号链接：{trimmed}"));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Post-extraction verification inside `.staging-*` before swapping into live runtimes dir:
+/// guarantees no symlink escapes the staging root (and on Windows no symlink exists at all).
+fn verify_extracted_tree(root: &Path) -> Result<(), String> {
+    let canonical_root = fs::canonicalize(root).map_err(|e| format!("校验解压目录失败：{e}"))?;
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(&dir).map_err(|e| format!("读取解压目录失败：{e}"))? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let path = entry.path();
+            let meta = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
+            if meta.file_type().is_symlink() {
+                if cfg!(windows) {
+                    return Err(format!("解压目录包含禁止的符号链接：{}", path.display()));
+                }
+                let raw_target = fs::read_link(&path).map_err(|e| e.to_string())?;
+                if raw_target.is_absolute() {
+                    return Err(format!("解压目录包含绝对符号链接：{}", path.display()));
+                }
+                let resolved = fs::canonicalize(&path)
+                    .map_err(|_| format!("解压目录包含悬空或非法符号链接：{}", path.display()))?;
+                if !resolved.starts_with(&canonical_root) {
+                    return Err(format!("解压目录包含越界符号链接：{}", path.display()));
+                }
+            } else if meta.is_dir() {
+                stack.push(path);
+            }
+        }
+    }
     Ok(())
 }
 
@@ -749,20 +914,21 @@ fn extract_tar_gz(archive: &Path, destination: &Path) -> Result<(), String> {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!("解压组件包失败：{}", stderr.trim()));
     }
+    verify_extracted_tree(destination)?;
     Ok(())
 }
 
-async fn fetch_remote_manifest(url: &str, allow_loopback_http: bool) -> Result<RemoteManifest, String> {
-    let parsed = is_allowed_download_url(url, allow_loopback_http)?;
-    let client = crate::platform::network::client(
-        reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(20)),
-    )
-    .build()
-    .map_err(|e| format!("创建网络客户端失败：{e}"))?;
+async fn fetch_remote_manifest(
+    url: &str,
+    pubkey: Option<&str>,
+    allow_loopback_http: bool,
+) -> Result<(RemoteManifest, Option<String>), String> {
+    let parsed = is_allowed_download_url(url, None, allow_loopback_http)?;
+    let manifest_host = parsed.host_str().map(str::to_string);
+    let client = crate::platform::network::shared_client()?;
     let response = client
-        .get(parsed)
+        .get(parsed.clone())
+        .timeout(Duration::from_secs(20))
         .header("cache-control", "no-cache")
         .send()
         .await
@@ -770,10 +936,55 @@ async fn fetch_remote_manifest(url: &str, allow_loopback_http: bool) -> Result<R
     if !response.status().is_success() {
         return Err(format!("组件清单返回 HTTP {}", response.status().as_u16()));
     }
-    response
-        .json::<RemoteManifest>()
+    let bytes = response
+        .bytes()
         .await
-        .map_err(|e| format!("解析组件清单失败：{e}"))
+        .map_err(|e| format!("读取组件清单失败：{e}"))?;
+
+    if let Some(key) = pubkey {
+        let sig_url = format!("{url}.sig");
+        let require_sig = std::env::var("CAPSIO_REQUIRE_SIGNED_MANIFEST")
+            .ok()
+            .as_deref()
+            == Some("1");
+        match client
+            .get(&sig_url)
+            .timeout(Duration::from_secs(10))
+            .header("cache-control", "no-cache")
+            .send()
+            .await
+        {
+            Ok(sig_resp) if sig_resp.status().is_success() => {
+                let sig_text = sig_resp
+                    .text()
+                    .await
+                    .map_err(|e| format!("读取组件清单签名失败：{e}"))?;
+                verify_manifest_signature(key, &bytes, &sig_text)?;
+            }
+            Ok(sig_resp) if matches!(sig_resp.status().as_u16(), 403 | 404) => {
+                if require_sig {
+                    return Err("组件清单缺少数字签名，已拒绝加载。".into());
+                }
+            }
+            Ok(sig_resp) => {
+                if require_sig {
+                    return Err(format!(
+                        "拉取组件清单签名失败（HTTP {}）。",
+                        sig_resp.status().as_u16()
+                    ));
+                }
+            }
+            Err(err) => {
+                if require_sig {
+                    return Err(format!("拉取组件清单签名失败：{err}"));
+                }
+            }
+        }
+    }
+
+    let manifest = serde_json::from_slice::<RemoteManifest>(&bytes)
+        .map_err(|e| format!("解析组件清单失败：{e}"))?;
+    Ok((manifest, manifest_host))
 }
 
 fn needs_remote_update(
@@ -858,32 +1069,42 @@ fn stop_helper_before_swap<R: tauri::Runtime>(app: &tauri::AppHandle<R>, id: Run
                 agents.close_all();
             }
         }
+        RuntimeId::Babeldoc => {
+            crate::translation::translator::stop_active(app, Duration::from_secs(5));
+        }
         RuntimeId::Yita => {
             crate::translation::yita::stop(app);
         }
-        RuntimeId::Babeldoc | RuntimeId::TectonicCache => {}
+        RuntimeId::TectonicCache => {}
     }
 }
 
-async fn download_and_install_one<F>(
+async fn download_and_install_one<F, S>(
     id: RuntimeId,
     artifact: &RemoteArtifact,
     managed_root: &Path,
+    manifest_host: Option<&str>,
     allow_loopback_http: bool,
     mut emit_progress: F,
-    before_swap: impl FnOnce(),
+    before_swap: S,
 ) -> Result<(), String>
 where
     F: FnMut(RuntimeProgressEvent),
+    S: FnOnce() + Send + 'static,
 {
-    let parsed_url = is_allowed_download_url(&artifact.url, allow_loopback_http)?;
+    let parsed_url = is_allowed_download_url(&artifact.url, manifest_host, allow_loopback_http)?;
     let expected_sha = artifact.sha256.trim().to_ascii_lowercase();
     if expected_sha.len() != 64 || !expected_sha.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(format!("组件 {} 清单缺少合法的 SHA-256 校验值。", id.as_str()));
+        return Err(format!(
+            "组件 {} 清单缺少合法的 SHA-256 校验值。",
+            id.as_str()
+        ));
     }
 
     let downloads_dir = managed_root.join(".downloads");
-    fs::create_dir_all(&downloads_dir).map_err(|e| e.to_string())?;
+    tokio::fs::create_dir_all(&downloads_dir)
+        .await
+        .map_err(|e| e.to_string())?;
     let archive_path = downloads_dir.join(format!("{}-{}.tar.gz", id.as_str(), Uuid::new_v4()));
     let staging_dir = managed_root.join(format!(".staging-{}-{}", id.as_str(), Uuid::new_v4()));
 
@@ -898,13 +1119,7 @@ where
             error: None,
         });
 
-        let client = crate::platform::network::client(
-            reqwest::Client::builder()
-                .connect_timeout(Duration::from_secs(15))
-                .timeout(Duration::from_secs(1800)),
-        )
-        .build()
-        .map_err(|e| format!("创建下载客户端失败：{e}"))?;
+        let client = crate::platform::network::transfer_client()?;
 
         let response = client
             .get(parsed_url)
@@ -922,14 +1137,16 @@ where
             .content_length()
             .or_else(|| (artifact.size_bytes > 0).then_some(artifact.size_bytes));
 
-        let mut file = fs::File::create(&archive_path).map_err(|e| e.to_string())?;
+        let mut file = tokio::fs::File::create(&archive_path)
+            .await
+            .map_err(|e| e.to_string())?;
         let mut hasher = Sha256::new();
         let mut received: u64 = 0;
         let mut last_emitted: u64 = 0;
         let mut stream = response.bytes_stream();
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(|e| format!("读取 {} 下载流失败：{e}", id.label()))?;
-            file.write_all(&chunk).map_err(|e| e.to_string())?;
+            file.write_all(&chunk).await.map_err(|e| e.to_string())?;
             hasher.update(&chunk);
             received += chunk.len() as u64;
             if received.saturating_sub(last_emitted) >= 256 * 1024 || total == Some(received) {
@@ -945,7 +1162,7 @@ where
                 });
             }
         }
-        file.flush().map_err(|e| e.to_string())?;
+        file.flush().await.map_err(|e| e.to_string())?;
         drop(file);
 
         emit_progress(RuntimeProgressEvent {
@@ -978,35 +1195,39 @@ where
 
         let archive_clone = archive_path.clone();
         let staging_clone = staging_dir.clone();
-        tokio::task::spawn_blocking(move || extract_tar_gz(&archive_clone, &staging_clone))
-            .await
-            .map_err(|e| format!("解压任务异常：{e}"))??;
-
-        let installed = inspect_dir(id, &staging_dir)
-            .ok_or_else(|| format!("解压后的 {} 目录结构不完整。", id.label()))?;
-        let final_stamp = InstalledStamp {
-            stamp: if artifact.stamp.trim().is_empty() {
-                installed.stamp
-            } else {
-                artifact.stamp.trim().to_string()
-            },
-            version: if artifact.version.trim().is_empty() {
-                installed.version
-            } else {
-                artifact.version.trim().to_string()
-            },
-            source_tag: Some("remote".to_string()),
-        };
-        write_meta(&staging_dir, id, &final_stamp, "remote")?;
-
-        before_swap();
-        atomic_swap_dir(&staging_dir, &managed_root.join(id.as_str()))?;
+        let target_dir = managed_root.join(id.as_str());
+        let artifact_stamp = artifact.stamp.trim().to_string();
+        let artifact_version = artifact.version.trim().to_string();
+        let final_version = tokio::task::spawn_blocking(move || -> Result<String, String> {
+            extract_tar_gz(&archive_clone, &staging_clone)?;
+            let installed = inspect_dir(id, &staging_clone)
+                .ok_or_else(|| format!("解压后的 {} 目录结构不完整。", id.label()))?;
+            let final_stamp = InstalledStamp {
+                stamp: if artifact_stamp.is_empty() {
+                    installed.stamp
+                } else {
+                    artifact_stamp
+                },
+                version: if artifact_version.is_empty() {
+                    installed.version
+                } else {
+                    artifact_version
+                },
+                source_tag: Some("remote".to_string()),
+            };
+            write_meta(&staging_clone, id, &final_stamp, "remote")?;
+            before_swap();
+            atomic_swap_dir(&staging_clone, &target_dir)?;
+            Ok(final_stamp.version)
+        })
+        .await
+        .map_err(|e| format!("安装组件任务异常：{e}"))??;
 
         emit_progress(RuntimeProgressEvent {
             id: id.as_str().to_string(),
             label: id.label().to_string(),
             phase: "ready".to_string(),
-            version: final_stamp.version,
+            version: final_version,
             received,
             total,
             error: None,
@@ -1015,9 +1236,9 @@ where
     }
     .await;
 
-    let _ = fs::remove_file(&archive_path);
+    let _ = tokio::fs::remove_file(&archive_path).await;
     if result.is_err() {
-        let _ = fs::remove_dir_all(&staging_dir);
+        let _ = tokio::fs::remove_dir_all(&staging_dir).await;
     }
     result
 }
@@ -1033,16 +1254,24 @@ pub async fn runtimes_status(
     crate::ipc::trusted(&view)?;
     let want_remote = check_remote.unwrap_or(false);
     if !want_remote {
-        return Ok(build_report(&app, None, false, None));
+        let app_clone = app.clone();
+        return tokio::task::spawn_blocking(move || build_report(&app_clone, None, false, None))
+            .await
+            .map_err(|e| format!("检查组件状态失败：{e}"));
     }
     let url = manifest_url();
-    match fetch_remote_manifest(&url, cfg!(debug_assertions)).await {
-        Ok(manifest) => {
+    let pubkey = updater_pubkey(&app);
+    let fetched = fetch_remote_manifest(&url, pubkey.as_deref(), cfg!(debug_assertions)).await;
+    let app_clone = app.clone();
+    tokio::task::spawn_blocking(move || match fetched {
+        Ok((manifest, _)) => {
             let target_map = manifest.targets.get(target_key());
-            Ok(build_report(&app, target_map, true, None))
+            build_report(&app_clone, target_map, true, None)
         }
-        Err(err) => Ok(build_report(&app, None, true, Some(err))),
-    }
+        Err(err) => build_report(&app_clone, None, true, Some(err)),
+    })
+    .await
+    .map_err(|e| format!("汇总组件状态失败：{e}"))
 }
 
 /// Downloads, verifies, and atomically installs missing or outdated runtimes.
@@ -1062,8 +1291,7 @@ pub async fn runtimes_sync(
         Some(raw) if !raw.is_empty() => {
             let mut parsed = Vec::new();
             for item in raw {
-                let id = RuntimeId::parse(&item)
-                    .ok_or_else(|| format!("未知组件名称：{item}"))?;
+                let id = RuntimeId::parse(&item).ok_or_else(|| format!("未知组件名称：{item}"))?;
                 if !parsed.contains(&id) {
                     parsed.push(id);
                 }
@@ -1074,7 +1302,9 @@ pub async fn runtimes_sync(
     };
 
     let url = manifest_url();
-    let manifest = fetch_remote_manifest(&url, cfg!(debug_assertions)).await?;
+    let pubkey = updater_pubkey(&app);
+    let (manifest, manifest_host) =
+        fetch_remote_manifest(&url, pubkey.as_deref(), cfg!(debug_assertions)).await?;
     let target_map = manifest
         .targets
         .get(target_key())
@@ -1087,11 +1317,21 @@ pub async fn runtimes_sync(
             skipped.push(id.as_str().to_string());
             continue;
         };
-        let bundled = bundled_dir_for(&app, id);
-        let dev = dev_dir_for(id);
-        let current =
-            resolve_with_root(id, Some(&managed_root), bundled.as_deref(), Some(dev.as_path()))
-                .map(|(_, _, stamp)| stamp);
+        let app_for_resolve = app.clone();
+        let root_for_resolve = managed_root.clone();
+        let current = tokio::task::spawn_blocking(move || {
+            let bundled = bundled_dir_for(&app_for_resolve, id);
+            let dev = dev_dir_for(id);
+            resolve_with_root(
+                id,
+                Some(&root_for_resolve),
+                bundled.as_deref(),
+                Some(dev.as_path()),
+            )
+            .map(|(_, _, stamp)| stamp)
+        })
+        .await
+        .map_err(|e| format!("检测本地组件版本失败：{e}"))?;
         if !needs_remote_update(id, current.as_ref(), artifact) {
             skipped.push(id.as_str().to_string());
             continue;
@@ -1102,6 +1342,7 @@ pub async fn runtimes_sync(
             id,
             artifact,
             &managed_root,
+            manifest_host.as_deref(),
             cfg!(debug_assertions),
             move |payload| {
                 let _ = app_for_emit.emit(PROGRESS_EVENT, payload);
@@ -1130,7 +1371,13 @@ pub async fn runtimes_sync(
         updated.push(id.as_str().to_string());
     }
 
-    let report = build_report(&app, Some(target_map), true, None);
+    let app_for_report = app.clone();
+    let target_map_owned = target_map.clone();
+    let report = tokio::task::spawn_blocking(move || {
+        build_report(&app_for_report, Some(&target_map_owned), true, None)
+    })
+    .await
+    .map_err(|e| format!("生成组件状态报告失败：{e}"))?;
     Ok(RuntimeSyncResult {
         updated,
         skipped,
@@ -1141,7 +1388,7 @@ pub async fn runtimes_sync(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Read;
+    use std::io::{Read, Write};
     use std::net::TcpListener;
     use tempfile::tempdir;
 
@@ -1294,6 +1541,7 @@ mod tests {
             RuntimeId::Codex,
             &bad_artifact,
             &managed,
+            None,
             true,
             |_| {},
             || {},
@@ -1318,6 +1566,7 @@ mod tests {
             RuntimeId::Codex,
             &good_artifact,
             &managed,
+            None,
             true,
             |ev| phases.push(ev.phase),
             || {},
@@ -1355,7 +1604,10 @@ mod tests {
         let stamp = inspect_dir(RuntimeId::Yita, &qt).unwrap();
         assert_eq!(stamp.stamp, "abcdef1234567890");
         assert_eq!(
-            quick_translate_executable(&qt).unwrap().file_name().unwrap(),
+            quick_translate_executable(&qt)
+                .unwrap()
+                .file_name()
+                .unwrap(),
             new_exe
         );
 
@@ -1381,5 +1633,31 @@ mod tests {
                 .unwrap(),
             old_exe
         );
+    }
+
+    #[test]
+    fn manifest_signature_and_artifact_host_checks_reject_tampering() {
+        // Capsio's pinned minisign pubkey from tauri.conf.json decodes cleanly.
+        let pinned_b64 = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDEwMDdGQTY2RTEyQ0JFMTkKUldRWnZpemhadm9IRVB6dytPSlE5Q3NJT0VUYURzcXVsWTJIT3J2OG5PKzRYa3lqU2VUZXRpOFQK";
+        assert!(decode_minisign_pubkey(pinned_b64).is_ok());
+
+        // Official minisign-verify test vector (Ed25519 signature over "test").
+        let vec_pk = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
+        let vec_sig = "untrusted comment: signature from minisign secret key\nRWQf6LRCGA9i59SLOFxz6NxvbvFiQJocZoIFopUB0xffsyOV bungled";
+        assert!(verify_manifest_signature(vec_pk, b"test", vec_sig).is_err());
+
+        // Host allowlist prevents redirects to untrusted third-party origins.
+        assert!(is_allowed_download_url(
+            "https://capsio-download.oss-cn-hangzhou.aliyuncs.com/capsio/runtimes/codex.tar.gz",
+            Some("capsio-download.oss-cn-hangzhou.aliyuncs.com"),
+            false
+        )
+        .is_ok());
+        assert!(is_allowed_download_url(
+            "https://evil.example.com/codex.tar.gz",
+            Some("capsio-download.oss-cn-hangzhou.aliyuncs.com"),
+            false
+        )
+        .is_err());
     }
 }

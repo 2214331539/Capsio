@@ -822,8 +822,7 @@ impl SyncStore {
                         .as_str()
                         .filter(|s| !s.is_empty())
                         .map(str::to_string);
-                    highlight_count =
-                        json["annotations"].as_array().map(|a| a.len()).unwrap_or(0);
+                    highlight_count = json["annotations"].as_array().map(|a| a.len()).unwrap_or(0);
                 }
             }
 
@@ -1333,7 +1332,11 @@ fn extract_metrics(value: &Value) -> Vec<MetricPoint> {
     let mut out = Vec::new();
     if let Some(arr) = value.as_array() {
         for item in arr.iter().take(12) {
-            let Some(name) = item["name"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+            let Some(name) = item["name"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
                 continue;
             };
             let formatted = format_metric_value(&item["value"]);

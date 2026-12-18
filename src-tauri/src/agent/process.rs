@@ -64,7 +64,11 @@ pub fn engine_path() -> Result<PathBuf, String> {
     let name = format!("codex{}", std::env::consts::EXE_SUFFIX);
     let bundled = [
         directory.join("engines").join("codex"),
-        directory.join("..").join("Resources").join("engines").join("codex"),
+        directory
+            .join("..")
+            .join("Resources")
+            .join("engines")
+            .join("codex"),
         directory.join("codex"),
         directory.join("..").join("Resources").join("codex"),
     ]
@@ -464,11 +468,23 @@ impl EngineSession {
                 }
                 stopped = Some(std::time::Instant::now());
             }
-            if stopped.is_some_and(|time| time.elapsed() > Duration::from_secs(5)) {
+            let cancel_timeout = if cfg!(windows) {
+                // On Windows the managed runner polls the stop file every 100ms and tears down
+                // its Job Object immediately; waiting 5s only stalls UI cancellation when hung.
+                Duration::from_secs(2)
+            } else {
+                Duration::from_secs(5)
+            };
+            if stopped.is_some_and(|time| time.elapsed() > cancel_timeout) {
                 self.terminate();
                 return Err("实验停止超时，已断开执行连接。".into());
             }
-            let line = match self.lines.recv_timeout(Duration::from_millis(100)) {
+            let poll = if stopped.is_some() {
+                Duration::from_millis(50)
+            } else {
+                Duration::from_millis(100)
+            };
+            let line = match self.lines.recv_timeout(poll) {
                 Ok(line) => line,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     self.ensure_alive()?;

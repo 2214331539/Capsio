@@ -29,11 +29,7 @@ pub(crate) struct Page {
 /// transfer, only on a connection that never opens or goes quiet: a stalled one would keep
 /// the project "syncing" until the app restarts.
 pub(crate) fn transfer_client() -> Result<reqwest::Client, String> {
-    crate::platform::network::client(reqwest::Client::builder())
-        .connect_timeout(std::time::Duration::from_secs(15))
-        .read_timeout(std::time::Duration::from_secs(60))
-        .build()
-        .map_err(|error| error.to_string())
+    crate::platform::network::transfer_client()
 }
 
 /// Puts file content at a presigned OSS address. OSS refuses an upload without Content-Length
@@ -158,11 +154,11 @@ impl Remote<'_> {
         &self,
         project: &str,
         bytes: Vec<u8>,
+        sha256: &str,
         content_type: &str,
     ) -> Result<String, String> {
         match self {
             Remote::Http { state, endpoint } => {
-                let sha256 = format!("{:x}", Sha256::digest(&bytes));
                 let presign = crate::collaboration::auth_request(
                     state,
                     endpoint,
@@ -196,7 +192,7 @@ impl Remote<'_> {
             }
             #[cfg(test)]
             Remote::Memory(server) => {
-                let _ = (project, content_type);
+                let _ = (project, sha256, content_type);
                 Ok(server.upload(bytes))
             }
         }

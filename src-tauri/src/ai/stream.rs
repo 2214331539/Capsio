@@ -168,7 +168,14 @@ pub(crate) async fn complete_stream(
         let tiers = thinking_suppression_tiers(request.connection.provider, &request.model);
         let mut chosen = None;
         for (idx, patch) in tiers.iter().enumerate() {
-            match send(completion_call_with_patch(request, false, true, patch.as_ref())?).await {
+            match send(completion_call_with_patch(
+                request,
+                false,
+                true,
+                patch.as_ref(),
+            )?)
+            .await
+            {
                 Ok(resp) => {
                     chosen = Some(resp);
                     break;

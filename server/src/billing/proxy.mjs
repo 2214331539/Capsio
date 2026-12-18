@@ -299,10 +299,7 @@ async function relay({
           if (upstream.ok) meter.push(decoder.decode(chunk, { stream: true }));
           // Honor Node socket backpressure so slow clients never cause unbounded RAM buffering.
           if (!response.write(chunk) && !gone && !response.writableEnded) {
-            await Promise.race([
-              once(response, 'drain'),
-              once(response, 'close'),
-            ]).catch(() => {});
+            await Promise.race([once(response, 'drain'), once(response, 'close')]).catch(() => {});
           }
         }
     } catch {

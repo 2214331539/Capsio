@@ -329,7 +329,8 @@ impl MobileSyncEngine {
     }
 
     pub fn dismiss_radar_paper(&self, project_id: &str, work_id: &str) -> Result<(), String> {
-        self.store.set_radar_action(project_id, work_id, "dismissed")
+        self.store
+            .set_radar_action(project_id, work_id, "dismissed")
     }
 
     /// Imports a recommended paper (PDF or landing page) straight into the cloud project library
@@ -366,8 +367,7 @@ impl MobileSyncEngine {
                 if target_folder.is_empty() {
                     true
                 } else {
-                    p.folder == target_folder
-                        || p.folder.starts_with(&format!("{target_folder}/"))
+                    p.folder == target_folder || p.folder.starts_with(&format!("{target_folder}/"))
                 }
             })
             .collect();
@@ -380,7 +380,10 @@ impl MobileSyncEngine {
 
         for paper in &papers {
             let was_orig_cached = paper.cached_original;
-            match self.get_pdf_bytes(project_id, &paper.path, false, true).await {
+            match self
+                .get_pdf_bytes(project_id, &paper.path, false, true)
+                .await
+            {
                 Ok(bytes) => {
                     total_bytes += bytes.len() as u64;
                     if was_orig_cached {
@@ -396,7 +399,10 @@ impl MobileSyncEngine {
                 }
             }
             if include_translations && paper.has_translation {
-                if let Ok(bytes) = self.get_pdf_bytes(project_id, &paper.path, true, true).await {
+                if let Ok(bytes) = self
+                    .get_pdf_bytes(project_id, &paper.path, true, true)
+                    .await
+                {
                     total_bytes += bytes.len() as u64;
                 }
             }
@@ -465,7 +471,10 @@ impl MobileSyncEngine {
             }
             examined += 1;
             let orig_cached = paper.cached_original;
-            match self.get_pdf_bytes(project_id, &paper.path, false, false).await {
+            match self
+                .get_pdf_bytes(project_id, &paper.path, false, false)
+                .await
+            {
                 Ok(bytes) => {
                     if orig_cached {
                         already_cached += 1;
@@ -481,7 +490,10 @@ impl MobileSyncEngine {
                 }
             }
             if paper.has_translation && !paper.cached_translation && total_bytes < limit_bytes {
-                if let Ok(bytes) = self.get_pdf_bytes(project_id, &paper.path, true, false).await {
+                if let Ok(bytes) = self
+                    .get_pdf_bytes(project_id, &paper.path, true, false)
+                    .await
+                {
                     total_bytes += bytes.len() as u64;
                 }
             }
@@ -950,7 +962,10 @@ impl MobileSyncEngine {
         self.flush_outbox_for(None).await
     }
 
-    async fn flush_outbox_for(&self, project_filter: Option<&str>) -> Result<OutboxFlushSummary, String> {
+    async fn flush_outbox_for(
+        &self,
+        project_filter: Option<&str>,
+    ) -> Result<OutboxFlushSummary, String> {
         let rows = self.store.list_outbox()?;
         let mut pushed = 0usize;
         let mut merged = 0usize;
@@ -979,12 +994,14 @@ impl MobileSyncEngine {
                     merged += 1;
                 }
                 RetryOutcome::Conflict(msg) => {
-                    self.store.mark_outbox_attempt(row.id, "conflict", Some(&msg))?;
+                    self.store
+                        .mark_outbox_attempt(row.id, "conflict", Some(&msg))?;
                     conflicts += 1;
                     remaining += 1;
                 }
                 RetryOutcome::Pending(msg) => {
-                    self.store.mark_outbox_attempt(row.id, "pending", Some(&msg))?;
+                    self.store
+                        .mark_outbox_attempt(row.id, "pending", Some(&msg))?;
                     remaining += 1;
                     errors.push(format!("{}：{msg}", row.path));
                 }
@@ -1196,7 +1213,12 @@ impl MobileSyncEngine {
             .unwrap_or(0))
     }
 
-    async fn read_remote_bytes(&self, project_id: &str, domain: &str, path: &str) -> Option<Vec<u8>> {
+    async fn read_remote_bytes(
+        &self,
+        project_id: &str,
+        domain: &str,
+        path: &str,
+    ) -> Option<Vec<u8>> {
         let entity = self
             .store
             .get_entity(project_id, domain, path)
@@ -1206,9 +1228,16 @@ impl MobileSyncEngine {
         self.fetch_entity_bytes(&entity).await.ok()
     }
 
-    async fn read_remote_paper_record(&self, project_id: &str, fingerprint: &str) -> Result<Value, String> {
+    async fn read_remote_paper_record(
+        &self,
+        project_id: &str,
+        fingerprint: &str,
+    ) -> Result<Value, String> {
         let rec_path = paper_record_path(fingerprint)?;
-        let Some(bytes) = self.read_remote_bytes(project_id, "library", &rec_path).await else {
+        let Some(bytes) = self
+            .read_remote_bytes(project_id, "library", &rec_path)
+            .await
+        else {
             return Ok(json!({ "version": 1, "annotations": [] }));
         };
         serde_json::from_slice(&bytes).map_err(|_| "论文批注记录 JSON 格式无效。".into())
@@ -1235,7 +1264,14 @@ impl MobileSyncEngine {
     ) -> Result<(u64, String), String> {
         let base_revision = self.effective_base_revision(project_id, domain, path)?;
         match self
-            .push_file_entity_classified(project_id, domain, path, base_revision, bytes, content_type)
+            .push_file_entity_classified(
+                project_id,
+                domain,
+                path,
+                base_revision,
+                bytes,
+                content_type,
+            )
             .await
         {
             Ok(entity) => {

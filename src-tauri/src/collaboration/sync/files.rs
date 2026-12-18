@@ -14,6 +14,16 @@ pub(super) fn untouched(path: &Path, size: u64, modified: i64) -> bool {
 
 /// Write through a temporary file in the same folder, then move it into place.
 pub(super) fn write_file(path: &Path, bytes: &[u8]) -> Result<Entry, String> {
+    write_file_with_hash(path, bytes, None)
+}
+
+/// Like [`write_file`], reusing a pre-verified SHA-256 hex digest when available so
+/// large downloads are never hashed twice.
+pub(super) fn write_file_with_hash(
+    path: &Path,
+    bytes: &[u8],
+    known_hash: Option<String>,
+) -> Result<Entry, String> {
     let parent = path.parent().ok_or("同步路径无效。")?;
     fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     let temporary = parent.join(format!(".scientify-sync-{}.tmp", uuid::Uuid::new_v4()));
@@ -29,9 +39,10 @@ pub(super) fn write_file(path: &Path, bytes: &[u8]) -> Result<Entry, String> {
         return Err(error.to_string());
     }
     let meta = fs::metadata(path).map_err(|error| error.to_string())?;
+    let hash = known_hash.unwrap_or_else(|| format!("{:x}", Sha256::digest(bytes)));
     Ok(Entry {
         revision: 0,
-        hash: Some(format!("{:x}", Sha256::digest(bytes))),
+        hash: Some(hash),
         size: meta.len(),
         modified: modified_ms(&meta),
     })

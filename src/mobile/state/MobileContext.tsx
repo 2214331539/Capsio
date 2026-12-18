@@ -283,7 +283,9 @@ export function MobileProvider({
             setNotice(`已同步上传 ${uploaded} 项离线修改`);
           } else {
             setNotice(
-              summary.entitiesPulled > 0 ? `已同步 ${summary.entitiesPulled} 条更新` : '已是最新内容',
+              summary.entitiesPulled > 0
+                ? `已同步 ${summary.entitiesPulled} 条更新`
+                : '已是最新内容',
             );
           }
         }

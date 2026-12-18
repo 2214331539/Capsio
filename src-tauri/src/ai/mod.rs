@@ -885,7 +885,8 @@ pub(crate) async fn ask(
         );
         break;
     }
-    let value = value.ok_or_else(|| AppError::from("模型没有返回文本回答，请检查模型是否支持对话。"))?;
+    let value =
+        value.ok_or_else(|| AppError::from("模型没有返回文本回答，请检查模型是否支持对话。"))?;
     let text = output(&value, provider);
     if text.trim().is_empty() {
         return Err("模型没有返回文本回答，请检查模型是否支持对话。".into());

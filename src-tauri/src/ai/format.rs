@@ -181,7 +181,9 @@ pub(super) fn thinking_suppression_tiers(provider: Provider, model: &str) -> Vec
             }
         }
         Provider::Ollama => {
-            if name.starts_with("qwen3") || name.starts_with("deepseek-r1") || name.starts_with("qwq")
+            if name.starts_with("qwen3")
+                || name.starts_with("deepseek-r1")
+                || name.starts_with("qwq")
             {
                 vec![Some(json!({"think": false})), None]
             } else {

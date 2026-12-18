@@ -198,12 +198,29 @@ fn run_install_blocking(
         phase: "preparing".into(),
         percent: 2.0,
         stage_index: 0,
-        headline: "正在准备安装环境".into(),
-        detail: "检查并安全停止旧进程…".into(),
+        headline: "正在校验安装包完整性".into(),
+        detail: "SHA-256 校验通过前不会改动现有安装目录…".into(),
         files_done: 0,
         total_files: manifest.file_count,
         speed_mbps: 0.0,
         eta_seconds: 5,
+        elapsed_seconds: started.elapsed().as_secs_f64(),
+        auto_launching: false,
+        error: None,
+    });
+
+    sfx::verify_payload_sha256(exe_path, manifest)?;
+
+    emit(ProgressPayload {
+        phase: "preparing".into(),
+        percent: 3.5,
+        stage_index: 0,
+        headline: "正在准备安装环境".into(),
+        detail: "检查并安全关闭旧进程…".into(),
+        files_done: 0,
+        total_files: manifest.file_count,
+        speed_mbps: 0.0,
+        eta_seconds: 4,
         elapsed_seconds: started.elapsed().as_secs_f64(),
         auto_launching: false,
         error: None,
@@ -309,60 +326,108 @@ fn start_install(
 
     std::thread::spawn(move || {
         let app_emit = app.clone();
-        let res = if preview_mode || manifest.is_none() {
-            // Smooth interactive preview simulation for visual/UX inspection.
-            let started = Instant::now();
-            let steps: &[(f64, u8, &str, &str, u64, f64, u64)] = &[
-                (8.0, 0, "正在部署核心主程序", "capsio.exe", 12, 420.0, 4),
-                (18.0, 0, "正在部署核心主程序", "tectonic.exe", 64, 465.0, 3),
-                (34.0, 1, "正在部署内置引擎", "engines/codex/bin/codex.exe", 540, 510.0, 3),
-                (52.0, 1, "正在部署内置引擎", "engines/quick-translate/capsio-translate.exe", 1120, 495.0, 2),
-                (72.0, 1, "正在部署内置引擎", "engines/pdf-translate/python/python.exe", 1840, 528.0, 1),
-                (86.0, 1, "正在部署内置引擎", "engines/latex-cache/seed.json", 2290, 488.0, 1),
-                (95.0, 2, "正在注册快捷方式与卸载入口", "写入桌面快捷方式与卸载程序…", 2400, 0.0, 1),
-            ];
-            for &(pct, stage, headline, detail, files_done, speed, eta) in steps {
+        let res = match (preview_mode, manifest.as_ref()) {
+            (false, Some(manifest)) => {
+                run_install_blocking(&exe_path, manifest, &options, |payload| {
+                    let _ = app_emit.emit(PROGRESS_EVENT, payload);
+                })
+            }
+            _ => {
+                // Smooth interactive preview simulation for visual/UX inspection.
+                let started = Instant::now();
+                let steps: &[(f64, u8, &str, &str, u64, f64, u64)] = &[
+                    (8.0, 0, "正在部署核心主程序", "capsio.exe", 12, 420.0, 4),
+                    (18.0, 0, "正在部署核心主程序", "tectonic.exe", 64, 465.0, 3),
+                    (
+                        34.0,
+                        1,
+                        "正在部署内置引擎",
+                        "engines/codex/bin/codex.exe",
+                        540,
+                        510.0,
+                        3,
+                    ),
+                    (
+                        52.0,
+                        1,
+                        "正在部署内置引擎",
+                        "engines/quick-translate/capsio-translate.exe",
+                        1120,
+                        495.0,
+                        2,
+                    ),
+                    (
+                        72.0,
+                        1,
+                        "正在部署内置引擎",
+                        "engines/pdf-translate/python/python.exe",
+                        1840,
+                        528.0,
+                        1,
+                    ),
+                    (
+                        86.0,
+                        1,
+                        "正在部署内置引擎",
+                        "engines/latex-cache/seed.json",
+                        2290,
+                        488.0,
+                        1,
+                    ),
+                    (
+                        95.0,
+                        2,
+                        "正在注册快捷方式与卸载入口",
+                        "写入桌面快捷方式与卸载程序…",
+                        2400,
+                        0.0,
+                        1,
+                    ),
+                ];
+                for &(pct, stage, headline, detail, files_done, speed, eta) in steps {
+                    let _ = app_emit.emit(
+                        PROGRESS_EVENT,
+                        ProgressPayload {
+                            phase: if stage == 2 {
+                                "registering"
+                            } else {
+                                "extracting"
+                            }
+                            .into(),
+                            percent: pct,
+                            stage_index: stage,
+                            headline: headline.into(),
+                            detail: detail.into(),
+                            files_done,
+                            total_files: 2400,
+                            speed_mbps: speed,
+                            eta_seconds: eta,
+                            elapsed_seconds: started.elapsed().as_secs_f64(),
+                            auto_launching: false,
+                            error: None,
+                        },
+                    );
+                    std::thread::sleep(Duration::from_millis(420));
+                }
                 let _ = app_emit.emit(
                     PROGRESS_EVENT,
                     ProgressPayload {
-                        phase: if stage == 2 { "registering" } else { "extracting" }.into(),
-                        percent: pct,
-                        stage_index: stage,
-                        headline: headline.into(),
-                        detail: detail.into(),
-                        files_done,
+                        phase: "done".into(),
+                        percent: 100.0,
+                        stage_index: 3,
+                        headline: "Capsio 已准备就绪".into(),
+                        detail: options.install_dir.clone(),
+                        files_done: 2400,
                         total_files: 2400,
-                        speed_mbps: speed,
-                        eta_seconds: eta,
+                        speed_mbps: 0.0,
+                        eta_seconds: 0,
                         elapsed_seconds: started.elapsed().as_secs_f64(),
                         auto_launching: false,
                         error: None,
                     },
                 );
-                std::thread::sleep(Duration::from_millis(420));
+                Ok(())
             }
-            let _ = app_emit.emit(
-                PROGRESS_EVENT,
-                ProgressPayload {
-                    phase: "done".into(),
-                    percent: 100.0,
-                    stage_index: 3,
-                    headline: "Capsio 已准备就绪".into(),
-                    detail: options.install_dir.clone(),
-                    files_done: 2400,
-                    total_files: 2400,
-                    speed_mbps: 0.0,
-                    eta_seconds: 0,
-                    elapsed_seconds: started.elapsed().as_secs_f64(),
-                    auto_launching: false,
-                    error: None,
-                },
-            );
-            Ok(())
-        } else {
-            run_install_blocking(&exe_path, manifest.as_ref().unwrap(), &options, |payload| {
-                let _ = app_emit.emit(PROGRESS_EVENT, payload);
-            })
         };
 
         if let Err(err) = res {

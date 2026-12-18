@@ -65,23 +65,24 @@ async fn workspace_save<R: tauri::Runtime>(
     let storage = state.storage.clone();
     let files = state.files.clone();
     crate::ipc::blocking(move || {
-        let (current, saved) = storage.save_with(workspace, expected_revision, |current, next| {
-            if let Some(current) = current {
-                collaboration::permissions::validate_changes(current, next)?;
-            }
-            experiments::catalog::validate_changes(&storage, &files, current, next)?;
-            if let Some(terminal) = app.try_state::<experiments::terminal::TerminalState>() {
-                terminal.protect(current, Some(next))?;
-            }
-            if let Some(python) = app.try_state::<experiments::python::PythonState>() {
-                python.protect(current, Some(next))?;
-            }
-            app.state::<agent::AgentState>()
-                .protect(current, Some(next), None)?;
-            app.state::<experiments::ExperimentState>()
-                .protect(current, Some(next))?;
-            Ok(())
-        })?;
+        let (current, saved) =
+            storage.save_with(workspace, expected_revision, |current, next| {
+                if let Some(current) = current {
+                    collaboration::permissions::validate_changes(current, next)?;
+                }
+                experiments::catalog::validate_changes(&storage, &files, current, next)?;
+                if let Some(terminal) = app.try_state::<experiments::terminal::TerminalState>() {
+                    terminal.protect(current, Some(next))?;
+                }
+                if let Some(python) = app.try_state::<experiments::python::PythonState>() {
+                    python.protect(current, Some(next))?;
+                }
+                app.state::<agent::AgentState>()
+                    .protect(current, Some(next), None)?;
+                app.state::<experiments::ExperimentState>()
+                    .protect(current, Some(next))?;
+                Ok(())
+            })?;
         platform::network::update(Some(&saved));
         if ["model", "translation", "translationModel"]
             .iter()

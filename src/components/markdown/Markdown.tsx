@@ -100,7 +100,9 @@ function buildMarkdownComponents({
                   <FileChip path={path} onOpen={handlersRef.current.onOpenFile} />
                 </p>
               );
-            return <CodeBlock code={text} language={language} deferHighlight={deferCodeHighlight} />;
+            return (
+              <CodeBlock code={text} language={language} deferHighlight={deferCodeHighlight} />
+            );
           },
           code: ({ children: text, className }) => {
             const value = typeof text === 'string' ? text.trim() : '';
@@ -118,12 +120,7 @@ function buildMarkdownComponents({
       const path = rich && typeof src === 'string' ? localImagePath(src) : null;
       if (path && loader)
         return (
-          <LocalImage
-            src={path}
-            alt={alt}
-            load={loader}
-            onOpen={handlersRef.current.onOpenFile}
-          />
+          <LocalImage src={path} alt={alt} load={loader} onOpen={handlersRef.current.onOpenFile} />
         );
       return notePreview ? (
         <span

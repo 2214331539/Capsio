@@ -205,9 +205,8 @@ pub fn register_installation(
     fn set_sz(hkey: HKEY, name: &str, value: &str) -> Result<(), String> {
         let name_w = to_wide(OsStr::new(name));
         let val_w = to_wide(OsStr::new(value));
-        let bytes = unsafe {
-            std::slice::from_raw_parts(val_w.as_ptr() as *const u8, val_w.len() * 2)
-        };
+        let bytes =
+            unsafe { std::slice::from_raw_parts(val_w.as_ptr() as *const u8, val_w.len() * 2) };
         unsafe {
             RegSetValueExW(
                 hkey,
@@ -263,7 +262,10 @@ pub fn register_installation(
     }
 
     let dir_str = install_dir.to_string_lossy().into_owned();
-    let exe_str = install_dir.join("capsio.exe").to_string_lossy().into_owned();
+    let exe_str = install_dir
+        .join("capsio.exe")
+        .to_string_lossy()
+        .into_owned();
     let uninst_str = install_dir
         .join("uninstall.exe")
         .to_string_lossy()
@@ -346,7 +348,12 @@ fn start_menu_programs_dir() -> Option<PathBuf> {
 
 /// Creates a standard Windows `.lnk` shortcut via native Shell COM (`IShellLinkW` + `IPersistFile`).
 #[cfg(windows)]
-fn create_lnk(link_path: &Path, target_exe: &Path, work_dir: &Path, description: &str) -> Result<(), String> {
+fn create_lnk(
+    link_path: &Path,
+    target_exe: &Path,
+    work_dir: &Path,
+    description: &str,
+) -> Result<(), String> {
     use windows::core::{Interface, PCWSTR};
     use windows::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER,
@@ -436,12 +443,15 @@ pub fn remove_shortcuts() {
 #[cfg(not(windows))]
 pub fn remove_shortcuts() {}
 
-/// Gracefully closes running Capsio processes living inside `install_dir` (and skips self)
-/// so upgrade / uninstall never hits file-in-use errors.
+/// Gracefully closes running Capsio processes living inside `install_dir` (skipping self)
+/// by sending `WM_CLOSE` to their top-level windows and waiting up to 2.5 s before falling
+/// back to `TerminateProcess`, so upgrade / uninstall preserves state and avoids file locks.
 #[cfg(windows)]
 pub fn stop_running_in(install_dir: &Path) {
-    use windows::core::PWSTR;
-    use windows::Win32::Foundation::CloseHandle;
+    use std::collections::HashSet;
+    use std::time::{Duration, Instant};
+    use windows::core::{BOOL, PWSTR};
+    use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, WAIT_OBJECT_0, WPARAM};
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
         TH32CS_SNAPPROCESS,
@@ -451,6 +461,19 @@ pub fn stop_running_in(install_dir: &Path) {
         PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
         PROCESS_TERMINATE,
     };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowThreadProcessId, PostMessageW, WM_CLOSE,
+    };
+
+    unsafe extern "system" fn send_close_to_pids(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let pids = &*(lparam.0 as *const HashSet<u32>);
+        let mut win_pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut win_pid));
+        if pids.contains(&win_pid) {
+            let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+        }
+        BOOL(1)
+    }
 
     let target_prefix = install_dir
         .to_string_lossy()
@@ -459,6 +482,7 @@ pub fn stop_running_in(install_dir: &Path) {
         .to_ascii_lowercase();
     let self_pid = std::process::id();
 
+    let mut matched: Vec<(u32, HANDLE)> = Vec::new();
     unsafe {
         let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
             return;
@@ -478,23 +502,22 @@ pub fn stop_running_in(install_dir: &Path) {
                     ) {
                         let mut buf = vec![0u16; 1024];
                         let mut len = buf.len() as u32;
-                        if QueryFullProcessImageNameW(
+                        let belongs = QueryFullProcessImageNameW(
                             handle,
                             PROCESS_NAME_WIN32,
                             PWSTR(buf.as_mut_ptr()),
                             &mut len,
                         )
                         .is_ok()
-                        {
-                            let proc_path = String::from_utf16_lossy(&buf[..len as usize])
+                            && String::from_utf16_lossy(&buf[..len as usize])
                                 .replace('/', "\\")
-                                .to_ascii_lowercase();
-                            if proc_path.starts_with(&format!("{target_prefix}\\")) {
-                                let _ = TerminateProcess(handle, 0);
-                                let _ = WaitForSingleObject(handle, 2500);
-                            }
+                                .to_ascii_lowercase()
+                                .starts_with(&format!("{target_prefix}\\"));
+                        if belongs {
+                            matched.push((pid, handle));
+                        } else {
+                            let _ = CloseHandle(handle);
                         }
-                        let _ = CloseHandle(handle);
                     }
                 }
                 if Process32NextW(snap, &mut entry).is_err() {
@@ -503,6 +526,38 @@ pub fn stop_running_in(install_dir: &Path) {
             }
         }
         let _ = CloseHandle(snap);
+
+        if matched.is_empty() {
+            return;
+        }
+
+        // 1. Ask all matching GUI windows to close cleanly.
+        let pid_set: HashSet<u32> = matched.iter().map(|(pid, _)| *pid).collect();
+        let _ = EnumWindows(
+            Some(send_close_to_pids),
+            LPARAM((&pid_set as *const HashSet<u32>) as isize),
+        );
+
+        // 2. Wait up to 2.5 s for graceful shutdown before force-terminating survivors.
+        let deadline = Instant::now() + Duration::from_millis(2500);
+        while Instant::now() < deadline {
+            let any_alive = matched
+                .iter()
+                .any(|(_, handle)| WaitForSingleObject(*handle, 0) != WAIT_OBJECT_0);
+            if !any_alive {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+
+        // 3. Force-terminate any remaining helper/background processes holding file locks.
+        for (_, handle) in matched {
+            if WaitForSingleObject(handle, 0) != WAIT_OBJECT_0 {
+                let _ = TerminateProcess(handle, 0);
+                let _ = WaitForSingleObject(handle, 2000);
+            }
+            let _ = CloseHandle(handle);
+        }
     }
 }
 
@@ -583,14 +638,37 @@ pub fn launch_app(_: &Path) -> Result<(), String> {
 }
 
 /// Schedules deferred deletion of `uninstall.exe` (and `install_dir` ONLY if empty) after exit.
+/// Passes paths strictly via environment variables with `-LiteralPath` so special characters
+/// (`&`, `%`, spaces, `[brackets]`, CJK) are handled safely with zero shell injection surface.
 #[cfg(windows)]
 pub fn schedule_self_delete(uninstaller_exe: &Path, install_dir: &Path) {
-    let uninst = uninstaller_exe.to_string_lossy().replace('"', "");
-    let dir = install_dir.to_string_lossy().replace('"', "");
-    // `rmdir` without `/S` removes `dir` ONLY when completely empty (never touches `CapsioData`).
-    let cmd = format!("ping 127.0.0.1 -n 3 >nul & del /f /q \"{uninst}\" & rmdir \"{dir}\" 2>nul");
-    let _ = std::process::Command::new("cmd.exe")
-        .args(["/C", &cmd])
+    let sys_root = std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let ps = sys_root
+        .join("System32")
+        .join("WindowsPowerShell")
+        .join("v1.0")
+        .join("powershell.exe");
+    const SCRIPT: &str = concat!(
+        "Start-Sleep -Seconds 2; ",
+        "if ($env:CAPSIO_UNINST_EXE -and (Test-Path -LiteralPath $env:CAPSIO_UNINST_EXE)) { ",
+        "Remove-Item -LiteralPath $env:CAPSIO_UNINST_EXE -Force -ErrorAction SilentlyContinue }; ",
+        "if ($env:CAPSIO_UNINST_DIR -and (Test-Path -LiteralPath $env:CAPSIO_UNINST_DIR)) { ",
+        "if (-not (Get-ChildItem -LiteralPath $env:CAPSIO_UNINST_DIR -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) { ",
+        "Remove-Item -LiteralPath $env:CAPSIO_UNINST_DIR -Force -ErrorAction SilentlyContinue } }"
+    );
+    let _ = std::process::Command::new(ps)
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            SCRIPT,
+        ])
+        .env("CAPSIO_UNINST_EXE", uninstaller_exe)
+        .env("CAPSIO_UNINST_DIR", install_dir)
         .creation_flags(CREATE_NO_WINDOW)
         .spawn();
 }
@@ -622,8 +700,16 @@ mod tests {
         fs::write(root.join(".scientify-storage.lock"), b"old-lock").unwrap();
         fs::write(root.join(".capsio-storage.lock"), b"new-lock").unwrap();
         fs::write(root.join("yita/Yita.Desktop.exe"), b"legacy").unwrap();
-        fs::write(root.join("engines/quick-translate/capsio-translate.exe"), b"new").unwrap();
-        fs::write(root.join("CapsioData/workspace/paper.md"), b"important research").unwrap();
+        fs::write(
+            root.join("engines/quick-translate/capsio-translate.exe"),
+            b"new",
+        )
+        .unwrap();
+        fs::write(
+            root.join("CapsioData/workspace/paper.md"),
+            b"important research",
+        )
+        .unwrap();
         fs::write(root.join("capsio-storage.json"), b"{\"mode\":\"portable\"}").unwrap();
 
         // 1. Upgrade cleanup removes ONLY obsolete pre-engines/ directories and legacy lock.
@@ -633,7 +719,9 @@ mod tests {
         assert!(!root.join("codex").exists());
         assert!(!root.join("tectonic-cache").exists());
         assert!(!root.join(".scientify-storage.lock").exists());
-        assert!(root.join("engines/quick-translate/capsio-translate.exe").is_file());
+        assert!(root
+            .join("engines/quick-translate/capsio-translate.exe")
+            .is_file());
         assert!(root.join("CapsioData/workspace/paper.md").is_file());
         assert!(root.join("capsio-storage.json").is_file());
 

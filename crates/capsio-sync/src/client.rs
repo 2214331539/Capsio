@@ -526,9 +526,13 @@ impl CloudClient {
 
     /// Queries OpenAlex works via the signed-in user's `capsio.cloud/v1/openalex/works` proxy,
     /// falling back to the public OpenAlex API when the proxy is unconfigured.
-    pub async fn fetch_openalex_works(&self, query: &str, per_page: usize) -> Result<Value, String> {
-        let mut params = reqwest::Url::parse("https://api.openalex.org/works")
-            .map_err(|e| e.to_string())?;
+    pub async fn fetch_openalex_works(
+        &self,
+        query: &str,
+        per_page: usize,
+    ) -> Result<Value, String> {
+        let mut params =
+            reqwest::Url::parse("https://api.openalex.org/works").map_err(|e| e.to_string())?;
         {
             let mut pairs = params.query_pairs_mut();
             pairs.append_pair("search", query);

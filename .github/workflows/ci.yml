@@ -90,6 +90,14 @@ jobs:
       - name: Rust lint
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Python translator core tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python -m unittest discover -s src-tauri/src/translation/translator -p "test_*.py" -v
+      - name: Custom Windows installer tests and lint
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          cargo test --manifest-path apps/windows-installer/Cargo.toml --locked
+          cargo clippy --manifest-path apps/windows-installer/Cargo.toml --all-targets --locked -- -D warnings
       - name: Install UI test browser
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm exec playwright install chromium

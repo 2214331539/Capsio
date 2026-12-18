@@ -415,11 +415,7 @@ export function LiteratureMenus({
         ) : null}
         {!menu?.tab || menu.path ? (
           <>
-            <Button
-              disabled={readOnly}
-              role="menuitem"
-              onClick={() => onStartFolder(targetFolder)}
-            >
+            <Button disabled={readOnly} role="menuitem" onClick={() => onStartFolder(targetFolder)}>
               {t('新建文件夹')}
             </Button>
             {target && (

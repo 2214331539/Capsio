@@ -61,7 +61,8 @@ pub(super) fn run_engine(
     let runner = base.join("run.py");
     write_script_if_changed(&runner, RUNNER).map_err(RunError::plain)?;
     let source = work.join("paper.pdf");
-    std::fs::copy(&job.source, &source).map_err(|e| RunError::plain(format!("无法读取论文：{e}")))?;
+    std::fs::copy(&job.source, &source)
+        .map_err(|e| RunError::plain(format!("无法读取论文：{e}")))?;
     let key = if model.api_key.is_empty() {
         "none".to_string()
     } else {
@@ -111,6 +112,11 @@ pub(super) fn run_engine(
     let assets = path(assets);
     let official_flag = if model.official { "1" } else { "0" };
     let preview_flag = preview_pages.to_string();
+    let translation_data = base
+        .parent()
+        .map(|parent| parent.join("translation"))
+        .filter(|dir| dir.is_dir())
+        .map(|dir| path(&dir));
     let mut env: BTreeMap<String, String> = std::env::vars().collect();
     for (name, value) in [
         ("HOME", home.as_str()),
@@ -132,6 +138,9 @@ pub(super) fn run_engine(
         ("HF_ENDPOINT", "https://hf-mirror.com"),
     ] {
         env.insert(name.into(), value.into());
+    }
+    if let Some(dir) = translation_data {
+        env.insert("CAPSIO_TRANSLATION_DATA".into(), dir);
     }
     for name in ["VIRTUAL_ENV", "PYTHONHOME", "PYTHONPATH", "PYTHONSTARTUP"] {
         env.remove(name);

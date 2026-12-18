@@ -59,11 +59,13 @@ from translator_core import (  # noqa: E402
     format_page_ranges,
     is_digital_native_pdf,
     is_document_already_target_language,
+    load_personal_glossary_from_dir,
     merge_fallback_line_boxes,
     needs_fallback_for_unchanged,
     pack_batches,
     parse_batch_response_with_meta,
     parse_retry_after,
+    personal_glossary_cache_salt,
     refusal,
     split_prompt_messages,
     thinking_candidates,
@@ -767,11 +769,18 @@ def optimize_translation_pipeline():
 
     cls = llm_only.ILTranslatorLLMOnly
 
+    def cache_key_for(translator_engine, text):
+        glossary = getattr(translator_engine, "_capsio_personal_glossary", None)
+        salt = personal_glossary_cache_salt(glossary, text)
+        if salt:
+            return f"{PARA_CACHE_PREFIX}g:{salt}:{text}"
+        return PARA_CACHE_PREFIX + text
+
     def cache_get(translator_engine, text):
         if getattr(translator_engine, "ignore_cache", False):
             return None
         try:
-            return translator_engine.cache.get(PARA_CACHE_PREFIX + text)
+            return translator_engine.cache.get(cache_key_for(translator_engine, text))
         except Exception:
             return None
 
@@ -779,7 +788,7 @@ def optimize_translation_pipeline():
         if getattr(translator_engine, "ignore_cache", False) or not translated:
             return
         try:
-            translator_engine.cache.set(PARA_CACHE_PREFIX + text, translated)
+            translator_engine.cache.set(cache_key_for(translator_engine, text), translated)
         except Exception:
             pass
 
@@ -1134,6 +1143,19 @@ def optimize_translation_pipeline():
         self.il_translator.docs = docs
         tracker = il_translator.DocumentTranslateTracker()
         self.mid = 0
+        if not getattr(self, "_capsio_personal_glossary_loaded", False):
+            self._capsio_personal_glossary_loaded = True
+            personal_glossary = load_personal_glossary_from_dir(
+                os.environ.get("CAPSIO_TRANSLATION_DATA")
+            )
+            if personal_glossary is not None:
+                existing = list(getattr(self, "_cached_glossaries", None) or [])
+                existing.append(personal_glossary)
+                self._cached_glossaries = existing
+                try:
+                    self.translate_engine._capsio_personal_glossary = personal_glossary
+                except Exception:
+                    pass
         lang_out = getattr(self.translation_config, "lang_out", "zh-CN")
         skipped_ids = collect_skipped_paragraph_ids(
             docs, lang_out, pure_ref_pages=_STATE.pure_ref_pages

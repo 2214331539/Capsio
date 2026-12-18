@@ -80,7 +80,9 @@ export async function translationConversation(
     if (!settings?.model || (!settings.endpoint && !isOfficial))
       throw new Error('请在 Capsio 的 AI 助手中配置模型。');
     if (settings.provider === 'chatgpt')
-      throw new Error('ChatGPT 账号仅支持在侧边栏 AI 助手中使用，请点击“在侧边栏继续”或切换其他模型。');
+      throw new Error(
+        'ChatGPT 账号仅支持在侧边栏 AI 助手中使用，请点击“在侧边栏继续”或切换其他模型。',
+      );
     let apiKey: string | null = null;
     let endpoint = settings.endpoint;
     if (isOfficial) {

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { extractPaper, type PaperJob } from './pdf-text';
+import { extractPaper, sanitizePdfHeading, sanitizePdfText, type PaperJob } from './pdf-text';
 
 const job: PaperJob = {
   id: 'one',
@@ -92,4 +92,11 @@ it('reports blank/scanned pages and propagates parsing and cancellation failures
       controller.signal,
     ),
   ).rejects.toThrow('stopped');
+});
+
+it('sanitizes unmapped control/PUA glyphs while preserving string length and line breaks', () => {
+  expect(sanitizePdfText('A.\u0001EgoServe\u0001基准\n第二行')).toBe('A. EgoServe 基准\n第二行');
+  expect(sanitizePdfText('A.\u0001B')).toHaveLength(4);
+  expect(sanitizePdfText('plain text 😀')).toBe('plain text 😀');
+  expect(sanitizePdfHeading('  A.1\u0001标注\u00AD\u200B细节\uFFFD ')).toBe('A.1 标注细节');
 });

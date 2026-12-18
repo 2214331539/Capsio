@@ -110,14 +110,11 @@ pub(super) async fn request_json(
     payload: Option<Value>,
 ) -> Result<Value, crate::error::AppError> {
     let url = format!("{}/v1{}", endpoint.trim_end_matches('/'), path);
-    let client = crate::platform::network::client(reqwest::Client::builder())
-        .connect_timeout(std::time::Duration::from_secs(10))
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .map_err(|error| crate::error::AppError::from(error.to_string()))?;
+    let client = crate::platform::network::shared_client().map_err(crate::error::AppError::from)?;
     // The service asks apps below its minimum version to update (server client-policy.mjs).
     let mut request = client
         .request(method, url)
+        .timeout(std::time::Duration::from_secs(30))
         .header("x-capsio-version", env!("CARGO_PKG_VERSION"));
     if let Some(token) = token {
         request = request.bearer_auth(token);

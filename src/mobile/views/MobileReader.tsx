@@ -41,7 +41,14 @@ import {
   toPdfRects,
   type PdfRect,
 } from '../../reader/annotations';
-import { anchorFor, blocksOf, rectsFor, type Block, type TextAnchor } from '../../reader/text-anchor';
+import { sanitizePdfHeading, sanitizePdfText } from '../../reader/pdf-text';
+import {
+  anchorFor,
+  blocksOf,
+  rectsFor,
+  type Block,
+  type TextAnchor,
+} from '../../reader/text-anchor';
 import { BottomSheet } from '../components/BottomSheet';
 import type { ViewportMode } from '../hooks/useViewportMode';
 import { useMobileApp } from '../state/MobileContext';
@@ -152,8 +159,14 @@ function VirtualPdfPage({
         await renderTask.promise;
         if (cancelled) return;
 
-        const content = await page.getTextContent();
+        const rawContent = await page.getTextContent();
         if (cancelled) return;
+        const content = {
+          ...rawContent,
+          items: rawContent.items.map((item) =>
+            'str' in item ? { ...item, str: sanitizePdfText(item.str) } : item,
+          ),
+        };
         const pageBlocks = blocksOf(content.items);
         setBlocks(pageBlocks);
         onRegisterPageMeta(metaKey, { unit: base, blocks: pageBlocks, version });
@@ -376,7 +389,10 @@ function PdfDocumentPane({
           const [a, b] = [event.touches[0], event.touches[1]];
           const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
           const ratio = dist / Math.max(20, pinchRef.current.dist);
-          const next = Math.max(0.75, Math.min(2.2, Math.round(pinchRef.current.startZoom * ratio * 20) / 20));
+          const next = Math.max(
+            0.75,
+            Math.min(2.2, Math.round(pinchRef.current.startZoom * ratio * 20) / 20),
+          );
           onZoomChange(next);
         }
       }}
@@ -429,7 +445,7 @@ async function flattenOutline(doc: PDFDocumentProxy): Promise<OutlineItem[]> {
         } catch {
           page = 1;
         }
-        out.push({ title: item.title || 'Untitled', page, depth });
+        out.push({ title: sanitizePdfHeading(item.title || '') || 'Untitled', page, depth });
         if (item.items?.length) await walk(item.items, Math.min(3, depth + 1));
       }
     };
@@ -710,8 +726,7 @@ export function MobileReader({
 
   async function applyHighlight(color: string) {
     if (!selection) return;
-    const rects: PdfRect[] =
-      selection.rects.length > 0 ? selection.rects : [[72, 700, 520, 718]];
+    const rects: PdfRect[] = selection.rects.length > 0 ? selection.rects : [[72, 700, 520, 718]];
     const created = newAnnotation(
       'highlight',
       Math.max(0, selection.page - 1),
@@ -1264,7 +1279,9 @@ export function MobileReader({
             </>
           ) : orderedAnnotations.length === 0 ? (
             <p className="cm-muted-line">
-              {t('在论文页面中长按选中任意段落，即可快速高亮着色、划词快译或向 AI 提问，并与 PC 端双向同步。')}
+              {t(
+                '在论文页面中长按选中任意段落，即可快速高亮着色、划词快译或向 AI 提问，并与 PC 端双向同步。',
+              )}
             </p>
           ) : (
             <div className="cm-highlight-list">
@@ -1336,9 +1353,9 @@ export function MobileReader({
                   className="cm-btn-secondary"
                   disabled={translateSaved}
                   onClick={() => {
-                    void appendAiReplyToNote(
-                      `> ${translateSource}\n\n${translateResult}`,
-                    ).then(() => setTranslateSaved(true));
+                    void appendAiReplyToNote(`> ${translateSource}\n\n${translateResult}`).then(
+                      () => setTranslateSaved(true),
+                    );
                   }}
                 >
                   {translateSaved ? <Check size={14} /> : <BookmarkPlus size={14} />}
