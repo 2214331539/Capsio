@@ -1,6 +1,6 @@
 [package]
 name = "capsio-installer"
-version = "0.6.0-alpha.8"
+version = "0.6.0-alpha.9"
 edition = "2021"
 license = "Apache-2.0"
 description = "Capsio custom frameless Obsidian Pro Windows installer & uninstaller"

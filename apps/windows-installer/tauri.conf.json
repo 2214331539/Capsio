@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Capsio Setup",
-  "version": "0.6.0-alpha.8",
+  "version": "0.6.0-alpha.9",
   "identifier": "com.capsio.installer",
   "build": {
     "frontendDist": "ui"
