@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   buildSuggestedFilename,
   deriveDirectPdfFromUrl,
@@ -149,4 +150,9 @@ test('right-click link extraction, filename sanitization, PDF magic check, and U
   const encoded = utf8ToBase64(JSON.stringify({ title: '中文论文标题' }));
   const decoded = JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'));
   assert.equal(decoded.title, '中文论文标题');
+});
+
+test('popup.css enforces [hidden] so flex containers cannot stay visible when hidden', () => {
+  const css = readFileSync(new URL('../src/popup.css', import.meta.url), 'utf8');
+  assert.match(css, /\[hidden\]\s*\{[^}]*display:\s*none\s*!important/i);
 });

@@ -41,6 +41,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
   width: 372px;
@@ -371,10 +375,13 @@ input[type='url']:focus {
 }
 
 .footer {
+  position: sticky;
+  bottom: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-top: 4px;
+  padding: 8px 0 2px;
+  background: var(--bg);
   border-top: 1px solid var(--border);
 }
 

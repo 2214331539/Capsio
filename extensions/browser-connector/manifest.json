@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Capsio 论文采集助手",
   "short_name": "Capsio",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "一键将 arXiv、Google Scholar、OpenReview、IEEE、Nature 等网页论文 PDF 与元数据直接导入 Capsio 桌面端文献库。",
   "icons": {
     "16": "icons/icon-16.png",
