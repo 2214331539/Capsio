@@ -4438,5 +4438,7 @@
   "支持对话、翻译与文献总结；保存时会自动检测该接口是否支持内置 Agent 工具调用。密钥只存在这台电脑上，不随项目同步。": [
     "支持对话、翻译与文献总结；保存时会自动检测该接口是否支持内置 Agent 工具调用。密钥只存在这台电脑上，不随项目同步。",
     "Supports chat, translation and paper summaries; saving checks whether this endpoint supports built-in Agent tool calling. Keys stay on this computer and do not sync."
-  ]
+  ],
+  "模型连接波动，正在重试…": ["模型连接波动，正在重试…", "Connection hiccup — retrying…"],
+  "请求限流，正在等待重试…": ["请求限流，正在等待重试…", "Rate limited — waiting to retry…"]
 }

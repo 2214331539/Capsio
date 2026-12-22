@@ -196,14 +196,43 @@ def parse_retry_after(error, max_wait=30.0):
     return min(val, float(max_wait))
 
 
+_KNOWN_NO_THINKING_PREFIXES = (
+    "hy-mt",
+    "gpt-4",
+    "gpt-3.5",
+    "claude",
+    "deepseek-reasoner",
+    "llama",
+    "mistral",
+    "mixtral",
+)
+_THINKING_DISABLED_PREFIXES = (
+    "glm-",
+    "doubao-",
+    "hy4",
+    "hunyuan",
+    "kimi",
+    "minimax",
+    "mimo",
+    "step-",
+    "th-",
+)
+
+
 def thinking_candidates(model_name):
-    """Ordered reasoning/thinking suppression kwargs from cheapest to safest fallback."""
+    """Ordered reasoning/thinking suppression kwargs from cheapest to safest fallback.
+
+    Handles both direct provider model ids and gateway-namespaced aliases (e.g. `tokenhub/hy4-flash`,
+    `th-flash`). Unknown custom aliases probe `thinking: disabled` first because callers cache HTTP 400
+    and fall back automatically to `{}` on the first request.
+    """
     name = (model_name or "").strip().lower()
     if not name:
         return [{}]
+    leaf = name.rsplit("/", 1)[-1]
     if (
-        name.startswith(("gpt-5.1", "gpt-5.2", "gpt-5.3", "gpt-5.4", "gpt-6", "gemini-3"))
-        or ("gemini-2.5" in name and "flash" in name)
+        leaf.startswith(("gpt-5.1", "gpt-5.2", "gpt-5.3", "gpt-5.4", "gpt-6", "gemini-3"))
+        or ("gemini-2.5" in leaf and "flash" in leaf)
     ):
         return [
             {"reasoning_effort": "none"},
@@ -211,28 +240,181 @@ def thinking_candidates(model_name):
             {"reasoning_effort": "low"},
             {},
         ]
-    if name.startswith("gpt-5"):
+    if leaf.startswith("gpt-5"):
         return [
             {"reasoning_effort": "minimal"},
             {"reasoning_effort": "low"},
             {},
         ]
-    if name.startswith(("o1", "o3", "o4", "gemini-2.5")):
+    if leaf.startswith(("o1", "o3", "o4", "gemini-2.5")):
         return [
             {"reasoning_effort": "low"},
             {},
         ]
-    if ("deepseek" in name and "reasoner" not in name) or name.startswith(("glm-", "doubao-")):
+    if leaf.startswith(_KNOWN_NO_THINKING_PREFIXES) or "deepseek-reasoner" in name:
+        return [{}]
+    if leaf.startswith(("qwen3", "qwen-")):
         return [
+            {"extra_body": {"enable_thinking": False}},
             {"extra_body": {"thinking": {"type": "disabled"}}},
             {},
         ]
-    if name.startswith(("qwen3", "qwen-")):
+    if (
+        ("deepseek" in name and "reasoner" not in name)
+        or leaf.startswith(_THINKING_DISABLED_PREFIXES)
+        or name.startswith("tokenhub/")
+    ):
         return [
+            {"extra_body": {"thinking": {"type": "disabled"}}},
             {"extra_body": {"enable_thinking": False}},
             {},
         ]
-    return [{}]
+    # Unknown custom/proxy alias (e.g. local relay): safely probe thinking=disabled with 400 fallback.
+    return [
+        {"extra_body": {"thinking": {"type": "disabled"}}},
+        {},
+    ]
+
+
+def is_loopback_url(url):
+    """True when `url` targets the local machine (must bypass HTTP_PROXY/HTTPS_PROXY)."""
+    raw = (url or "").strip().lower()
+    if not raw:
+        return False
+    m = re.match(r"^https?://(\[[^\]]+\]|[^/:]+)", raw)
+    if not m:
+        return False
+    host = m.group(1).strip("[]")
+    return host in ("localhost", "127.0.0.1", "::1") or host.startswith("127.")
+
+
+def is_transport_or_service_error(error):
+    """True when a batch call failed due to network/transport/HTTP service trouble rather than JSON output."""
+    if error is None:
+        return False
+    status = getattr(error, "status_code", None)
+    if isinstance(status, int) and status >= 400:
+        return True
+    cls_name = type(error).__name__.lower()
+    if any(
+        token in cls_name
+        for token in (
+            "connection",
+            "timeout",
+            "ratelimit",
+            "internalserver",
+            "apistatus",
+            "badgateway",
+            "serviceunavailable",
+            "authentication",
+            "permission",
+            "protocol",
+            "connect",
+            "httpstatus",
+        )
+    ):
+        return True
+    text = str(error).lower()
+    return any(
+        token in text
+        for token in (
+            "connection error",
+            "timed out",
+            "timeout",
+            "rate limit",
+            "error code: 401",
+            "error code: 402",
+            "error code: 403",
+            "error code: 429",
+            "error code: 500",
+            "error code: 502",
+            "error code: 503",
+            "error code: 504",
+        )
+    )
+
+
+_LEAKED_CONTEXT_PREFIX_RE = re.compile(
+    r"^\s*#{1,3}\s*(?:上下文\s*/\s*提示|背景\s*/\s*提示|Context\s*/\s*Hints)\s*"
+    r"1\.\s*(?:全文中的第一个标题|全文中的首个标题|First title in the document)[^\n]*?\s*"
+    r"2\.\s*(?:最近的标题(?:是)?|最新标题(?:是)?|Most recent title)[^\n]*\n+",
+    re.IGNORECASE,
+)
+
+
+def strip_leaked_context_prefix(text):
+    """Defensive guard stripping accidental echoed context-hint headers from fallback outputs."""
+    if not text or not isinstance(text, str):
+        return text
+    cleaned = _LEAKED_CONTEXT_PREFIX_RE.sub("", text, count=1).lstrip()
+    return cleaned if cleaned else text
+
+
+def select_layout_plan(
+    platform_name,
+    arch,
+    available_providers,
+    cpu_count=None,
+    device_override="auto",
+    gpu_disabled=False,
+):
+    """Choose the fastest safe ONNX layout execution plan across Windows, macOS, and CPU fallback.
+
+    - Windows x64: prefer `DmlExecutionProvider` (NVIDIA/AMD/Intel DX12 GPU, batch_size=1 for low VRAM)
+      unless disabled by override or crash circuit breaker; otherwise tuned CPU.
+    - macOS arm64 (Apple Silicon): prefer `CoreMLExecutionProvider` (batch_size=1) unless disabled;
+      Intel Macs (`x86_64`) stay on tuned CPU where CoreML is unreliable.
+    - CPU fallback: clamps `intra_op_num_threads` to 2..4 to prevent P+E hybrid / HT spin thrashing,
+      and enables 2 parallel sessions (`batch_size=2`) on >=8-thread CPUs.
+    """
+    providers = list(available_providers or [])
+    logical = max(1, int(cpu_count or os.cpu_count() or 4))
+    cpu_intra = max(2, min(4, logical // 2)) if logical >= 4 else logical
+    cpu_sessions = 2 if logical >= 8 else 1
+    cpu_batch = 2 if cpu_sessions >= 2 else 4
+    override = (device_override or "auto").strip().lower()
+    plat = (platform_name or "").strip().lower()
+    machine = (arch or "").strip().lower()
+
+    has_dml = any(p.lower() == "dmlexecutionprovider" for p in providers)
+    has_coreml = any(p.lower() == "coremlexecutionprovider" for p in providers)
+
+    def cpu_plan(reason):
+        return {
+            "provider": "CPUExecutionProvider",
+            "batch_size": cpu_batch,
+            "cpu_sessions": cpu_sessions,
+            "cpu_intra_threads": cpu_intra,
+            "reason": reason,
+        }
+
+    if override == "cpu" or gpu_disabled:
+        return cpu_plan("gpu_disabled" if gpu_disabled else "override_cpu")
+
+    if override == "dml" or (override == "auto" and plat.startswith("win")):
+        if has_dml:
+            return {
+                "provider": "DmlExecutionProvider",
+                "batch_size": 1,
+                "cpu_sessions": cpu_sessions,
+                "cpu_intra_threads": cpu_intra,
+                "reason": "windows_directml",
+            }
+        return cpu_plan("dml_unavailable")
+
+    if override == "coreml" or (override == "auto" and plat == "darwin"):
+        is_arm = machine in ("arm64", "aarch64")
+        if has_coreml and (is_arm or override == "coreml"):
+            return {
+                "provider": "CoreMLExecutionProvider",
+                "batch_size": 1,
+                "cpu_sessions": cpu_sessions,
+                "cpu_intra_threads": cpu_intra,
+                "reason": "macos_coreml",
+            }
+        return cpu_plan("coreml_unavailable_or_intel")
+
+    return cpu_plan("default_cpu")
 
 
 def thinking_options(model_name):
@@ -694,7 +876,7 @@ def collect_skipped_paragraph_ids(docs, lang_out="zh-CN", pure_ref_pages=None):
             label = getattr(paragraph, "layout_label", None)
             if before_abstract and _ABSTRACT_OR_INTRO_RE.match(raw):
                 before_abstract = False
-            if is_reference_heading(raw):
+            if is_reference_heading(raw) and label != "fallback_line":
                 in_references = True
                 continue
             if in_references and (

@@ -134,6 +134,16 @@ const python = join(staging, executable);
 run(uv, ['pip', 'install', '--python', python, '--break-system-packages', ...manifest.packages], {
   mirror: ['UV_DEFAULT_INDEX', manifest.mirrors.packages],
 });
+if (windows && manifest.windowsAccelerator) {
+  // Windows x64 drop-in GPU acceleration (NVIDIA/AMD/Intel DX12 via DirectML) with full built-in
+  // CPUExecutionProvider fallback. macOS keeps stock onnxruntime (CoreML + CPU) untouched.
+  run(uv, ['pip', 'uninstall', '--python', python, '--break-system-packages', 'onnxruntime']);
+  run(
+    uv,
+    ['pip', 'install', '--python', python, '--break-system-packages', manifest.windowsAccelerator],
+    { mirror: ['UV_DEFAULT_INDEX', manifest.mirrors.packages] },
+  );
+}
 // pdf2zh-next's web interface and the other translation services are never loaded.
 run(uv, ['pip', 'uninstall', '--python', python, '--break-system-packages', ...manifest.remove]);
 run(python, ['-I', '-c', manifest.imports.map((name) => `import ${name}`).join('; ')]);

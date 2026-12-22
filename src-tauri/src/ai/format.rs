@@ -131,15 +131,16 @@ pub(super) fn thinking_suppression_tiers(provider: Provider, model: &str) -> Vec
     if name.is_empty() {
         return vec![None];
     }
+    let leaf = name.rsplit('/').next().unwrap_or(&name);
     match provider {
         Provider::Openai => {
-            if name.starts_with("gpt-5.1")
-                || name.starts_with("gpt-5.2")
-                || name.starts_with("gpt-5.3")
-                || name.starts_with("gpt-5.4")
-                || name.starts_with("gpt-6")
-                || name.starts_with("gemini-3")
-                || (name.contains("gemini-2.5") && name.contains("flash"))
+            if leaf.starts_with("gpt-5.1")
+                || leaf.starts_with("gpt-5.2")
+                || leaf.starts_with("gpt-5.3")
+                || leaf.starts_with("gpt-5.4")
+                || leaf.starts_with("gpt-6")
+                || leaf.starts_with("gemini-3")
+                || (leaf.contains("gemini-2.5") && leaf.contains("flash"))
             {
                 vec![
                     Some(json!({"reasoning_effort": "none"})),
@@ -147,27 +148,54 @@ pub(super) fn thinking_suppression_tiers(provider: Provider, model: &str) -> Vec
                     Some(json!({"reasoning_effort": "low"})),
                     None,
                 ]
-            } else if name.starts_with("gpt-5") {
+            } else if leaf.starts_with("gpt-5") {
                 vec![
                     Some(json!({"reasoning_effort": "minimal"})),
                     Some(json!({"reasoning_effort": "low"})),
                     None,
                 ]
-            } else if name.starts_with("o1")
-                || name.starts_with("o3")
-                || name.starts_with("o4")
-                || name.starts_with("gemini-2.5")
+            } else if leaf.starts_with("o1")
+                || leaf.starts_with("o3")
+                || leaf.starts_with("o4")
+                || leaf.starts_with("gemini-2.5")
             {
                 vec![Some(json!({"reasoning_effort": "low"})), None]
-            } else if (name.contains("deepseek") && !name.contains("reasoner"))
-                || name.starts_with("glm-")
-                || name.starts_with("doubao-")
+            } else if leaf.starts_with("hy-mt")
+                || leaf.starts_with("gpt-4")
+                || leaf.starts_with("gpt-3.5")
+                || leaf.starts_with("claude")
+                || name.contains("deepseek-reasoner")
+                || leaf.starts_with("llama")
+                || leaf.starts_with("mistral")
+                || leaf.starts_with("mixtral")
             {
-                vec![Some(json!({"thinking": {"type": "disabled"}})), None]
-            } else if name.starts_with("qwen3") || name.starts_with("qwen-") {
-                vec![Some(json!({"enable_thinking": false})), None]
-            } else {
                 vec![None]
+            } else if leaf.starts_with("qwen3") || leaf.starts_with("qwen-") {
+                vec![
+                    Some(json!({"enable_thinking": false})),
+                    Some(json!({"thinking": {"type": "disabled"}})),
+                    None,
+                ]
+            } else if (name.contains("deepseek") && !name.contains("reasoner"))
+                || leaf.starts_with("glm-")
+                || leaf.starts_with("doubao-")
+                || leaf.starts_with("hy4")
+                || leaf.starts_with("hunyuan")
+                || leaf.starts_with("kimi")
+                || leaf.starts_with("minimax")
+                || leaf.starts_with("mimo")
+                || leaf.starts_with("step-")
+                || leaf.starts_with("th-")
+                || name.starts_with("tokenhub/")
+            {
+                vec![
+                    Some(json!({"thinking": {"type": "disabled"}})),
+                    Some(json!({"enable_thinking": false})),
+                    None,
+                ]
+            } else {
+                // Unknown custom/proxy alias: safely probe thinking=disabled with 400 fallback.
+                vec![Some(json!({"thinking": {"type": "disabled"}})), None]
             }
         }
         Provider::Gemini => {

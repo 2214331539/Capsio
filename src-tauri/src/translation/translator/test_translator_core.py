@@ -188,6 +188,34 @@ class FilterTests(unittest.TestCase):
         self.assertNotIn(id(p12.pdf_paragraph[9]), skipped)
         self.assertNotIn(id(p12.pdf_paragraph[10]), skipped)
 
+    def test_fallback_line_table_header_references_does_not_trigger_bib_mode(self):
+        # Timing_V38_ACL_Review.pdf Page 5: Table 1 has a `fallback_line` column header "References"
+        # followed by normal English prose below the table — must NOT enter bibliography skip mode!
+        p5 = SimpleNamespace(
+            page_number=4,
+            pdf_paragraph=[
+                SimpleNamespace(unicode="Table 1: Benchmark taxonomy.", layout_label="table_caption"),
+                SimpleNamespace(unicode="References", layout_label="fallback_line"),
+                SimpleNamespace(
+                    unicode="Smith et al. (2024) evaluate proactive timing under streaming protocols.",
+                    layout_label="plain text",
+                ),
+            ],
+        )
+        p9 = SimpleNamespace(
+            page_number=8,
+            pdf_paragraph=[
+                SimpleNamespace(unicode="References", layout_label="title"),
+                SimpleNamespace(
+                    unicode="John Doe and Jane Roe. Streaming agents. ACL, 2025.",
+                    layout_label="plain text",
+                ),
+            ],
+        )
+        skipped = core.collect_skipped_paragraph_ids(SimpleNamespace(page=[p5, p9]), "zh-CN")
+        self.assertNotIn(id(p5.pdf_paragraph[2]), skipped)
+        self.assertIn(id(p9.pdf_paragraph[1]), skipped)
+
 
 class BatchParsingTests(unittest.TestCase):
     def test_clean_json_array_and_wrappers(self):
@@ -383,8 +411,99 @@ class ConcurrencyAndThinkingTests(unittest.TestCase):
         self.assertEqual(core.thinking_options("deepseek-flash"), {"extra_body": {"thinking": {"type": "disabled"}}})
         self.assertEqual(core.thinking_options("qwen3-32b"), {"extra_body": {"enable_thinking": False}})
         self.assertEqual(core.thinking_options("gpt-5.2"), {"reasoning_effort": "none"})
+        # Domestic / TokenHub / custom proxy aliases must disable thinking with clean fallback tiers.
+        self.assertEqual(core.thinking_options("th-flash"), {"extra_body": {"thinking": {"type": "disabled"}}})
+        self.assertEqual(
+            core.thinking_options("tokenhub/hy4-flash"),
+            {"extra_body": {"thinking": {"type": "disabled"}}},
+        )
+        self.assertEqual(
+            core.thinking_options("kimi-k2.5"),
+            {"extra_body": {"thinking": {"type": "disabled"}}},
+        )
+        self.assertEqual(
+            core.thinking_options("custom-relay-model"),
+            {"extra_body": {"thinking": {"type": "disabled"}}},
+        )
+        # Non-thinking translation / classic families should send empty `{}` directly.
+        self.assertEqual(core.thinking_options("tokenhub/hy-mt2-plus"), {})
+        self.assertEqual(core.thinking_options("gpt-4o-mini"), {})
+        self.assertEqual(core.thinking_options("deepseek-reasoner"), {})
         self.assertIsNone(core.compute_batch_max_tokens(1000, "gpt-5.2"))
         self.assertEqual(core.compute_batch_max_tokens(1000, "deepseek-flash"), 3256)
+
+    def test_loopback_transport_and_context_leak_helpers(self):
+        self.assertTrue(core.is_loopback_url("http://127.0.0.1:18080/v1"))
+        self.assertTrue(core.is_loopback_url("http://localhost:8080/v1"))
+        self.assertTrue(core.is_loopback_url("http://[::1]:18080/v1"))
+        self.assertFalse(core.is_loopback_url("https://api.deepseek.com/v1"))
+        self.assertFalse(core.is_loopback_url(""))
+
+        class FakeConnectionError(Exception):
+            pass
+
+        self.assertTrue(core.is_transport_or_service_error(FakeConnectionError("Connection error.")))
+        self.assertTrue(core.is_transport_or_service_error(RuntimeError("Error code: 402 - quota")))
+        self.assertFalse(core.is_transport_or_service_error(ValueError("Expecting value: line 1")))
+
+        leaked = (
+            "## 上下文 / 提示 1. 全文中的第一个标题： Timing Benchmarks "
+            "2. 最近的标题是：1 Introduction\n\n1 引言"
+        )
+        self.assertEqual(core.strip_leaked_context_prefix(leaked), "1 引言")
+        clean = "1 引言"
+        self.assertEqual(core.strip_leaked_context_prefix(clean), "1 引言")
+
+    def test_select_layout_plan_cross_platform_and_fallbacks(self):
+        # Windows + DirectML available -> DmlExecutionProvider batch_size=1.
+        win_dml = core.select_layout_plan(
+            "win32", "AMD64", ["DmlExecutionProvider", "CPUExecutionProvider"], cpu_count=16
+        )
+        self.assertEqual(win_dml["provider"], "DmlExecutionProvider")
+        self.assertEqual(win_dml["batch_size"], 1)
+        self.assertEqual(win_dml["cpu_sessions"], 2)
+        self.assertEqual(win_dml["cpu_intra_threads"], 4)
+
+        # Windows + crash circuit breaker tripped -> tuned 2-session CPU.
+        win_disabled = core.select_layout_plan(
+            "win32",
+            "AMD64",
+            ["DmlExecutionProvider", "CPUExecutionProvider"],
+            cpu_count=16,
+            gpu_disabled=True,
+        )
+        self.assertEqual(win_disabled["provider"], "CPUExecutionProvider")
+        self.assertEqual(win_disabled["cpu_sessions"], 2)
+        self.assertEqual(win_disabled["batch_size"], 2)
+        self.assertEqual(win_disabled["reason"], "gpu_disabled")
+
+        # Windows override=cpu -> tuned CPU; 4-core laptop -> 1 session, intra=2, batch=4.
+        win_small = core.select_layout_plan(
+            "win32",
+            "AMD64",
+            ["DmlExecutionProvider", "CPUExecutionProvider"],
+            cpu_count=4,
+            device_override="cpu",
+        )
+        self.assertEqual(win_small["provider"], "CPUExecutionProvider")
+        self.assertEqual(win_small["cpu_sessions"], 1)
+        self.assertEqual(win_small["cpu_intra_threads"], 2)
+        self.assertEqual(win_small["batch_size"], 4)
+
+        # macOS Apple Silicon (arm64) + CoreML -> CoreMLExecutionProvider batch_size=1.
+        mac_arm = core.select_layout_plan(
+            "darwin", "arm64", ["CoreMLExecutionProvider", "CPUExecutionProvider"], cpu_count=10
+        )
+        self.assertEqual(mac_arm["provider"], "CoreMLExecutionProvider")
+        self.assertEqual(mac_arm["batch_size"], 1)
+
+        # macOS Intel (x86_64) even if CoreML listed -> safe tuned CPU.
+        mac_intel = core.select_layout_plan(
+            "darwin", "x86_64", ["CoreMLExecutionProvider", "CPUExecutionProvider"], cpu_count=8
+        )
+        self.assertEqual(mac_intel["provider"], "CPUExecutionProvider")
+        self.assertEqual(mac_intel["cpu_sessions"], 2)
+        self.assertEqual(mac_intel["reason"], "coreml_unavailable_or_intel")
 
     def test_classify_error_kind(self):
         self.assertEqual(core.classify_error_kind("anything", refused=True), "model")

@@ -238,6 +238,8 @@ function clock(at: Date) {
 function stageLabel(stage: string | undefined): string | null {
   const key = (stage ?? '').trim().toLowerCase();
   if (!key) return null;
+  if (key.includes('retrying connection')) return t('模型连接波动，正在重试…');
+  if (key.includes('retrying rate')) return t('请求限流，正在等待重试…');
   if (key.includes('retry')) return t('正在补译遗漏段落');
   if (
     key.includes('parse') ||

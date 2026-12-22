@@ -107,6 +107,7 @@ pub(super) fn run_engine(
     .into();
     // The installation stays untouched: settings, caches and compiled modules live here.
     let home = path(&base.join("home"));
+    let base_dir = path(base);
     let tmp = path(&base.join("tmp"));
     let pycache = path(&base.join("pycache"));
     let assets = path(assets);
@@ -126,6 +127,7 @@ pub(super) fn run_engine(
         ("TMPDIR", tmp.as_str()),
         ("PYTHONPYCACHEPREFIX", pycache.as_str()),
         ("CAPSIO_BABELDOC_ASSETS", assets.as_str()),
+        ("CAPSIO_TRANSLATOR_BASE", base_dir.as_str()),
         ("CAPSIO_TRANSLATE_OFFICIAL", official_flag),
         ("CAPSIO_PREVIEW_PAGES", preview_flag.as_str()),
         ("PDF2ZH_OPENAI_COMPATIBLE_API_KEY", key.as_str()),
@@ -261,6 +263,7 @@ pub(super) fn done_metrics(log: &Path) -> Option<String> {
         "skipped_document",
         "optimized",
         "layout_optimized",
+        "layout_provider",
         "babeldoc_version",
     ] {
         if let Some(val) = obj.get(key) {

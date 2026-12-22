@@ -28,6 +28,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import platform
 import random
 import re
 import shutil
@@ -59,6 +60,8 @@ from translator_core import (  # noqa: E402
     format_page_ranges,
     is_digital_native_pdf,
     is_document_already_target_language,
+    is_loopback_url,
+    is_transport_or_service_error,
     load_personal_glossary_from_dir,
     merge_fallback_line_boxes,
     needs_fallback_for_unchanged,
@@ -67,7 +70,9 @@ from translator_core import (  # noqa: E402
     parse_retry_after,
     personal_glossary_cache_salt,
     refusal,
+    select_layout_plan,
     split_prompt_messages,
+    strip_leaked_context_prefix,
     thinking_candidates,
 )
 
@@ -85,9 +90,11 @@ class _RunState:
         self.babeldoc_version = ""
         self.pipeline_optimized = False
         self.layout_optimized = False
+        self.layout_provider = "CPUExecutionProvider"
         self.prewarm_page_indices = []
         self.pending_prewarm = None
         self.pure_ref_pages = set()
+        self._last_retry_emit = 0.0
 
     def set_prewarm_targets(self, indices):
         with self.lock:
@@ -115,9 +122,43 @@ class _RunState:
             self.active_config = None
             self.failed_ids = set()
             self.unrecovered_failed = 0
+            self.translated_ok = 0
+            self.consecutive_transport_errors = 0
+            self.last_progress = 0.0
             self.requests = 0
             self.rate_limited = 0
             self.stats = {}
+
+    def set_progress(self, value: float):
+        with self.lock:
+            self.last_progress = float(value)
+
+    def get_progress(self) -> float:
+        with self.lock:
+            return float(self.last_progress)
+
+    def note_transport_success(self):
+        with self.lock:
+            self.consecutive_transport_errors = 0
+
+    def note_transport_failure(self, error, threshold=3) -> bool:
+        should_refuse = False
+        with self.lock:
+            self.consecutive_transport_errors += 1
+            if self.consecutive_transport_errors >= threshold and not self.refused:
+                should_refuse = True
+        if should_refuse:
+            self.mark_refused(f"模型服务连续连接失败：{error}")
+        return should_refuse
+
+    def emit_retry_status(self, stage: str):
+        now = time.monotonic()
+        with self.lock:
+            if now - self._last_retry_emit < 2.0:
+                return
+            self._last_retry_emit = now
+            val = self.last_progress
+        emit("progress", value=round(val, 2), stage=stage)
 
     def mark_refused(self, reason):
         config = None
@@ -364,10 +405,178 @@ def optimize_layout_engine():
 
         cls = doclayout.OnnxModel
         orig_init = cls.__init__
-        orig_handle_document = cls.handle_document
         orig_from_pretrained = cls.from_pretrained
         _singleton_lock = threading.Lock()
         _singleton_model = [None]
+        _gpu_log = logging.getLogger(__name__)
+
+        def _gpu_guard_paths():
+            base = os.environ.get("CAPSIO_TRANSLATOR_BASE")
+            if not base:
+                return None, None
+            folder = Path(base)
+            return folder / "gpu_probe.lock", folder / "gpu_disabled.json"
+
+        def _ort_fingerprint(provider: str = ""):
+            return {
+                "ort_version": str(getattr(onnxruntime, "__version__", "")),
+                "platform": sys.platform,
+                "arch": platform.machine(),
+                "provider": provider,
+            }
+
+        def _persist_gpu_disabled(provider: str, reason: str):
+            _, disabled_path = _gpu_guard_paths()
+            if disabled_path is None:
+                return
+            try:
+                disabled_path.parent.mkdir(parents=True, exist_ok=True)
+                payload = {
+                    **_ort_fingerprint(provider),
+                    "reason": reason,
+                    "timestamp": int(time.time()),
+                }
+                disabled_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            except Exception:
+                pass
+
+        def _check_gpu_circuit_breaker() -> bool:
+            """Detect native GPU driver crash from a previous run via sentinel lockfile."""
+            lock_path, disabled_path = _gpu_guard_paths()
+            ort_ver = str(getattr(onnxruntime, "__version__", ""))
+            cur_arch = platform.machine()
+            if lock_path is not None and lock_path.is_file():
+                prev_provider = ""
+                try:
+                    info = json.loads(lock_path.read_text(encoding="utf-8"))
+                    prev_provider = str(info.get("provider") or "")
+                except Exception:
+                    pass
+                _gpu_log.warning(
+                    "Detected leftover GPU probe lock (%s); disabling GPU acceleration for ORT %s",
+                    prev_provider or "unknown",
+                    ort_ver,
+                )
+                _persist_gpu_disabled(prev_provider, "previous_probe_crash")
+                try:
+                    lock_path.unlink(missing_ok=True)
+                except Exception:
+                    pass
+                return True
+            if disabled_path is not None and disabled_path.is_file():
+                try:
+                    data = json.loads(disabled_path.read_text(encoding="utf-8"))
+                    if (
+                        data.get("ort_version") == ort_ver
+                        and data.get("platform") == sys.platform
+                        and data.get("arch") == cur_arch
+                    ):
+                        return True
+                except Exception:
+                    pass
+            return False
+
+        def _build_cpu_sessions(model_path: str, plan: dict):
+            intra = max(1, int(plan.get("cpu_intra_threads") or 4))
+            count = max(1, int(plan.get("cpu_sessions") or 1))
+            sessions = []
+            for _ in range(count):
+                so = onnxruntime.SessionOptions()
+                so.intra_op_num_threads = intra
+                so.inter_op_num_threads = 1
+                so.graph_optimization_level = onnxruntime.GraphOptimizationLevel.ORT_ENABLE_ALL
+                try:
+                    so.add_session_config_entry("session.intra_op.allow_spinning", "0")
+                except Exception:
+                    pass
+                sessions.append(
+                    onnxruntime.InferenceSession(
+                        model_path,
+                        sess_options=so,
+                        providers=["CPUExecutionProvider"],
+                    )
+                )
+            return sessions
+
+        def _build_verified_gpu_session(model_path: str, provider: str):
+            """Initialize DirectML/CoreML session with crash-guard sentinel + 2-step warmup check."""
+            lock_path, _ = _gpu_guard_paths()
+            if lock_path is not None:
+                try:
+                    lock_path.parent.mkdir(parents=True, exist_ok=True)
+                    lock_path.write_text(
+                        json.dumps({**_ort_fingerprint(provider), "ts": int(time.time())}),
+                        encoding="utf-8",
+                    )
+                except Exception:
+                    pass
+            try:
+                so = onnxruntime.SessionOptions()
+                so.graph_optimization_level = onnxruntime.GraphOptimizationLevel.ORT_ENABLE_ALL
+                if provider == "DmlExecutionProvider":
+                    # DirectML requires sequential execution & mem_pattern disabled for DX12 stability.
+                    so.enable_mem_pattern = False
+                    so.execution_mode = onnxruntime.ExecutionMode.ORT_SEQUENTIAL
+                    sess = onnxruntime.InferenceSession(
+                        model_path,
+                        sess_options=so,
+                        providers=["DmlExecutionProvider", "CPUExecutionProvider"],
+                    )
+                elif provider == "CoreMLExecutionProvider":
+                    import onnx as _onnx
+
+                    model_proto = cls._make_static_model(_onnx.load(model_path), 1024)
+                    sess = onnxruntime.InferenceSession(
+                        model_proto.SerializeToString(),
+                        sess_options=so,
+                        providers=["CoreMLExecutionProvider", "CPUExecutionProvider"],
+                    )
+                else:
+                    raise RuntimeError(f"Unsupported GPU provider: {provider}")
+
+                active = sess.get_providers()
+                if provider not in active:
+                    raise RuntimeError(f"{provider} did not activate (active={active})")
+
+                # 2-step synthetic warmup: verifies shader compilation, finite output, and real GPU speed
+                # (rejects Microsoft Basic Render Driver / WARP software emulation in RDP/VMs).
+                dummy = np.zeros((1, 3, 1024, 1024), dtype=np.float32)
+                _ = sess.run(None, {"images": dummy})[0]
+                t0 = time.monotonic()
+                out = sess.run(None, {"images": dummy})[0]
+                infer_s = time.monotonic() - t0
+                if (
+                    not isinstance(out, np.ndarray)
+                    or out.ndim != 3
+                    or out.shape[0] != 1
+                    or out.shape[-1] < 6
+                    or not np.isfinite(out).all()
+                ):
+                    _persist_gpu_disabled(provider, "invalid_or_non_finite_output")
+                    raise RuntimeError(f"{provider} returned invalid/non-finite output")
+                if infer_s > 3.5:
+                    raise RuntimeError(
+                        f"{provider} steady-state latency {infer_s:.2f}s/page exceeds 3.5s threshold"
+                    )
+                _gpu_log.info("ONNX layout using %s (warmup=%.3fs/page)", provider, infer_s)
+                return sess
+            finally:
+                # Reaching finally means no native driver segfault occurred; clear the crash sentinel.
+                if lock_path is not None:
+                    try:
+                        lock_path.unlink(missing_ok=True)
+                    except Exception:
+                        pass
+
+        def _extract_model_metadata(sess, model_path: str):
+            meta = sess.get_modelmeta().custom_metadata_map or {}
+            if "stride" in meta and "names" in meta:
+                return ast.literal_eval(meta["stride"]), ast.literal_eval(meta["names"])
+            import onnx as _onnx
+
+            proto = _onnx.load(model_path)
+            raw_meta = {d.key: d.value for d in proto.metadata_props}
+            return ast.literal_eval(raw_meta["stride"]), ast.literal_eval(raw_meta["names"])
 
         @staticmethod
         def cached_from_pretrained():
@@ -384,21 +593,24 @@ def optimize_layout_engine():
             if not hasattr(self, "_capsio_layout_cond"):
                 self._capsio_layout_cond = threading.Condition()
 
-        def _infer_image_chunk(self, chunk_items, prep_pool):
-            target_imgsz = 1024
+        def _fallback_to_cpu_runtime(self, err):
+            """Hot-swap from GPU to tuned CPU sessions mid-run without failing the paper."""
+            _gpu_log.warning(
+                "ONNX %s runtime error (%s); hot-falling back to CPUExecutionProvider",
+                getattr(self, "_capsio_active_provider", "GPU"),
+                err,
+            )
+            plan = getattr(self, "_capsio_plan", None) or select_layout_plan(
+                sys.platform, platform.machine(), ["CPUExecutionProvider"], device_override="cpu"
+            )
+            cpu_sessions = _build_cpu_sessions(self.model_path, plan)
+            self._capsio_cpu_sessions = cpu_sessions
+            self.model = cpu_sessions[0]
+            self._capsio_active_provider = "CPUExecutionProvider"
+            self._capsio_batch_size = 2 if len(cpu_sessions) >= 2 else 4
+            _STATE.layout_provider = "CPUExecutionProvider"
 
-            def preprocess(image):
-                orig_h, orig_w = image.shape[:2]
-                pix = self.resize_and_pad_image(image, new_shape=target_imgsz)
-                chw = np.transpose(pix, (2, 0, 1)).astype(np.float32) * (1.0 / 255.0)
-                return chw, (orig_h, orig_w)
-
-            chunk_images = [img for _, img in chunk_items]
-            prepared = list(prep_pool.map(preprocess, chunk_images))
-            batch_input = np.stack([item[0] for item in prepared], axis=0)
-            new_h, new_w = batch_input.shape[2:]
-            batch_preds = self.model.run(None, {"images": batch_input})[0]
-
+        def _decode_batch_preds(self, chunk_items, prepared, batch_preds, new_h, new_w):
             results = []
             for idx, (page_num, img) in enumerate(chunk_items):
                 preds = batch_preds[idx]
@@ -413,40 +625,110 @@ def optimize_layout_engine():
                 results.append((page_num, img, YoloResult(boxes_data=preds, names=self._names)))
             return results
 
+        def _infer_image_chunk(self, chunk_items, prep_pool, session=None):
+            target_imgsz = 1024
+
+            def preprocess(image):
+                orig_h, orig_w = image.shape[:2]
+                pix = self.resize_and_pad_image(image, new_shape=target_imgsz)
+                chw = np.transpose(pix, (2, 0, 1)).astype(np.float32) * (1.0 / 255.0)
+                return chw, (orig_h, orig_w)
+
+            chunk_images = [img for _, img in chunk_items]
+            prepared = list(prep_pool.map(preprocess, chunk_images))
+
+            # Explicit CPU session passed (e.g. parallel 2-session CPU fan-out).
+            if session is not None or getattr(self, "_capsio_active_provider", "CPUExecutionProvider") == "CPUExecutionProvider":
+                batch_input = np.stack([item[0] for item in prepared], axis=0)
+                new_h, new_w = batch_input.shape[2:]
+                active_sess = session if session is not None else self.model
+                batch_preds = active_sess.run(None, {"images": batch_input})[0]
+                return _decode_batch_preds(self, chunk_items, prepared, batch_preds, new_h, new_w)
+
+            # GPU path (DirectML / CoreML): run strict static batch_size=1 under dedicated gpu lock
+            # with automatic mid-run hot-fallback to tuned CPU on any driver/VRAM failure.
+            gpu_lock = getattr(self, "_capsio_gpu_lock", self.lock)
+            results = []
+            for idx, (page_num, img) in enumerate(chunk_items):
+                chw, orig_shape = prepared[idx]
+                single_input = chw[np.newaxis, ...]
+                new_h, new_w = single_input.shape[2:]
+                with gpu_lock:
+                    if getattr(self, "_capsio_active_provider", "CPUExecutionProvider") == "CPUExecutionProvider":
+                        preds_batch = self.model.run(None, {"images": single_input})[0]
+                    else:
+                        try:
+                            preds_batch = self.model.run(None, {"images": single_input})[0]
+                            if not np.isfinite(preds_batch).all():
+                                raise RuntimeError("Non-finite GPU layout output")
+                        except Exception as gpu_err:
+                            _fallback_to_cpu_runtime(self, gpu_err)
+                            preds_batch = self.model.run(None, {"images": single_input})[0]
+                preds = preds_batch[0]
+                preds = preds[preds[..., 4] > 0.25]
+                if len(preds) > 0:
+                    preds = preds.copy()
+                    preds[..., :4] = self.scale_boxes((new_h, new_w), preds[..., :4], orig_shape)
+                results.append((page_num, img, YoloResult(boxes_data=preds, names=self._names)))
+            return results
+
         def fast_init(self, model_path: str):
-            available = onnxruntime.get_available_providers()
-            use_coreml = doclayout.os_name == "Darwin" and any(
-                re.match(r"coreml", p, re.IGNORECASE) for p in available
-            )
-            self._capsio_use_coreml = use_coreml
             _ensure_layout_cache(self)
-            if use_coreml:
-                orig_init(self, model_path)
-                self._capsio_use_coreml = True
-                _ensure_layout_cache(self)
-                return
-            providers = [p for p in available if re.match(r"cpu", p, re.IGNORECASE)]
-            if not providers:
-                orig_init(self, model_path)
-                _ensure_layout_cache(self)
-                return
-            try:
-                sess = onnxruntime.InferenceSession(model_path, providers=providers)
-                meta = sess.get_modelmeta().custom_metadata_map or {}
-                if "stride" not in meta or "names" not in meta:
-                    orig_init(self, model_path)
-                    _ensure_layout_cache(self)
+            available = onnxruntime.get_available_providers()
+            override = (os.environ.get("CAPSIO_LAYOUT_DEVICE") or "auto").strip().lower()
+            gpu_disabled = False if override in ("dml", "coreml") else _check_gpu_circuit_breaker()
+            plan = select_layout_plan(
+                sys.platform,
+                platform.machine(),
+                available,
+                cpu_count=os.cpu_count(),
+                device_override=override,
+                gpu_disabled=gpu_disabled,
+            )
+            self._capsio_plan = plan
+            self.model_path = model_path
+            self.lock = threading.Lock()
+            self._capsio_gpu_lock = threading.Lock()
+            self._capsio_cpu_sessions = []
+
+            if plan["provider"] in ("DmlExecutionProvider", "CoreMLExecutionProvider"):
+                try:
+                    gpu_sess = _build_verified_gpu_session(model_path, plan["provider"])
+                    self._stride, self._names = _extract_model_metadata(gpu_sess, model_path)
+                    self.model = gpu_sess
+                    self._capsio_active_provider = plan["provider"]
+                    self._capsio_batch_size = 1
+                    _STATE.layout_provider = plan["provider"]
                     return
-                self.model_path = model_path
-                self._stride = ast.literal_eval(meta["stride"])
-                self._names = ast.literal_eval(meta["names"])
-                self.model = sess
-                self.lock = threading.Lock()
-            except Exception as err:
-                logging.getLogger(__name__).warning(
-                    "Fast ONNX load fell back to original loader: %s", err
+                except Exception as err:
+                    _gpu_log.warning(
+                        "ONNX %s init/warmup failed (%s); falling back to tuned CPU",
+                        plan["provider"],
+                        err,
+                    )
+
+            try:
+                cpu_sessions = _build_cpu_sessions(model_path, plan)
+                self._stride, self._names = _extract_model_metadata(cpu_sessions[0], model_path)
+                self._capsio_cpu_sessions = cpu_sessions
+                self.model = cpu_sessions[0]
+                self._capsio_active_provider = "CPUExecutionProvider"
+                self._capsio_batch_size = 2 if len(cpu_sessions) >= 2 else 4
+                _STATE.layout_provider = "CPUExecutionProvider"
+                _gpu_log.info(
+                    "ONNX layout using CPUExecutionProvider (%dx sessions, intra=%d, batch=%d, reason=%s)",
+                    len(cpu_sessions),
+                    plan["cpu_intra_threads"],
+                    self._capsio_batch_size,
+                    plan["reason"],
                 )
+            except Exception as err:
+                _gpu_log.warning("Fast ONNX load fell back to original loader: %s", err)
                 orig_init(self, model_path)
+                self._capsio_active_provider = "CPUExecutionProvider"
+                self._capsio_cpu_sessions = [self.model]
+                self._capsio_batch_size = CPU_LAYOUT_BATCH_SIZE
+                _STATE.layout_provider = "CPUExecutionProvider"
                 _ensure_layout_cache(self)
 
         def fast_handle_document(self, pages, mupdf_doc, translate_config, save_debug_image):
@@ -456,7 +738,7 @@ def optimize_layout_engine():
             cond = self._capsio_layout_cond
 
             # Wait for any requested page currently being inferred by the preview-overlap prewarmer
-            # so OnnxModel.model.run stays strictly single-threaded and zero pages are duplicated.
+            # so zero pages are duplicated across threads.
             needed_nums = {p.page_number for p in pages}
             with cond:
                 while any(num in in_progress for num in needed_nums):
@@ -465,17 +747,60 @@ def optimize_layout_engine():
                 missing_pages = [p for p in pages if p.page_number not in cache]
 
             if missing_pages:
-                if getattr(self, "_capsio_use_coreml", False) or len(missing_pages) <= 1:
-                    for page, result in orig_handle_document(
-                        self, missing_pages, mupdf_doc, translate_config, save_debug_image
-                    ):
-                        with cond:
-                            cache[page.page_number] = result
-                else:
-                    with ThreadPoolExecutor(max_workers=CPU_LAYOUT_BATCH_SIZE) as prep_pool:
-                        for start in range(0, len(missing_pages), CPU_LAYOUT_BATCH_SIZE):
+                cpu_sessions = getattr(self, "_capsio_cpu_sessions", None) or []
+                use_parallel_cpu = (
+                    getattr(self, "_capsio_active_provider", "CPUExecutionProvider")
+                    == "CPUExecutionProvider"
+                    and len(cpu_sessions) >= 2
+                    and len(missing_pages) >= 4
+                )
+                step_size = (
+                    4
+                    if use_parallel_cpu
+                    else max(1, int(getattr(self, "_capsio_batch_size", CPU_LAYOUT_BATCH_SIZE)))
+                )
+                # On GPU (batch_size=1), render small 4-page micro-waves for clean preprocessing overlap.
+                render_wave = 4 if getattr(self, "_capsio_active_provider", "") != "CPUExecutionProvider" else step_size
+
+                with ThreadPoolExecutor(max_workers=4) as prep_pool:
+                    if use_parallel_cpu:
+                        with ThreadPoolExecutor(max_workers=2) as sess_pool:
+                            for start in range(0, len(missing_pages), render_wave):
+                                translate_config.raise_if_cancelled()
+                                wave_pages = missing_pages[start : start + render_wave]
+                                wave_items = []
+                                for page in wave_pages:
+                                    with self.lock:
+                                        pix = get_no_rotation_img(mupdf_doc[page.page_number])
+                                    image = (
+                                        np.frombuffer(pix.samples, np.uint8)
+                                        .reshape(pix.height, pix.width, 3)[:, :, ::-1]
+                                        .copy()
+                                    )
+                                    wave_items.append((page.page_number, image))
+                                mid = (len(wave_items) + 1) // 2
+                                left_items = wave_items[:mid]
+                                right_items = wave_items[mid:]
+                                futs = [
+                                    sess_pool.submit(
+                                        _infer_image_chunk, self, left_items, prep_pool, cpu_sessions[0]
+                                    )
+                                ]
+                                if right_items:
+                                    futs.append(
+                                        sess_pool.submit(
+                                            _infer_image_chunk, self, right_items, prep_pool, cpu_sessions[1]
+                                        )
+                                    )
+                                for fut in futs:
+                                    for page_num, img, result in fut.result():
+                                        save_debug_image(img, result, page_num + 1)
+                                        with cond:
+                                            cache[page_num] = result
+                    else:
+                        for start in range(0, len(missing_pages), render_wave):
                             translate_config.raise_if_cancelled()
-                            chunk_pages = missing_pages[start : start + CPU_LAYOUT_BATCH_SIZE]
+                            chunk_pages = missing_pages[start : start + render_wave]
                             # Keep all PyMuPDF reads strictly on the calling thread (fitz is not thread-safe).
                             chunk_items = []
                             for page in chunk_pages:
@@ -494,14 +819,10 @@ def optimize_layout_engine():
                                     cache[page_num] = result
 
             # During the 3-page preview pass, snapshot upcoming pages' RGB images on this thread
-            # (~0.15s total, 100% single-threaded PyMuPDF) so pure CPU ONNX can overlap with the
+            # (~0.15s total, 100% single-threaded PyMuPDF) so ONNX layout overlaps with the
             # preview pass's LLM network wait.
             prewarm_targets = _STATE.take_prewarm_targets()
-            if (
-                prewarm_targets
-                and not getattr(self, "_capsio_use_coreml", False)
-                and not getattr(translate_config, "debug", False)
-            ):
+            if prewarm_targets and not getattr(translate_config, "debug", False):
                 snapshots = []
                 doc_len = len(mupdf_doc)
                 with cond:
@@ -693,25 +1014,62 @@ def _start_pending_layout_prewarm():
 
     def _worker():
         try:
+            cpu_sessions = getattr(model, "_capsio_cpu_sessions", None) or []
+            use_parallel_cpu = (
+                getattr(model, "_capsio_active_provider", "CPUExecutionProvider")
+                == "CPUExecutionProvider"
+                and len(cpu_sessions) >= 2
+                and len(todo) >= 4
+            )
             with ThreadPoolExecutor(max_workers=CPU_LAYOUT_BATCH_SIZE) as prep_pool:
-                for start in range(0, len(todo), CPU_LAYOUT_BATCH_SIZE):
-                    with _STATE.lock:
-                        if _STATE.refused:
+                if use_parallel_cpu:
+                    with ThreadPoolExecutor(max_workers=2) as sess_pool:
+                        for start in range(0, len(todo), CPU_LAYOUT_BATCH_SIZE):
+                            with _STATE.lock:
+                                if _STATE.refused:
+                                    break
+                                active_cfg = _STATE.active_config
+                            try:
+                                translate_config.raise_if_cancelled()
+                                if active_cfg is not None:
+                                    active_cfg.raise_if_cancelled()
+                            except Exception:
+                                break
+                            chunk = todo[start : start + CPU_LAYOUT_BATCH_SIZE]
+                            mid = (len(chunk) + 1) // 2
+                            left, right = chunk[:mid], chunk[mid:]
+                            futs = [sess_pool.submit(infer_chunk, left, prep_pool, cpu_sessions[0])]
+                            if right:
+                                futs.append(
+                                    sess_pool.submit(infer_chunk, right, prep_pool, cpu_sessions[1])
+                                )
+                            results = []
+                            for fut in futs:
+                                results.extend(fut.result())
+                            with cond:
+                                for page_num, _img, result in results:
+                                    cache[page_num] = result
+                                    in_progress.discard(page_num)
+                                cond.notify_all()
+                else:
+                    for start in range(0, len(todo), CPU_LAYOUT_BATCH_SIZE):
+                        with _STATE.lock:
+                            if _STATE.refused:
+                                break
+                            active_cfg = _STATE.active_config
+                        try:
+                            translate_config.raise_if_cancelled()
+                            if active_cfg is not None:
+                                active_cfg.raise_if_cancelled()
+                        except Exception:
                             break
-                        active_cfg = _STATE.active_config
-                    try:
-                        translate_config.raise_if_cancelled()
-                        if active_cfg is not None:
-                            active_cfg.raise_if_cancelled()
-                    except Exception:
-                        break
-                    chunk = todo[start : start + CPU_LAYOUT_BATCH_SIZE]
-                    results = infer_chunk(chunk, prep_pool)
-                    with cond:
-                        for page_num, _img, result in results:
-                            cache[page_num] = result
-                            in_progress.discard(page_num)
-                        cond.notify_all()
+                        chunk = todo[start : start + CPU_LAYOUT_BATCH_SIZE]
+                        results = infer_chunk(chunk, prep_pool)
+                        with cond:
+                            for page_num, _img, result in results:
+                                cache[page_num] = result
+                                in_progress.discard(page_num)
+                            cond.notify_all()
         except Exception as err:
             logging.getLogger(__name__).warning("Background layout prewarm stopped (%s)", err)
         finally:
@@ -761,10 +1119,12 @@ def optimize_translation_pipeline():
     il_translator.PROMPT_TEMPLATE = Template(
         "${role_block}\n"
         "Rules: keep all tags (<style>, <b>, <code>...</code>) and placeholders ({v1}, %s, [[...]]) unchanged; "
-        "do not translate inside <code> or pure identifiers; translate human-readable text into ${lang_out}; "
-        "output ONLY the translated text without commentary."
+        "do not translate inside <code> or pure identifiers; translate ONLY the user message into ${lang_out}; "
+        "NEVER translate, repeat, or mention any context hints or glossary entries; "
+        "output ONLY the translated text without commentary.\n"
+        "${glossary_block}${context_block}"
         + SPLIT_MARK
-        + "${glossary_block}${context_block}${text_to_translate}"
+        + "${text_to_translate}"
     )
 
     cls = llm_only.ILTranslatorLLMOnly
@@ -903,7 +1263,21 @@ def optimize_translation_pipeline():
         )
         translated_text = getattr(primary["tracker"], "output", None)
         if translated_text:
+            cleaned_text = strip_leaked_context_prefix(translated_text)
+            if cleaned_text != translated_text:
+                translated_text = cleaned_text
+                try:
+                    paragraph.unicode = primary["orig_unicode"]
+                    self.il_translator.post_translate_paragraph(
+                        paragraph,
+                        primary["tracker"],
+                        primary["translate_input"],
+                        translated_text,
+                    )
+                except Exception:
+                    pass
             cache_set(self.translate_engine, primary["text"], translated_text)
+            _STATE.inc("translated_ok", len(group))
         else:
             with _STATE.lock:
                 logged_failed = debug_id in _STATE.failed_ids
@@ -980,6 +1354,7 @@ def optimize_translation_pipeline():
         max_tokens_cap = compute_batch_max_tokens(
             total_tokens, getattr(self.translate_engine, "model", "")
         )
+        transport_error = False
         try:
             rate_params = {
                 "paragraph_token_count": total_tokens,
@@ -999,7 +1374,13 @@ def optimize_translation_pipeline():
                 with lock:
                     stats["salvaged"] += salvaged
         except Exception as err:
-            logging.getLogger(__name__).warning("Batch translation error (%s); retrying items", err)
+            transport_error = is_transport_or_service_error(err)
+            logging.getLogger(__name__).warning(
+                "Batch translation %s error (%s); %s",
+                "transport" if transport_error else "parse",
+                err,
+                "deferring batch" if transport_error else "retrying items",
+            )
             for tr in trackers:
                 tr.set_error_message(str(err))
                 tr.set_fallback_to_translate()
@@ -1049,11 +1430,12 @@ def optimize_translation_pipeline():
                 with lock:
                     self.total_count += len(group)
                     self.ok_count += len(group)
+                _STATE.inc("translated_ok", len(group))
             else:
                 failed_groups.append(group)
 
         if not failed_groups:
-            return [], []
+            return [], [], []
 
         with _STATE.lock:
             refused_now = bool(_STATE.refused)
@@ -1061,7 +1443,15 @@ def optimize_translation_pipeline():
             with lock:
                 self.total_count += sum(len(g) for g in failed_groups)
                 self.fallback_count += sum(len(g) for g in failed_groups)
-            return [], []
+            return [], [], []
+
+        # On network/transport/service errors, NEVER explode a 20-paragraph batch into binary-split
+        # or N single-paragraph fallback calls; defer cleanly for batch-level Stage 4 retry.
+        if transport_error:
+            with lock:
+                self.total_count += sum(len(g) for g in failed_groups)
+                self.fallback_count += sum(len(g) for g in failed_groups)
+            return [], [], failed_groups
 
         # Binary-split retry for >= 4 failed items (up to 2 levels) instead of exploding into
         # N uncached single-paragraph fallback requests.
@@ -1073,13 +1463,13 @@ def optimize_translation_pipeline():
             for sub in (failed_groups[:mid], failed_groups[mid:]):
                 if sub:
                     sub_batches.append((sub, sum(g[0]["tokens"] for g in sub), split_depth + 1))
-            return sub_batches, []
+            return sub_batches, [], []
 
         for group in failed_groups:
             with lock:
                 self.total_count += len(group)
                 self.fallback_count += len(group)
-        return [], failed_groups
+        return [], failed_groups, []
 
     def run_batches(self, batches, pbar, first_title, stats, lock):
         """Execute batches -> binary-split retries -> single-paragraph fallbacks in clean waves."""
@@ -1111,9 +1501,12 @@ def optimize_translation_pipeline():
                     )
                 next_batches = []
                 for fut in futures:
-                    sub_batches, fallbacks = fut.result()
+                    sub_batches, fallbacks, deferred = fut.result()
                     next_batches.extend(sub_batches)
                     pending_fallbacks.extend(fallbacks)
+                    if deferred:
+                        with lock:
+                            failed_collector.extend(deferred)
                 pending_batches = next_batches
 
             if pending_fallbacks:
@@ -1245,6 +1638,7 @@ def optimize_translation_pipeline():
                             stats["cache_hits"] += 1
                             self.total_count += 1
                             self.ok_count += 1
+                            _STATE.inc("translated_ok", 1)
                             continue
                         except Exception:
                             paragraph.unicode = orig_unicode
@@ -1328,8 +1722,10 @@ def optimize_translation_pipeline():
 
 def patient_model_requests():
     """Shared concurrency gate, AIMD backoff, Retry-After support, KV-cache prompt split,
-    safe max_tokens cap with 400 fallback, and tiered reasoning suppression."""
+    bounded HTTP timeouts, loopback proxy bypass, transport circuit breaker, safe max_tokens cap
+    with 400 fallback, and tiered reasoning suppression."""
     try:
+        import httpx
         import openai
         from pdf2zh_next.translator.base_translator import BaseTranslator
         from pdf2zh_next.translator.translator_impl.openai import OpenAITranslator
@@ -1338,6 +1734,33 @@ def patient_model_requests():
 
     passing = (openai.APITimeoutError, openai.APIConnectionError, openai.InternalServerError)
     orig_base_translate = BaseTranslator.translate
+    orig_openai_init = OpenAITranslator.__init__
+
+    def hardened_openai_init(self, settings, rate_limiter):
+        orig_openai_init(self, settings, rate_limiter)
+        base_url = settings.translate_engine_settings.openai_base_url
+        api_key = settings.translate_engine_settings.openai_api_key
+        raw_timeout = float(self.timeout) if self.timeout else 60.0
+        read_timeout = max(15.0, min(raw_timeout, 120.0))
+        timeout = httpx.Timeout(connect=12.0, read=read_timeout, write=30.0, pool=15.0)
+        old_client = getattr(self, "client", None)
+        self.client = openai.OpenAI(
+            base_url=base_url,
+            api_key=api_key,
+            timeout=timeout,
+            max_retries=0,
+            http_client=httpx.Client(
+                trust_env=not is_loopback_url(base_url),
+                limits=httpx.Limits(max_connections=32, max_keepalive_connections=16),
+            ),
+        )
+        if old_client is not None:
+            try:
+                old_client.close()
+            except Exception:
+                pass
+
+    OpenAITranslator.__init__ = hardened_openai_init
 
     def skip_startup_probe(self, text, ignore_cache=False, rate_limit_params=None):
         if ignore_cache and text == "Hello" and self.translate_call_count == 0:
@@ -1364,7 +1787,7 @@ def patient_model_requests():
             call_options = {**effective_options, **injected} if injected else effective_options
             _STATE.inc("requests", 1)
             try:
-                return translator.client.chat.completions.create(
+                response = translator.client.chat.completions.create(
                     model=translator.model,
                     **call_options,
                     messages=messages,
@@ -1380,6 +1803,20 @@ def patient_model_requests():
                         translator._capsio_drop_max_tokens = True
                     continue
                 raise
+            # Detect reasoning-token exhaustion (content empty while reasoning_content filled):
+            # automatically advance thinking suppression tier so next syntax (e.g. enable_thinking) runs.
+            try:
+                msg = response.choices[0].message
+                content = (getattr(msg, "content", None) or "").strip()
+                reasoning = getattr(msg, "reasoning_content", None) or getattr(msg, "reasoning", None)
+                if not content and reasoning and tier + 1 < len(candidates):
+                    with tier_lock:
+                        if getattr(translator, "_capsio_thinking_tier", 0) == tier:
+                            translator._capsio_thinking_tier = tier + 1
+                    continue
+            except Exception:
+                pass
+            return response
 
     def prepare_options(self, rate_limit_params):
         options = self.options.copy()
@@ -1422,6 +1859,7 @@ def patient_model_requests():
                     # (never while sleeping during backoff).
                     with _CONCURRENCY_GATE:
                         result = call(self, text, rate_limit_params)
+                    _STATE.note_transport_success()
                     _CONCURRENCY_GATE.on_success()
                     return result
                 except Exception as error:
@@ -1430,16 +1868,23 @@ def patient_model_requests():
                         _STATE.mark_refused(reason)
                         raise
                     limited = isinstance(error, openai.RateLimitError)
+                    transient = isinstance(error, passing)
                     if limited:
                         _STATE.inc("rate_limited", 1)
                         _CONCURRENCY_GATE.on_rate_limit()
-                    if not (limited or isinstance(error, passing)) or tries >= (60 if limited else 8):
+                    max_tries = 20 if limited else 3
+                    if not (limited or transient) or tries >= max_tries:
+                        if transient:
+                            _STATE.note_transport_failure(error)
                         raise
+                    _STATE.emit_retry_status(
+                        "Retrying Rate Limit" if limited else "Retrying Connection"
+                    )
                     retry_after = parse_retry_after(error) if limited else None
                     if retry_after is not None:
                         sleep_s = retry_after + random.uniform(0.05, 0.35)
                     else:
-                        sleep_s = min(delay, 15.0 if limited else 60.0) + random.uniform(0.0, 0.25)
+                        sleep_s = min(delay, 15.0 if limited else 4.0) + random.uniform(0.0, 0.25)
                     time.sleep(sleep_s)
                     delay *= 2.0
 
@@ -1523,6 +1968,7 @@ async def translate_once(
                 if first:
                     raw_val = max(0.0, min(100.0, float(event.get("overall_progress") or 0)))
                     scaled = lo + (hi - lo) * (raw_val / 100.0)
+                    _STATE.set_progress(scaled)
                     emit("progress", value=round(scaled, 2), stage=stage)
             elif kind == "finish":
                 result = event.get("translate_result")
@@ -1537,6 +1983,12 @@ async def translate_once(
     finally:
         with _STATE.lock:
             _STATE.active_config = None
+        client = getattr(getattr(config, "translator", None), "client", None)
+        if client is not None and hasattr(client, "close"):
+            try:
+                client.close()
+            except Exception:
+                pass
     raise RuntimeError("翻译意外结束。")
 
 
@@ -1706,6 +2158,8 @@ async def translate():
             total_usage[key] += int(preview_usage.get(key) or 0)
         with _STATE.lock:
             refused = _STATE.refused
+            preview_failed = _STATE.unrecovered_failed
+            preview_ok = _STATE.translated_ok
             total_requests += _STATE.requests
             total_rate_limited += _STATE.rate_limited
             for k, v in _STATE.stats.items():
@@ -1713,7 +2167,16 @@ async def translate():
         if refused:
             emit("error", kind="model", message=refused)
             return 1
-        if preview_path and Path(preview_path).is_file():
+        preview_broken = preview_failed > 0 and (
+            preview_ok == 0 or (preview_failed / max(1, preview_ok + preview_failed)) > 0.25
+        )
+        if preview_broken:
+            logging.getLogger(__name__).warning(
+                "Skipping degraded preview PDF (ok=%d, failed=%d); continuing full pass",
+                preview_ok,
+                preview_failed,
+            )
+        elif preview_path and Path(preview_path).is_file():
             preview_s = round(time.monotonic() - _PROCESS_STARTED, 2)
             emit(
                 "preview",
@@ -1767,6 +2230,7 @@ async def translate():
                 "ref_pages_skipped": len(pure_ref_pages),
                 "optimized": _STATE.pipeline_optimized,
                 "layout_optimized": _STATE.layout_optimized,
+                "layout_provider": _STATE.layout_provider,
                 "babeldoc_version": _STATE.babeldoc_version,
                 **total_usage,
                 **total_stats,
