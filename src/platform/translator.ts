@@ -18,12 +18,6 @@ export type TranslationStatus = {
    *  again at midnight; `quota` and `plan` are the account's; `model` and `account` point
    *  to the configured translation model. */
   pause?: 'daily' | 'quota' | 'plan' | 'model' | 'busy' | 'account' | 'network' | 'other';
-  /** True when a local first-pages preview PDF is already readable while full translation finishes. */
-  previewReady?: boolean;
-  /** Number of leading pages translated in the fast preview. */
-  previewPages?: number;
-  /** Total pages of the paper. */
-  totalPages?: number;
 };
 export type TranslationEvent = {
   projectId: string;

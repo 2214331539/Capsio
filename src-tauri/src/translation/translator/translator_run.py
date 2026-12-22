@@ -91,30 +91,8 @@ class _RunState:
         self.pipeline_optimized = False
         self.layout_optimized = False
         self.layout_provider = "CPUExecutionProvider"
-        self.prewarm_page_indices = []
-        self.pending_prewarm = None
         self.pure_ref_pages = set()
         self._last_retry_emit = 0.0
-
-    def set_prewarm_targets(self, indices):
-        with self.lock:
-            self.prewarm_page_indices = list(indices or [])
-
-    def take_prewarm_targets(self):
-        with self.lock:
-            targets = self.prewarm_page_indices
-            self.prewarm_page_indices = []
-            return targets
-
-    def set_pending_prewarm(self, payload):
-        with self.lock:
-            self.pending_prewarm = payload
-
-    def take_pending_prewarm(self):
-        with self.lock:
-            payload = self.pending_prewarm
-            self.pending_prewarm = None
-            return payload
 
     def reset(self):
         with self.lock:
@@ -588,10 +566,6 @@ def optimize_layout_engine():
         def _ensure_layout_cache(self):
             if not hasattr(self, "_capsio_layout_cache"):
                 self._capsio_layout_cache = {}
-            if not hasattr(self, "_capsio_layout_in_progress"):
-                self._capsio_layout_in_progress = set()
-            if not hasattr(self, "_capsio_layout_cond"):
-                self._capsio_layout_cond = threading.Condition()
 
         def _fallback_to_cpu_runtime(self, err):
             """Hot-swap from GPU to tuned CPU sessions mid-run without failing the paper."""
@@ -734,17 +708,7 @@ def optimize_layout_engine():
         def fast_handle_document(self, pages, mupdf_doc, translate_config, save_debug_image):
             _ensure_layout_cache(self)
             cache = self._capsio_layout_cache
-            in_progress = self._capsio_layout_in_progress
-            cond = self._capsio_layout_cond
-
-            # Wait for any requested page currently being inferred by the preview-overlap prewarmer
-            # so zero pages are duplicated across threads.
-            needed_nums = {p.page_number for p in pages}
-            with cond:
-                while any(num in in_progress for num in needed_nums):
-                    cond.wait(timeout=0.25)
-                    translate_config.raise_if_cancelled()
-                missing_pages = [p for p in pages if p.page_number not in cache]
+            missing_pages = [p for p in pages if p.page_number not in cache]
 
             if missing_pages:
                 cpu_sessions = getattr(self, "_capsio_cpu_sessions", None) or []
@@ -795,8 +759,7 @@ def optimize_layout_engine():
                                 for fut in futs:
                                     for page_num, img, result in fut.result():
                                         save_debug_image(img, result, page_num + 1)
-                                        with cond:
-                                            cache[page_num] = result
+                                        cache[page_num] = result
                     else:
                         for start in range(0, len(missing_pages), render_wave):
                             translate_config.raise_if_cancelled()
@@ -815,32 +778,7 @@ def optimize_layout_engine():
 
                             for page_num, img, result in _infer_image_chunk(self, chunk_items, prep_pool):
                                 save_debug_image(img, result, page_num + 1)
-                                with cond:
-                                    cache[page_num] = result
-
-            # During the 3-page preview pass, snapshot upcoming pages' RGB images on this thread
-            # (~0.15s total, 100% single-threaded PyMuPDF) so ONNX layout overlaps with the
-            # preview pass's LLM network wait.
-            prewarm_targets = _STATE.take_prewarm_targets()
-            if prewarm_targets and not getattr(translate_config, "debug", False):
-                snapshots = []
-                doc_len = len(mupdf_doc)
-                with cond:
-                    pending_nums = [
-                        idx for idx in prewarm_targets if 0 <= idx < doc_len and idx not in cache and idx not in in_progress
-                    ]
-                for p_idx in pending_nums:
-                    translate_config.raise_if_cancelled()
-                    with self.lock:
-                        pix = get_no_rotation_img(mupdf_doc[p_idx])
-                    image = (
-                        np.frombuffer(pix.samples, np.uint8)
-                        .reshape(pix.height, pix.width, 3)[:, :, ::-1]
-                        .copy()
-                    )
-                    snapshots.append((p_idx, image))
-                if snapshots:
-                    _STATE.set_pending_prewarm((self, snapshots, translate_config))
+                                cache[page_num] = result
 
             for page in pages:
                 translate_config.raise_if_cancelled()
@@ -987,99 +925,6 @@ def optimize_layout_engine():
     except Exception as err:
         logging.getLogger(__name__).warning("Layout engine optimization failed: %s", err)
         _STATE.layout_optimized = False
-
-
-def _start_pending_layout_prewarm():
-    """Run pure CPU ONNX layout inference for upcoming pages while preview LLM calls wait on I/O.
-
-    Touch zero PyMuPDF objects in this thread (images were snapshotted on the main thread).
-    """
-    payload = _STATE.take_pending_prewarm()
-    if not payload:
-        return
-    model, snapshots, translate_config = payload
-    cache = getattr(model, "_capsio_layout_cache", None)
-    in_progress = getattr(model, "_capsio_layout_in_progress", None)
-    cond = getattr(model, "_capsio_layout_cond", None)
-    infer_chunk = getattr(model, "_capsio_infer_chunk", None)
-    if cache is None or in_progress is None or cond is None or infer_chunk is None:
-        return
-
-    with cond:
-        todo = [(idx, img) for idx, img in snapshots if idx not in cache and idx not in in_progress]
-        if not todo:
-            return
-        todo_nums = {idx for idx, _ in todo}
-        in_progress.update(todo_nums)
-
-    def _worker():
-        try:
-            cpu_sessions = getattr(model, "_capsio_cpu_sessions", None) or []
-            use_parallel_cpu = (
-                getattr(model, "_capsio_active_provider", "CPUExecutionProvider")
-                == "CPUExecutionProvider"
-                and len(cpu_sessions) >= 2
-                and len(todo) >= 4
-            )
-            with ThreadPoolExecutor(max_workers=CPU_LAYOUT_BATCH_SIZE) as prep_pool:
-                if use_parallel_cpu:
-                    with ThreadPoolExecutor(max_workers=2) as sess_pool:
-                        for start in range(0, len(todo), CPU_LAYOUT_BATCH_SIZE):
-                            with _STATE.lock:
-                                if _STATE.refused:
-                                    break
-                                active_cfg = _STATE.active_config
-                            try:
-                                translate_config.raise_if_cancelled()
-                                if active_cfg is not None:
-                                    active_cfg.raise_if_cancelled()
-                            except Exception:
-                                break
-                            chunk = todo[start : start + CPU_LAYOUT_BATCH_SIZE]
-                            mid = (len(chunk) + 1) // 2
-                            left, right = chunk[:mid], chunk[mid:]
-                            futs = [sess_pool.submit(infer_chunk, left, prep_pool, cpu_sessions[0])]
-                            if right:
-                                futs.append(
-                                    sess_pool.submit(infer_chunk, right, prep_pool, cpu_sessions[1])
-                                )
-                            results = []
-                            for fut in futs:
-                                results.extend(fut.result())
-                            with cond:
-                                for page_num, _img, result in results:
-                                    cache[page_num] = result
-                                    in_progress.discard(page_num)
-                                cond.notify_all()
-                else:
-                    for start in range(0, len(todo), CPU_LAYOUT_BATCH_SIZE):
-                        with _STATE.lock:
-                            if _STATE.refused:
-                                break
-                            active_cfg = _STATE.active_config
-                        try:
-                            translate_config.raise_if_cancelled()
-                            if active_cfg is not None:
-                                active_cfg.raise_if_cancelled()
-                        except Exception:
-                            break
-                        chunk = todo[start : start + CPU_LAYOUT_BATCH_SIZE]
-                        results = infer_chunk(chunk, prep_pool)
-                        with cond:
-                            for page_num, _img, result in results:
-                                cache[page_num] = result
-                                in_progress.discard(page_num)
-                            cond.notify_all()
-        except Exception as err:
-            logging.getLogger(__name__).warning("Background layout prewarm stopped (%s)", err)
-        finally:
-            with cond:
-                for idx in todo_nums:
-                    in_progress.discard(idx)
-                cond.notify_all()
-
-    thread = threading.Thread(target=_worker, name="capsio-layout-prewarm", daemon=True)
-    thread.start()
 
 
 def optimize_translation_pipeline():
@@ -1673,9 +1518,6 @@ def optimize_translation_pipeline():
             )
 
             # Stage 3: Execute batches concurrently (larger batches first to minimize tail latency).
-            # While LLM requests wait on network I/O during the 3-page preview pass, overlap pure
-            # CPU ONNX layout inference for upcoming pages in the background (zero PyMuPDF calls).
-            _start_pending_layout_prewarm()
             failed_groups = run_batches(self, batches, pbar, first_title, stats, lock)
 
             # Stage 4: In-process recovery of failed paragraphs BEFORE typesetting (avoids full re-parse/ONNX).
@@ -1936,7 +1778,6 @@ async def translate_once(
     source: Path,
     first: bool,
     stage_times: dict,
-    progress_scale=(0.0, 100.0),
 ):
     """Run BabelDOC directly in-process (no redundant Windows multiprocessing.Process spawn)."""
     from babeldoc.format.pdf.high_level import async_translate as babeldoc_translate
@@ -1947,7 +1788,6 @@ async def translate_once(
     with _STATE.lock:
         _STATE.active_config = config
 
-    lo, hi = progress_scale
     stage_started = {}
     try:
         async for event in babeldoc_translate(config):
@@ -1967,9 +1807,8 @@ async def translate_once(
             if kind in ("progress_start", "progress_update", "progress_end"):
                 if first:
                     raw_val = max(0.0, min(100.0, float(event.get("overall_progress") or 0)))
-                    scaled = lo + (hi - lo) * (raw_val / 100.0)
-                    _STATE.set_progress(scaled)
-                    emit("progress", value=round(scaled, 2), stage=stage)
+                    _STATE.set_progress(raw_val)
+                    emit("progress", value=round(raw_val, 2), stage=stage)
             elif kind == "finish":
                 result = event.get("translate_result")
                 path = getattr(result, "mono_pdf_path", None) or getattr(
@@ -2120,72 +1959,6 @@ async def translate():
     total_stats = {}
     total_requests = 0
     total_rate_limited = 0
-    preview_s = None
-    full_progress_scale = (0.0, 100.0)
-
-    # Fast First-N-Pages Preview for user-opened papers (zero extra ONNX / zero extra tokens:
-    # layout results stay in OnnxModel._capsio_layout_cache and translations stay in SQLite cache).
-    try:
-        preview_pages = max(0, int(os.environ.get("CAPSIO_PREVIEW_PAGES", "0") or "0"))
-    except ValueError:
-        preview_pages = 0
-    if preview_pages > 0 and len(active_pages) >= preview_pages + 3:
-        preview_subset = active_pages[:preview_pages]
-        # Pre-warm up to 12 upcoming active pages on CPU while preview LLM requests wait on network.
-        prewarm_indices = [p - 1 for p in active_pages[preview_pages : preview_pages + 12]]
-        preview_out = Path(settings.translation.output) / "preview"
-        preview_out.mkdir(parents=True, exist_ok=True)
-        preview_settings = settings.model_copy(deep=True)
-        preview_settings.pdf.pages = format_page_ranges(preview_subset)
-        preview_settings.translation.output = str(preview_out)
-        _STATE.reset()
-        _STATE.set_prewarm_targets(prewarm_indices)
-        try:
-            preview_path, preview_usage = await translate_once(
-                preview_settings,
-                source,
-                first=True,
-                stage_times=stage_times,
-                progress_scale=(0.0, 35.0),
-            )
-        except Exception as err:
-            preview_path, preview_usage = None, {}
-            logging.getLogger(__name__).warning("Fast preview pass skipped (%s); continuing full pass", err)
-        finally:
-            _STATE.set_prewarm_targets([])
-            _STATE.set_pending_prewarm(None)
-        for key in total_usage:
-            total_usage[key] += int(preview_usage.get(key) or 0)
-        with _STATE.lock:
-            refused = _STATE.refused
-            preview_failed = _STATE.unrecovered_failed
-            preview_ok = _STATE.translated_ok
-            total_requests += _STATE.requests
-            total_rate_limited += _STATE.rate_limited
-            for k, v in _STATE.stats.items():
-                total_stats[k] = total_stats.get(k, 0) + v
-        if refused:
-            emit("error", kind="model", message=refused)
-            return 1
-        preview_broken = preview_failed > 0 and (
-            preview_ok == 0 or (preview_failed / max(1, preview_ok + preview_failed)) > 0.25
-        )
-        if preview_broken:
-            logging.getLogger(__name__).warning(
-                "Skipping degraded preview PDF (ok=%d, failed=%d); continuing full pass",
-                preview_ok,
-                preview_failed,
-            )
-        elif preview_path and Path(preview_path).is_file():
-            preview_s = round(time.monotonic() - _PROCESS_STARTED, 2)
-            emit(
-                "preview",
-                path=preview_path,
-                pages=len(preview_subset),
-                total_pages=total_pages,
-                preview_s=preview_s,
-            )
-            full_progress_scale = (35.0, 100.0)
 
     for attempt in range(PASSES):
         _STATE.reset()
@@ -2196,7 +1969,6 @@ async def translate():
                 source,
                 attempt == 0,
                 stage_times,
-                progress_scale=full_progress_scale,
             )
         except Exception as error:
             path, usage, error_obj = None, {}, error
@@ -2235,8 +2007,6 @@ async def translate():
                 **total_usage,
                 **total_stats,
             }
-            if preview_s is not None:
-                metrics["preview_s"] = preview_s
             emit("done", path=path, untranslated=failed, metrics=metrics)
             return 0
         emit("progress", value=99.0, stage="Retry")

@@ -4369,10 +4369,6 @@
     "重新翻译这篇论文？同一模型下已译段落会复用本地缓存，仅补译遗漏部分；若需换风格或重译全文，可先在「设置 → 翻译」切换翻译模型。",
     "Translate this paper again? Under the same model, already-translated paragraphs reuse local cache so only missing parts spend credits. Switch the translation model in Settings → Translation to retranslate from scratch."
   ],
-  "前 {pages} 页已就绪，正在后台翻译其余页面 {progress}%": [
-    "前 {pages} 页已就绪，正在后台翻译其余页面 {progress}%",
-    "First {pages} pages ready · translating remaining pages {progress}%"
-  ],
   "写入参考文献文件失败，请检查文件状态后重试。": [
     "写入参考文献文件失败，请检查文件状态后重试。",
     "Failed to write the bibliography file. Check the file status and try again."

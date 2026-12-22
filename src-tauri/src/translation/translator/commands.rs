@@ -120,7 +120,7 @@ pub async fn translation_retranslate<R: tauri::Runtime>(
     Ok(status_of(&app, &target, &fingerprint))
 }
 
-/// The translated PDF's bytes (full translation, or local first-pages preview while translating).
+/// The translated PDF's bytes.
 #[tauri::command]
 pub async fn translation_pdf<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -130,22 +130,11 @@ pub async fn translation_pdf<R: tauri::Runtime>(
 ) -> Result<tauri::ipc::Response, String> {
     trusted(&view)?;
     let service = app.state::<LibraryState>().service.clone();
-    let preview = paths(&app, &project_id, &paper_id)
-        .ok()
-        .map(|(_, _, fp)| preview_path(&base(&app), &fp));
-    crate::ipc::blocking(
-        move || match service.translation_bytes(&project_id, &paper_id) {
-            Ok(bytes) => Ok(tauri::ipc::Response::new(bytes)),
-            Err(err) => {
-                if let Some(preview_file) = preview.filter(|p| p.is_file()) {
-                    if let Ok(bytes) = std::fs::read(&preview_file) {
-                        return Ok(tauri::ipc::Response::new(bytes));
-                    }
-                }
-                Err(err)
-            }
-        },
-    )
+    crate::ipc::blocking(move || {
+        service
+            .translation_bytes(&project_id, &paper_id)
+            .map(tauri::ipc::Response::new)
+    })
     .await
 }
 

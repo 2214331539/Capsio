@@ -37,8 +37,7 @@ fn write_script_if_changed(path: &Path, content: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Translates `job.source` into `job.target` with the bundled engine, reporting 0–100, stage,
-/// and optional fast first-pages preview events.
+/// Translates `job.source` into `job.target` with the bundled engine, reporting 0–100 and stage.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run_engine(
     python: &Path,
@@ -47,9 +46,7 @@ pub(super) fn run_engine(
     job: &Job,
     model: &Model,
     stop: &AtomicBool,
-    preview_pages: u32,
     progress: impl Fn(f64, Option<String>),
-    on_preview: impl Fn(u32, u32),
 ) -> Result<(), RunError> {
     let work = base.join("work").join(&job.fingerprint);
     let _ = std::fs::remove_dir_all(&work);
@@ -112,7 +109,6 @@ pub(super) fn run_engine(
     let pycache = path(&base.join("pycache"));
     let assets = path(assets);
     let official_flag = if model.official { "1" } else { "0" };
-    let preview_flag = preview_pages.to_string();
     let translation_data = base
         .parent()
         .map(|parent| parent.join("translation"))
@@ -129,7 +125,6 @@ pub(super) fn run_engine(
         ("CAPSIO_BABELDOC_ASSETS", assets.as_str()),
         ("CAPSIO_TRANSLATOR_BASE", base_dir.as_str()),
         ("CAPSIO_TRANSLATE_OFFICIAL", official_flag),
-        ("CAPSIO_PREVIEW_PAGES", preview_flag.as_str()),
         ("PDF2ZH_OPENAI_COMPATIBLE_API_KEY", key.as_str()),
         ("PYTHONNOUSERSITE", "1"),
         ("PYTHONUTF8", "1"),
@@ -152,25 +147,13 @@ pub(super) fn run_engine(
     let log = work.join("run.log");
     let reader = Mutex::new(EventReader::default());
     let last = Mutex::new((-1.0f64, Option::<String>::None));
-    let preview_sent = Mutex::new(false);
     let code =
         crate::platform::local_process::run_logged(python, &args, &work, &env, &log, stop, || {
-            let (latest_progress, pending_preview) = {
+            let latest_progress = {
                 let mut state = reader.lock().unwrap_or_else(|e| e.into_inner());
                 state.poll(&log);
-                (state.progress.clone(), state.preview.take())
+                state.progress.clone()
             };
-            if let Some(preview) = pending_preview {
-                let mut sent = preview_sent.lock().unwrap_or_else(|e| e.into_inner());
-                if !*sent {
-                    let src = PathBuf::from(&preview.path);
-                    let dst = preview_path(base, &job.fingerprint);
-                    if src.is_file() && copy_atomic(&src, &dst).is_ok() {
-                        *sent = true;
-                        on_preview(preview.pages, preview.total_pages);
-                    }
-                }
-            }
             if let Some((value, stage)) = latest_progress {
                 let mut seen = last.lock().unwrap_or_else(|e| e.into_inner());
                 if (value - seen.0).abs() >= 1.0 || stage != seen.1 {
@@ -212,7 +195,6 @@ pub(super) fn run_engine(
                     ),
                 );
             }
-            let _ = std::fs::remove_file(preview_path(base, &job.fingerprint));
             let _ = std::fs::remove_dir_all(&work);
             Ok(())
         }
@@ -241,7 +223,6 @@ pub(super) fn done_metrics(log: &Path) -> Option<String> {
     let mut parts = Vec::new();
     for key in [
         "elapsed_s",
-        "preview_s",
         "startup_s",
         "layout_s",
         "translate_s",
@@ -284,13 +265,6 @@ pub(super) fn untranslated(log: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct PreviewEvent {
-    pub(super) path: String,
-    pub(super) pages: u32,
-    pub(super) total_pages: u32,
-}
-
 pub(super) type ProgressEvent = (f64, Option<String>);
 #[cfg(test)]
 pub(super) type RunEvents = (Option<ProgressEvent>, Option<Result<String, RunError>>);
@@ -302,7 +276,6 @@ pub(super) struct EventReader {
     offset: u64,
     carry: String,
     pub(super) progress: Option<ProgressEvent>,
-    pub(super) preview: Option<PreviewEvent>,
     pub(super) end: Option<Result<String, RunError>>,
 }
 
@@ -366,17 +339,6 @@ impl EventReader {
                         .filter(|s| !s.is_empty())
                         .map(str::to_string);
                     self.progress = Some((value, stage));
-                }
-            }
-            Some("preview") => {
-                if let Some(path) = event["path"].as_str().filter(|p| !p.is_empty()) {
-                    let pages = event["pages"].as_u64().unwrap_or(3) as u32;
-                    let total_pages = event["total_pages"].as_u64().unwrap_or(pages as u64) as u32;
-                    self.preview = Some(PreviewEvent {
-                        path: path.to_string(),
-                        pages,
-                        total_pages,
-                    });
                 }
             }
             Some("done") => {

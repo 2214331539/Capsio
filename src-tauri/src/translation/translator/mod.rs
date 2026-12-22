@@ -74,13 +74,6 @@ pub struct Status {
     /// Paused: what stopped it (see [`Pause`]), so the pane can offer the way out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pause: Option<&'static str>,
-    /// True when a local first-pages preview PDF is already readable while full translation finishes.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    preview_ready: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    preview_pages: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    total_pages: Option<u32>,
 }
 
 impl Status {
@@ -93,9 +86,6 @@ impl Status {
             pause: None,
             reason: None,
             resume_in: None,
-            preview_ready: None,
-            preview_pages: None,
-            total_pages: None,
         }
     }
     fn translating(progress: f64, stage: Option<String>) -> Self {
@@ -103,19 +93,6 @@ impl Status {
             stage,
             ..Self::new("translating", progress)
         }
-    }
-    fn translating_with_preview(
-        progress: f64,
-        stage: Option<String>,
-        preview: Option<(u32, u32)>,
-    ) -> Self {
-        let mut status = Self::translating(progress, stage);
-        if let Some((pages, total)) = preview {
-            status.preview_ready = Some(true);
-            status.preview_pages = Some(pages);
-            status.total_pages = Some(total);
-        }
-        status
     }
     fn paused(pause: &Pause, resume_in: Duration) -> Self {
         Self {
@@ -184,7 +161,6 @@ struct RunningJob {
     job: Job,
     progress: f64,
     stage: Option<String>,
-    preview: Option<(u32, u32)>,
     stop: Arc<AtomicBool>,
 }
 
@@ -522,21 +498,12 @@ pub(crate) fn refresh_model<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     wake(app);
 }
 
-fn notify<R: tauri::Runtime>(app: &tauri::AppHandle<R>, job: &Job, mut status: Status) {
+fn notify<R: tauri::Runtime>(app: &tauri::AppHandle<R>, job: &Job, status: Status) {
     if let Ok(mut inner) = app.state::<TranslatorState>().inner.lock() {
         if let Some(running) = inner.running.as_mut() {
             if running.job.fingerprint == job.fingerprint {
                 running.progress = status.progress;
                 running.stage = status.stage.clone();
-                if let (Some(pages), Some(total)) = (status.preview_pages, status.total_pages) {
-                    running.preview = Some((pages, total));
-                } else if status.state == "translating" {
-                    if let Some((pages, total)) = running.preview {
-                        status.preview_ready = Some(true);
-                        status.preview_pages = Some(pages);
-                        status.total_pages = Some(total);
-                    }
-                }
             }
         }
     }
@@ -901,7 +868,6 @@ fn work<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
                         job: job.clone(),
                         progress: 0.0,
                         stage: None,
-                        preview: None,
                         stop: stop.clone(),
                     });
                     Some((job, stop))
@@ -932,9 +898,8 @@ fn work<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
         if !skip {
             // Mark the claim as running before the work starts.
             wake(&app);
-            let preview_pages = if wanted { 3 } else { 0 };
             let outcome = match model(&app) {
-                Ok(model) => translate(&app, &job, &model, &stop, preview_pages),
+                Ok(model) => translate(&app, &job, &model, &stop),
                 Err(message) => {
                     log(&base(&app), &format!("model: {message}"));
                     Err(Failure::Model(message))
@@ -952,7 +917,6 @@ fn work<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
 fn settle<R: tauri::Runtime>(app: &tauri::AppHandle<R>, job: &Job, outcome: Result<(), Failure>) {
     let translator = app.state::<TranslatorState>();
     let base_dir = base(app);
-    let _ = std::fs::remove_file(preview_path(&base_dir, &job.fingerprint));
     let set_aside = replaced(&base_dir, &job.fingerprint);
     match outcome {
         Ok(()) => {
@@ -1023,7 +987,6 @@ fn translate<R: tauri::Runtime>(
     job: &Job,
     model: &Model,
     stop: &AtomicBool,
-    preview_pages: u32,
 ) -> Result<(), Failure> {
     let base = base(app);
     let engine = engine(app).ok_or_else(|| Failure::Model("翻译组件缺失。".into()))?;
@@ -1036,13 +999,6 @@ fn translate<R: tauri::Runtime>(
     notify(app, job, Status::new("translating", 0.0));
     let mut active_model = model.clone();
     let emit_progress = |value, stage| notify(app, job, Status::translating(value, stage));
-    let emit_preview = |pages, total| {
-        notify(
-            app,
-            job,
-            Status::translating_with_preview(35.0, None, Some((pages, total))),
-        )
-    };
     let mut result = run_engine(
         &dir.join(&engine.executable),
         &dir.join("assets"),
@@ -1050,9 +1006,7 @@ fn translate<R: tauri::Runtime>(
         job,
         &active_model,
         stop,
-        preview_pages,
         emit_progress,
-        emit_preview,
     );
     if stop.load(Ordering::SeqCst) {
         return Err(Failure::Stopped);
@@ -1086,9 +1040,7 @@ fn translate<R: tauri::Runtime>(
                         job,
                         &active_model,
                         stop,
-                        preview_pages,
                         emit_progress,
-                        emit_preview,
                     );
                     if stop.load(Ordering::SeqCst) {
                         return Err(Failure::Stopped);
@@ -1147,11 +1099,7 @@ fn status(state: &TranslatorState, target: &Path, fingerprint: &str, failures: u
         .as_ref()
         .filter(|r| r.job.fingerprint == fingerprint)
     {
-        return Status::translating_with_preview(
-            running.progress,
-            running.stage.clone(),
-            running.preview,
-        );
+        return Status::translating(running.progress, running.stage.clone());
     }
     let queued = inner
         .queue
@@ -1177,11 +1125,6 @@ fn status(state: &TranslatorState, target: &Path, fingerprint: &str, failures: u
         // Not in the queue yet, or another device is translating it.
         None => Status::new("waiting", 0.0),
     }
-}
-
-/// Where a local first-pages preview PDF is stored (strictly outside synced `.scientify/translations`).
-pub(super) fn preview_path(base: &Path, fingerprint: &str) -> PathBuf {
-    base.join("previews").join(format!("{fingerprint}.pdf"))
 }
 
 /// Where a translation being redone waits, on this device only, until the new one is done.
@@ -1346,7 +1289,6 @@ mod tests {
                 job: job("a"),
                 progress: 40.0,
                 stage: None,
-                preview: None,
                 stop: Arc::new(AtomicBool::new(false)),
             });
             inner.queue = VecDeque::from([job("b"), job("c")]);
@@ -1486,9 +1428,7 @@ mod tests {
             &job,
             &model,
             &AtomicBool::new(false),
-            3,
             |value, stage| println!("progress {value:.0} {:?}", stage),
-            |pages, total| println!("preview ready: {pages}/{total}"),
         )
         .unwrap();
         println!(
@@ -1549,21 +1489,6 @@ mod tests {
                 Some("paper".into())
             )))
         );
-        let mut prev = EventReader::default();
-        std::fs::write(
-            &log,
-            "{\"type\": \"preview\", \"path\": \"C:/w/preview.pdf\", \"pages\": 3, \"total_pages\": 10}\n",
-        )
-        .unwrap();
-        prev.poll(&log);
-        assert_eq!(
-            prev.preview,
-            Some(PreviewEvent {
-                path: "C:/w/preview.pdf".into(),
-                pages: 3,
-                total_pages: 10,
-            })
-        );
     }
 
     #[test]
@@ -1580,7 +1505,6 @@ mod tests {
             job: make("bg"),
             progress: 25.0,
             stage: None,
-            preview: None,
             stop: bg_stop.clone(),
         });
         inner.queue.push_back(make("a"));
