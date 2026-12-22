@@ -24,11 +24,15 @@ const QUICK_PROMPTS = [
 
 export function MobileAssistant({
   paper,
+  paperContext,
+  currentPage,
   embedded = false,
   initialPrompt = null,
   onSaveToNote,
 }: {
   paper?: MobilePaper | null;
+  paperContext?: string;
+  currentPage?: number;
   embedded?: boolean;
   initialPrompt?: { id: number; text: string; autoSend?: boolean } | null;
   onSaveToNote?: (markdown: string) => Promise<void>;
@@ -98,12 +102,17 @@ export function MobileAssistant({
     setSending(true);
 
     try {
+      const excerpt = paperContext?.trim();
       const systemContext = paper
         ? `你是 Capsio 学术伴读助手。用户正在移动端阅读论文《${paper.title}》` +
           (paper.authors.length ? `（作者：${paper.authors.slice(0, 5).join(', ')}）` : '') +
           (paper.venue ? `，发表于 ${paper.venue}` : '') +
           (paper.year ? `（${paper.year}）` : '') +
-          `。请用简洁清晰的中文回答，公式使用标准 LaTeX 语法。`
+          (currentPage ? `，当前位于第 ${currentPage} 页` : '') +
+          `。请用简洁清晰的中文回答，公式使用标准 LaTeX 语法。` +
+          (excerpt
+            ? `\n\n以下是从该论文 PDF 提取的实际正文节选（含首页与当前阅读页），请严格依据正文回答，未提及的内容请明确说明：\n\n${excerpt}`
+            : '')
         : `你是 Capsio 科研助手，当前项目为「${activeProject?.name ?? '研究工作区'}」。请用简洁清晰的中文回答，公式使用标准 LaTeX 语法。`;
 
       const messages: MobileChatMessage[] = [

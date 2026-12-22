@@ -25,14 +25,12 @@ import {
   takePdfSpot,
   type PdfSpot,
 } from './pdf-sync';
-import {
-  clearTextLayerHighlights,
-  findInPdf,
-  highlightTextLayer,
-  type PdfFindMatch,
-} from './pdf-find';
 import { PdfFindBar } from './PdfFindBar';
+import { PdfCaptureBar, type CapturedShot } from './PdfCaptureBar';
 import { PdfRegionCapture } from './PdfRegionCapture';
+import { QuickTranslatePopover } from './QuickTranslatePopover';
+import { useJumpHistory, type JumpSpot } from './useJumpHistory';
+import { usePdfFind } from './usePdfFind';
 import {
   PdfQuickTools,
   PdfToolbar,
@@ -145,13 +143,15 @@ export default function PdfReader({
     const savedTint = readStorage(storageKeys.readerTint);
     return savedTint === 'sepia' || savedTint === 'dark' ? savedTint : 'default';
   });
-  const [findOpen, setFindOpen] = useState(false);
-  const [findQuery, setFindQuery] = useState('');
-  const [findMatches, setFindMatches] = useState<PdfFindMatch[]>([]);
-  const [findIndex, setFindIndex] = useState(0);
-  const [findSearching, setFindSearching] = useState(false);
   const [capturing, setCapturing] = useState(false);
+  const [capturedShot, setCapturedShot] = useState<CapturedShot | null>(null);
+  const [quickTranslate, setQuickTranslate] = useState<{
+    text: string;
+    page: number;
+    box: DOMRect;
+  } | null>(null);
   const [barQuiet, setBarQuiet] = useState(false);
+  const history = useJumpHistory();
   const suppressSyncUntil = useRef(0);
   const syncFrame = useRef<number | null>(null);
   const readerRoot = useRef<HTMLDivElement>(null);
@@ -242,9 +242,39 @@ export default function PdfReader({
     // PDF.js to finish rasterizing the new resolution.
     restore(texts.current.has(current.current.page));
   }, [zoom, width, restore]);
-  function navigate(number: number) {
+  function jumpToSpot(spot: JumpSpot) {
+    ++navigationTicket.current;
+    if (!document) return;
+    const clamped = Math.max(1, Math.min(document.numPages, spot.page));
+    pendingScroll.current = { ...position.current, page: clamped, top: spot.top, left: spot.left };
+    position.current = { ...pendingScroll.current };
+    setPage(clamped);
+    requestAnimationFrame(() => restore(texts.current.has(clamped)));
+  }
+  function goBack() {
+    const target = history.stepBack({
+      page: position.current.page,
+      top: position.current.top,
+      left: position.current.left,
+    });
+    if (target) jumpToSpot(target);
+  }
+  function goForward() {
+    const target = history.stepForward({
+      page: position.current.page,
+      top: position.current.top,
+      left: position.current.left,
+    });
+    if (target) jumpToSpot(target);
+  }
+  function navigate(number: number, recordHistory = true) {
     ++navigationTicket.current;
     if (!document || number < 1 || number > document.numPages || !Number.isInteger(number)) return;
+    if (recordHistory)
+      history.record(
+        { page: position.current.page, top: position.current.top, left: position.current.left },
+        number,
+      );
     pendingScroll.current = { ...position.current, page: number, top: 0, left: 0 };
     position.current = { ...pendingScroll.current };
     setPage(number);
@@ -259,6 +289,10 @@ export default function PdfReader({
       pageNumber > document.numPages
     )
       return;
+    history.record(
+      { page: position.current.page, top: position.current.top, left: position.current.left },
+      pageNumber,
+    );
     try {
       const pdfPage = await document.getPage(pageNumber);
       if (ticket !== navigationTicket.current) return;
@@ -315,7 +349,7 @@ export default function PdfReader({
   }
   const changeZoom = useCallback((value: number, anchor = { x: 0, y: 0 }) => {
     const source = pendingScroll.current ?? position.current;
-    const next = Math.round(Math.max(0.5, Math.min(2, value)) * 1000) / 1000;
+    const next = Math.round(Math.max(0.5, Math.min(3.5, value)) * 1000) / 1000;
     if (next === source.zoom) return;
     ++navigationTicket.current;
     const ratio = next / source.zoom;
@@ -353,6 +387,17 @@ export default function PdfReader({
       }),
     [paperId],
   );
+  const findNavigate = useCallback((target: number) => navigateRef.current(target), []);
+  const find = usePdfFind({
+    document,
+    pagesRef: pages,
+    textsRef: texts,
+    currentPageRef: current,
+    page,
+    visible,
+    navigate: findNavigate,
+  });
+  const setFindOpen = find.setOpen;
   useEffect(
     () =>
       on('capsio-pdf-find', (target) => {
@@ -360,7 +405,7 @@ export default function PdfReader({
         setBarQuiet(false);
         setFindOpen(true);
       }),
-    [assetId, document],
+    [assetId, document, setFindOpen],
   );
   // A place asked for from the other version: scroll to it and mark it for a moment.
   const [spot, setSpot] = useState<(PdfSpot & { at: number }) | null>(null);
@@ -414,74 +459,6 @@ export default function PdfReader({
     },
     [],
   );
-  // In-document full-text search across all PDF pages (Ctrl/Cmd+F when reader is focused).
-  useEffect(() => {
-    if (!findOpen || !document) {
-      setFindMatches([]);
-      setFindIndex(0);
-      setFindSearching(false);
-      clearTextLayerHighlights(pages.current);
-      return;
-    }
-    const needle = findQuery.trim();
-    if (!needle) {
-      setFindMatches([]);
-      setFindIndex(0);
-      setFindSearching(false);
-      clearTextLayerHighlights(pages.current);
-      return;
-    }
-    const controller = new AbortController();
-    setFindSearching(true);
-    const timer = window.setTimeout(() => {
-      void findInPdf(document, needle, texts.current, controller.signal).then((matches) => {
-        if (controller.signal.aborted) return;
-        setFindMatches(matches);
-        setFindSearching(false);
-        const onCurrent = matches.findIndex((m) => m.page >= current.current.page);
-        const nextIdx = onCurrent >= 0 ? onCurrent : 0;
-        setFindIndex(nextIdx);
-        if (matches[nextIdx] && matches[nextIdx].page !== current.current.page)
-          navigateRef.current(matches[nextIdx].page);
-      });
-    }, 120);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [document, findOpen, findQuery]);
-  const applyFindHighlights = useCallback(() => {
-    const host = pages.current;
-    if (!host) return;
-    if (!findOpen || !findQuery.trim()) {
-      clearTextLayerHighlights(host);
-      return;
-    }
-    const active = findMatches[findIndex];
-    let focusedMark: HTMLElement | null = null;
-    for (const pageNode of host.querySelectorAll<HTMLElement>('[data-pdf-page]')) {
-      const num = Number(pageNode.dataset.pdfPage);
-      const layer = pageNode.querySelector<HTMLElement>('.textLayer');
-      if (!layer) continue;
-      const mark = highlightTextLayer(
-        layer,
-        findQuery,
-        active && active.page === num ? active.occurrenceOnPage : null,
-      );
-      if (mark) focusedMark = mark;
-    }
-    focusedMark?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }, [findIndex, findMatches, findOpen, findQuery]);
-  useEffect(() => {
-    applyFindHighlights();
-  }, [applyFindHighlights, page, visible]);
-  function stepFind(delta: number) {
-    if (!findMatches.length) return;
-    const nextIdx = (findIndex + delta + findMatches.length) % findMatches.length;
-    setFindIndex(nextIdx);
-    const target = findMatches[nextIdx];
-    if (target && target.page !== current.current.page) navigate(target.page);
-  }
   function cycleTint() {
     const next = TINT_ORDER[(TINT_ORDER.indexOf(tint) + 1) % TINT_ORDER.length];
     setTint(next);
@@ -597,40 +574,53 @@ export default function PdfReader({
     },
     [],
   );
+  const publishContext = useCallback(
+    (pageNumber: number, text?: string, selectedText?: string) => {
+      onContextRef.current({
+        projectId,
+        workspace: 'literature',
+        title,
+        resourceId: paperId,
+        page: pageNumber,
+        text: text || undefined,
+        selection: selectedText || undefined,
+      });
+    },
+    [paperId, projectId, title],
+  );
+  const askSelection = useCallback(
+    (prompt?: string) => {
+      if (!picked) return;
+      const quote = picked.text
+        .split('\n')
+        .map((line) => `> ${line}`)
+        .join('\n');
+      const tail = prompt ? `${prompt}` : '';
+      emit('capsio-assistant-ask', {
+        scope: projectId,
+        draft: `${quote}\n> —— ${title}，${t('第 {page} 页', { page: picked.page })}\n\n${tail}`,
+      });
+      setPicked(null);
+    },
+    [picked, projectId, title],
+  );
   // Restore scroll offset & refresh AI context immediately when a kept-alive tab becomes active again.
   const wasActive = useRef(active);
   useLayoutEffect(() => {
     if (active && !wasActive.current) {
       pendingScroll.current = { ...position.current };
       restore(true);
-      const text = texts.current.get(current.current.page) ?? '';
-      onContextRef.current({
-        projectId,
-        workspace: 'literature',
-        title,
-        resourceId: paperId,
-        page: current.current.page,
-        text: text || undefined,
-      });
+      publishContext(current.current.page, texts.current.get(current.current.page) ?? '');
     }
     wasActive.current = active;
-  }, [active, paperId, projectId, restore, title]);
+  }, [active, publishContext, restore]);
   useEffect(() => {
     setSelection('');
     const text = texts.current.get(page) ?? '';
     setPageText(text);
-    if (activeRef.current) {
-      onContextRef.current({
-        projectId,
-        workspace: 'literature',
-        title,
-        resourceId: paperId,
-        page,
-        text: text || undefined,
-      });
-    }
+    if (activeRef.current) publishContext(page, text);
     writeStorage(storageKeys.readerPage(assetId), String(page));
-  }, [page, projectId, paperId, title, assetId]);
+  }, [page, assetId, publishContext]);
   useEffect(() => {
     if (!document) return;
     restore(texts.current.has(current.current.page));
@@ -655,19 +645,11 @@ export default function PdfReader({
   }, [document, mode, restore]);
   function ready(number: number, text: string) {
     texts.current.set(number, text);
-    if (findOpen && findQuery.trim()) requestAnimationFrame(applyFindHighlights);
+    if (find.open && find.query.trim()) requestAnimationFrame(find.applyHighlights);
     if (number !== current.current.page) return;
     setPageText(text);
     restore(true);
-    if (!activeRef.current) return;
-    onContextRef.current({
-      projectId,
-      workspace: 'literature',
-      title,
-      resourceId: paperId,
-      page: number,
-      text,
-    });
+    if (activeRef.current) publishContext(number, text);
   }
   const controls = (
     <PdfToolbar
@@ -680,6 +662,10 @@ export default function PdfReader({
       hasRecord={!!record}
       listOpen={listOpen}
       annotationCount={annotations.length}
+      canGoBack={history.canGoBack}
+      canGoForward={history.canGoForward}
+      onGoBack={goBack}
+      onGoForward={goForward}
       onNavigate={navigate}
       onToggleMode={toggleMode}
       onChangeZoom={changeZoom}
@@ -692,14 +678,22 @@ export default function PdfReader({
       ref={readerRoot}
       className={`panel-stack pdf-reader${compact ? ' pdf-reader-compact' : ''}`}
       data-tint={tint === 'default' ? undefined : tint}
-      data-toolbar-quiet={compact && barQuiet && !findOpen && !capturing ? 'true' : undefined}
+      data-toolbar-quiet={compact && barQuiet && !find.open && !capturing ? 'true' : undefined}
       onKeyDown={(event) => {
         if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
           if (!document) return;
           event.preventDefault();
           event.stopPropagation();
           setBarQuiet(false);
-          setFindOpen(true);
+          find.setOpen(true);
+        } else if (event.altKey && !event.ctrlKey && !event.metaKey && event.key === 'ArrowLeft') {
+          if (!history.canGoBack) return;
+          event.preventDefault();
+          goBack();
+        } else if (event.altKey && !event.ctrlKey && !event.metaKey && event.key === 'ArrowRight') {
+          if (!history.canGoForward) return;
+          event.preventDefault();
+          goForward();
         }
       }}
       onPointerMove={
@@ -718,12 +712,12 @@ export default function PdfReader({
         </div>
       )}
       <div className="pdf-reader-body">
-        {!findOpen && !capturing && document ? (
+        {!find.open && !capturing && document ? (
           <PdfQuickTools
             tint={tint}
             onOpenFind={() => {
               setBarQuiet(false);
-              setFindOpen(true);
+              find.setOpen(true);
             }}
             onStartCapture={() => {
               setBarQuiet(false);
@@ -733,40 +727,36 @@ export default function PdfReader({
             onCycleTint={cycleTint}
           />
         ) : null}
-        {findOpen ? (
+        {find.open ? (
           <PdfFindBar
-            query={findQuery}
-            total={findMatches.length}
-            index={findIndex}
-            searching={findSearching}
-            onQueryChange={setFindQuery}
-            onPrev={() => stepFind(-1)}
-            onNext={() => stepFind(1)}
-            onClose={() => {
-              setFindOpen(false);
-              setFindQuery('');
-            }}
+            query={find.query}
+            total={find.matches.length}
+            index={find.index}
+            searching={find.searching}
+            onQueryChange={find.setQuery}
+            onPrev={() => find.step(-1)}
+            onNext={() => find.step(1)}
+            onClose={find.close}
           />
         ) : null}
         {capturing ? (
           <PdfRegionCapture
             scrollRef={scroll}
             onCancel={() => setCapturing(false)}
-            onCapture={({ page: capturedPage, base64 }) => {
+            onCapture={(shot) => {
               setCapturing(false);
-              emit('capsio-assistant-ask', {
-                scope: projectId,
-                draft: `${t('请结合论文上下文解读这张截图（{title}，第 {page} 页）：', { title, page: capturedPage })}\n`,
-                attachments: [
-                  {
-                    name: `${title.replace(/\.pdf$/i, '')}-p${capturedPage}.png`,
-                    mimeType: 'image/png',
-                    data: base64,
-                  },
-                ],
-              });
-              toast(t('已截取第 {page} 页区域并添加到 AI 助手', { page: capturedPage }));
+              setCapturedShot(shot);
             }}
+          />
+        ) : null}
+        {capturedShot ? (
+          <PdfCaptureBar
+            shot={capturedShot}
+            projectId={projectId}
+            paperId={paperId}
+            title={title}
+            readOnly={readOnly}
+            onClose={() => setCapturedShot(null)}
           />
         ) : null}
         {document ? (
@@ -870,15 +860,7 @@ export default function PdfReader({
                           }
                         : null,
                     );
-                    onContextRef.current({
-                      projectId,
-                      workspace: 'literature',
-                      title,
-                      resourceId: paperId,
-                      page,
-                      text,
-                      selection: value || undefined,
-                    });
+                    publishContext(page, text, value || undefined);
                   }}
                 />
               ))}
@@ -906,6 +888,11 @@ export default function PdfReader({
               requestAnimationFrame(show);
             }}
             onDelete={canAnnotate ? (annotation) => remove(annotation.id) : undefined}
+            onExportNotes={
+              !readOnly
+                ? (markdown) => emit('capsio-append-paper-note', { projectId, paperId, markdown })
+                : undefined
+            }
           />
         ) : null}
       </div>
@@ -920,28 +907,12 @@ export default function PdfReader({
             void navigator.clipboard?.writeText(picked.text);
             setPicked(null);
           }}
-          onAsk={() => {
-            const quote = picked.text
-              .split('\n')
-              .map((line) => `> ${line}`)
-              .join('\n');
-            emit('capsio-assistant-ask', {
-              scope: projectId,
-              draft: `${quote}\n> —— ${title}，${t('第 {page} 页', { page: picked.page })}\n\n`,
-            });
+          onTranslate={() => {
+            setQuickTranslate({ text: picked.text, page: picked.page, box: picked.box });
             setPicked(null);
           }}
-          onExplain={() => {
-            const quote = picked.text
-              .split('\n')
-              .map((line) => `> ${line}`)
-              .join('\n');
-            emit('capsio-assistant-ask', {
-              scope: projectId,
-              draft: `${quote}\n> —— ${title}，${t('第 {page} 页', { page: picked.page })}\n\n${t('请通俗清晰地解释这段内容的核心思路与公式含义。')}`,
-            });
-            setPicked(null);
-          }}
+          onAsk={() => askSelection()}
+          onExplain={() => askSelection(t('请通俗清晰地解释这段内容的核心思路与公式含义。'))}
           onQuote={
             onQuote && !readOnly
               ? () => {
@@ -966,6 +937,18 @@ export default function PdfReader({
               : undefined
           }
           onClose={() => setPicked(null)}
+        />
+      ) : null}
+      {quickTranslate ? (
+        <QuickTranslatePopover
+          source={quickTranslate.text}
+          page={quickTranslate.page}
+          box={quickTranslate.box}
+          projectId={projectId}
+          paperId={paperId}
+          title={title}
+          readOnly={readOnly}
+          onClose={() => setQuickTranslate(null)}
         />
       ) : null}
       {opened && annotations.some((a) => a.id === opened.id) ? (

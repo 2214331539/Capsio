@@ -359,7 +359,7 @@ it('zooms with Ctrl + wheel, preserves the reading anchor and leaves ordinary sc
   await act(async () => {
     for (let i = 0; i < 20; i++) fireEvent.wheel(scroll, { ctrlKey: true, deltaY: -100 });
   });
-  await waitFor(() => expect(screen.getByText('200%')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('350%')).toBeTruthy());
   await act(async () => {
     for (let i = 0; i < 20; i++) fireEvent.wheel(scroll, { ctrlKey: true, deltaY: 100 });
   });

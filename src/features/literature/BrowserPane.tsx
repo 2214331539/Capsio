@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, ExternalLink, RotateCw, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookmarkPlus,
+  ExternalLink,
+  LoaderCircle,
+  RotateCw,
+  X,
+} from 'lucide-react';
 import { Button, Input } from '../../components/primitives';
+import { toast } from '../../components/feedback';
+import { errorMessage } from '../../domain/errors';
 import {
   browserCommand,
   browserEvents,
@@ -8,23 +18,34 @@ import {
   DEFAULT_BROWSER_URL,
   type BrowserTab,
 } from '../../platform/browser-pane';
+import { requestProjectSync } from '../../platform/collaboration';
+import type { LibraryBackend } from '../../platform/library';
 import { t, translateError } from '../../i18n';
 import { useActiveView } from '../../components/workspace/ViewTransition';
 
 export function BrowserPane({
   id,
   initialUrl,
+  projectId,
+  folder = '',
+  library,
+  readOnly = false,
   onChanged,
 }: {
   id: string;
   initialUrl?: string;
+  projectId?: string;
+  folder?: string;
+  library?: LibraryBackend;
+  readOnly?: boolean;
   onChanged: (tab: BrowserTab) => void;
 }) {
   const viewActive = useActiveView();
   const [tab, setTab] = useState<BrowserTab | null>(null),
     // The home page is a placeholder until the real address arrives.
     [address, setAddress] = useState(initialUrl ?? ''),
-    [error, setError] = useState('');
+    [error, setError] = useState(''),
+    [saving, setSaving] = useState(false);
   const canvas = useRef<HTMLDivElement>(null),
     callback = useRef(onChanged);
   const editing = useRef(false);
@@ -134,6 +155,27 @@ export function BrowserPane({
       setError(String(e));
     }
   }
+  const activeUrl = (tab?.url || address).trim();
+  const canSaveToLibrary =
+    !readOnly && !!projectId && !!library?.importSource && /^https?:\/\//i.test(activeUrl);
+  async function saveCurrentPage() {
+    if (!canSaveToLibrary || !projectId || !library?.importSource || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      const result = await library.importSource(projectId, folder, activeUrl);
+      requestProjectSync(projectId);
+      toast(
+        result.duplicate
+          ? t('该论文已在文献库中：《{title}》', { title: result.title })
+          : t('已存入文献库：《{title}》', { title: result.title }),
+      );
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setSaving(false);
+    }
+  }
   return (
     <div className="browser-pane">
       <form
@@ -194,6 +236,22 @@ export function BrowserPane({
           onChange={(e) => setAddress(e.target.value)}
         />
         <Button type="submit">{t('打开')}</Button>
+        {!readOnly && projectId && library?.importSource ? (
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={!canSaveToLibrary || saving}
+            tooltip={t('解析当前页面或 PDF 链接并存入文献库')}
+            onClick={() => void saveCurrentPage()}
+          >
+            {saving ? (
+              <LoaderCircle size={14} className="sf-ai-spinner" />
+            ) : (
+              <BookmarkPlus size={14} />
+            )}
+            {saving ? t('正在存入…') : t('存入文献库')}
+          </Button>
+        ) : null}
         <Button
           type="button"
           variant="ghost"

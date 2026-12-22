@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import {
   Copy,
+  Languages,
   LocateFixed,
   MessageSquarePlus,
   NotebookPen,
@@ -9,7 +10,8 @@ import {
   Trash2,
   Underline,
 } from 'lucide-react';
-import { Button, Textarea } from '../components/primitives';
+import { Button, Input, Textarea } from '../components/primitives';
+import { toast } from '../components/feedback';
 import { Mascot } from '../components/ai/Mascot';
 import { t } from '../i18n';
 import { motion, reducedMotion } from '../platform/motion';
@@ -94,6 +96,7 @@ export function SelectionToolbar({
   onUnderline,
   onComment,
   onCopy,
+  onTranslate,
   onAsk,
   onExplain,
   onQuote,
@@ -106,6 +109,7 @@ export function SelectionToolbar({
   onUnderline(): void;
   onComment(): void;
   onCopy(): void;
+  onTranslate?: () => void;
   onAsk(): void;
   onExplain?: () => void;
   onQuote?: () => void;
@@ -141,6 +145,18 @@ export function SelectionToolbar({
       <Button variant="ghost" iconOnly size="sm" aria-label={t('复制')} onClick={onCopy}>
         <Copy />
       </Button>
+      {onTranslate ? (
+        <Button
+          variant="ghost"
+          iconOnly
+          size="sm"
+          aria-label={t('划词快译')}
+          tooltip={t('即时翻译这段文字')}
+          onClick={onTranslate}
+        >
+          <Languages size={15} />
+        </Button>
+      ) : null}
       {onQuote ? (
         <Button variant="ghost" iconOnly size="sm" aria-label={t('摘录到笔记')} onClick={onQuote}>
           <NotebookPen />
@@ -266,28 +282,126 @@ export function AnnotationPopover({
   );
 }
 
-/** Every highlight and note in the paper, in reading order. */
+function formatAnnotationsMarkdown(annotations: PaperAnnotation[]): string {
+  const ordered = readingOrder(annotations);
+  const lines = [`### ${t('论文高亮与批注汇总')}`];
+  for (const item of ordered) {
+    const pageNum = item.page + 1;
+    const text = (item.text || '').trim().replace(/\s+/g, ' ');
+    const comment = (item.comment || '').trim();
+    lines.push(
+      `\n- **[${t('第 {page} 页', { page: pageNum })}](capsio-page:${pageNum})**：${text ? `> ${text}` : t('便签')}`,
+    );
+    if (comment) lines.push(`  - ${t('批注')}：${comment}`);
+  }
+  return lines.join('\n');
+}
+
+/** Every highlight and note in the paper, in reading order, with color filtering and 1-click export. */
 export function AnnotationList({
   annotations,
   active,
   onOpen,
   onDelete,
+  onExportNotes,
 }: {
   annotations: PaperAnnotation[];
   active: string | null;
   onOpen(annotation: PaperAnnotation): void;
   /** Absent when the paper is read-only. */
   onDelete?(annotation: PaperAnnotation): void;
+  /** Exports filtered annotations as Markdown into the paper's note. */
+  onExportNotes?(markdown: string): void;
 }) {
+  const [colorFilter, setColorFilter] = useState<string>('');
+  const [query, setQuery] = useState('');
+  const ordered = readingOrder(annotations);
+  const needle = query.trim().toLowerCase();
+  const visible = ordered.filter((item) => {
+    if (colorFilter && item.color !== colorFilter) return false;
+    if (!needle) return true;
+    return (
+      (item.text || '').toLowerCase().includes(needle) ||
+      (item.comment || '').toLowerCase().includes(needle)
+    );
+  });
+  const usedColors = HIGHLIGHT_COLORS.filter(({ color }) =>
+    annotations.some((item) => item.color === color),
+  );
+
   return (
     <aside className="pdf-annotations" aria-label={t('批注列表')}>
       <header>
-        {t('批注')}
-        <span>{annotations.length}</span>
+        <span>
+          {t('批注')} <em>{annotations.length}</em>
+        </span>
+        {visible.length ? (
+          <span className="pdf-annotations-head-actions">
+            <Button
+              variant="ghost"
+              size="sm"
+              iconOnly
+              aria-label={t('复制全部批注')}
+              tooltip={t('复制为 Markdown')}
+              onClick={() => {
+                void navigator.clipboard?.writeText(formatAnnotationsMarkdown(visible));
+                toast(t('已复制 {count} 条批注', { count: visible.length }));
+              }}
+            >
+              <Copy size={13} />
+            </Button>
+            {onExportNotes ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                iconOnly
+                aria-label={t('导出到论文笔记')}
+                tooltip={t('全部汇总导出到论文笔记')}
+                onClick={() => onExportNotes(formatAnnotationsMarkdown(visible))}
+              >
+                <NotebookPen size={13} />
+              </Button>
+            ) : null}
+          </span>
+        ) : null}
       </header>
-      {annotations.length ? (
+      {annotations.length > 0 ? (
+        <div className="pdf-annotations-tools">
+          {usedColors.length > 1 ? (
+            <div className="pdf-annotations-filters" role="group" aria-label={t('按颜色筛选')}>
+              <button
+                type="button"
+                className={`pdf-color-chip${!colorFilter ? ' is-active' : ''}`}
+                onClick={() => setColorFilter('')}
+              >
+                {t('全部')}
+              </button>
+              {usedColors.map(({ color, name }) => (
+                <button
+                  key={color}
+                  type="button"
+                  className={`pdf-swatch${colorFilter === color ? ' is-active' : ''}`}
+                  style={{ '--swatch': color } as CSSProperties}
+                  aria-label={t('筛选{color}', { color: t(name) })}
+                  aria-pressed={colorFilter === color}
+                  onClick={() => setColorFilter((cur) => (cur === color ? '' : color))}
+                />
+              ))}
+            </div>
+          ) : null}
+          {annotations.length >= 3 ? (
+            <Input
+              aria-label={t('筛选批注')}
+              placeholder={t('筛选高亮或批注…')}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          ) : null}
+        </div>
+      ) : null}
+      {visible.length ? (
         <ol>
-          {readingOrder(annotations).map((annotation) => (
+          {visible.map((annotation) => (
             <li key={annotation.id}>
               <button
                 type="button"
@@ -322,7 +436,9 @@ export function AnnotationList({
           ))}
         </ol>
       ) : (
-        <p className="pdf-annotations-empty">{t('选中文字即可高亮或批注')}</p>
+        <p className="pdf-annotations-empty">
+          {annotations.length ? t('没有匹配的批注') : t('选中文字即可高亮或批注')}
+        </p>
       )}
     </aside>
   );

@@ -281,6 +281,10 @@ export function LiteratureCenter({
               key={active.id}
               id={active.id}
               initialUrl={active.url}
+              projectId={project.id}
+              folder={directory}
+              library={library}
+              readOnly={readOnly}
               onChanged={(tab) =>
                 setSession((s) => ({
                   ...s,
@@ -331,6 +335,9 @@ export function LiteratureCenter({
               onChoose={onChoose}
               onImport={onImportFiles}
               onImportLibrary={onOpenImportLibrary}
+              projectId={project.id}
+              library={library}
+              onImportedPaper={onOpenAddedPaper}
               references={references}
               fileEvents={fileEvents}
             />

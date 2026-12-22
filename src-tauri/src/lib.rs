@@ -359,6 +359,8 @@ pub fn run() {
             platform::runtimes::runtimes_status,
             platform::runtimes::runtimes_sync,
             literature::library::library_choose,
+            literature::library::library_ensure_managed,
+            literature::library::library_import_source,
             literature::library::library_command,
             literature::library::library_open,
             literature::library::library_pdf,

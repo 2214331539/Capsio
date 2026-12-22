@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ArrowLeft, Check, ChevronRight, FileText, RefreshCw, Save } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, FileText, Plus, RefreshCw, Save } from 'lucide-react';
+import type { Block, Inline } from '../../domain/docs';
 import { errorMessage } from '../../domain/errors';
 import { t } from '../../i18n';
 import type { MobileDocSummary, MobileDocument } from '../../platform/mobile';
@@ -12,8 +13,231 @@ type TipTapNode = {
   content?: TipTapNode[];
 };
 
-/** Extracts readable plain-text paragraphs from a Capsio Tiptap document JSON. */
+function newBlockId(): string {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID().slice(0, 12)
+    : `b-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function capsioInlineToText(items: Inline[] | undefined): string {
+  if (!Array.isArray(items)) return '';
+  return items
+    .map((item) => {
+      if (!item || typeof item !== 'object') return '';
+      if ('text' in item) return String(item.text ?? '');
+      if (item.type === 'math') return `$${item.latex ?? ''}$`;
+      if (item.type === 'mention')
+        return item.kind === 'page' ? `[[${item.label}]]` : `@${item.label}`;
+      if (item.type === 'break') return '\n';
+      return '';
+    })
+    .join('');
+}
+
+function capsioBlocksToText(blocks: Block[], depth = 0): string {
+  const pad = '  '.repeat(depth);
+  const out: string[] = [];
+  let num = 0;
+  blocks.forEach((block, idx) => {
+    if (!block || typeof block !== 'object') return;
+    num = block.type === 'numbered' ? (blocks[idx - 1]?.type === 'numbered' ? num + 1 : 1) : 0;
+    const text = capsioInlineToText(block.content);
+    const props = block.props ?? {};
+    const children = block.children?.length ? capsioBlocksToText(block.children, depth + 1) : '';
+    let line = '';
+    switch (block.type) {
+      case 'heading': {
+        const level = Math.min(3, Math.max(1, Number(props.level ?? 2)));
+        line = `${'#'.repeat(level)} ${text}`;
+        break;
+      }
+      case 'bullet':
+        line = `${pad}- ${text}${children ? `\n${children}` : ''}`;
+        break;
+      case 'numbered':
+        line = `${pad}${num}. ${text}${children ? `\n${children}` : ''}`;
+        break;
+      case 'todo':
+        line = `${pad}- [${props.checked ? 'x' : ' '}] ${text}${children ? `\n${children}` : ''}`;
+        break;
+      case 'quote':
+        line = `> ${text}${children ? `\n> ${children}` : ''}`;
+        break;
+      case 'callout':
+        line = `> ${String(props.emoji ?? '💡')} ${text}`;
+        break;
+      case 'divider':
+        line = '---';
+        break;
+      case 'code': {
+        const lang = typeof props.language === 'string' ? props.language : '';
+        line = `\`\`\`${lang}\n${String(props.text ?? '')}\n\`\`\``;
+        break;
+      }
+      case 'math':
+        line = `$$\n${String(props.latex ?? '')}\n$$`;
+        break;
+      case 'image':
+        line = `![${String(props.caption ?? '')}](${String(props.asset ?? '')})`;
+        break;
+      case 'table': {
+        const rows = (props.rows as Inline[][][] | undefined) ?? [];
+        if (rows.length) {
+          line = rows
+            .map((row) => `| ${row.map((cell) => capsioInlineToText(cell)).join(' | ')} |`)
+            .join('\n');
+        }
+        break;
+      }
+      case 'paper':
+      case 'paperNote':
+      case 'file':
+        line = `[${String(props.title || props.path || '')}](${String(props.path ?? '')})`;
+        break;
+      case 'link':
+        line = `[${String(props.title || props.url || '')}](${String(props.url ?? '')})`;
+        break;
+      case 'attachment':
+        line = `[${String(props.name ?? '')}](${String(props.asset ?? '')})`;
+        break;
+      default:
+        line = children ? `${text}\n${children}` : text;
+        break;
+    }
+    out.push(line);
+  });
+  return out.join('\n\n').trim();
+}
+
+function plainTextToCapsioBlocks(text: string): Block[] {
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const blocks: Block[] = [];
+  let i = 0;
+  let para: string[] = [];
+
+  const flushPara = () => {
+    const joined = para.join('\n').trim();
+    para = [];
+    if (joined) {
+      blocks.push({ id: newBlockId(), type: 'paragraph', content: [{ text: joined }] });
+    }
+  };
+
+  while (i < lines.length) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (!trimmed) {
+      flushPara();
+      i += 1;
+      continue;
+    }
+    const fence = /^```([^\s`]*)\s*$/.exec(trimmed);
+    if (fence) {
+      flushPara();
+      const lang = fence[1] || null;
+      const body: string[] = [];
+      i += 1;
+      while (i < lines.length && lines[i].trim() !== '```') {
+        body.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length) i += 1;
+      blocks.push({
+        id: newBlockId(),
+        type: 'code',
+        props: { language: lang, text: body.join('\n') },
+      });
+      continue;
+    }
+    if (trimmed === '$$') {
+      flushPara();
+      const body: string[] = [];
+      i += 1;
+      while (i < lines.length && lines[i].trim() !== '$$') {
+        body.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length) i += 1;
+      blocks.push({ id: newBlockId(), type: 'math', props: { latex: body.join('\n') } });
+      continue;
+    }
+    if (/^-{3,}$/.test(trimmed)) {
+      flushPara();
+      blocks.push({ id: newBlockId(), type: 'divider' });
+      i += 1;
+      continue;
+    }
+    const heading = /^(#{1,6})\s+(.*)$/.exec(trimmed);
+    if (heading) {
+      flushPara();
+      blocks.push({
+        id: newBlockId(),
+        type: 'heading',
+        props: { level: Math.min(3, heading[1].length) },
+        content: heading[2] ? [{ text: heading[2] }] : [],
+      });
+      i += 1;
+      continue;
+    }
+    const todo = /^-\s+\[([ xX])\]\s+(.*)$/.exec(trimmed);
+    if (todo) {
+      flushPara();
+      blocks.push({
+        id: newBlockId(),
+        type: 'todo',
+        props: { checked: todo[1].toLowerCase() === 'x' },
+        content: [{ text: todo[2] }],
+      });
+      i += 1;
+      continue;
+    }
+    const bullet = /^[-*]\s+(.*)$/.exec(trimmed);
+    if (bullet) {
+      flushPara();
+      blocks.push({ id: newBlockId(), type: 'bullet', content: [{ text: bullet[1] }] });
+      i += 1;
+      continue;
+    }
+    const numbered = /^\d+\.\s+(.*)$/.exec(trimmed);
+    if (numbered) {
+      flushPara();
+      blocks.push({ id: newBlockId(), type: 'numbered', content: [{ text: numbered[1] }] });
+      i += 1;
+      continue;
+    }
+    const img = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(trimmed);
+    if (img) {
+      flushPara();
+      blocks.push({
+        id: newBlockId(),
+        type: 'image',
+        props: { asset: img[2], width: 1, ...(img[1] ? { caption: img[1] } : {}) },
+      });
+      i += 1;
+      continue;
+    }
+    if (trimmed.startsWith('> ')) {
+      flushPara();
+      blocks.push({ id: newBlockId(), type: 'quote', content: [{ text: trimmed.slice(2) }] });
+      i += 1;
+      continue;
+    }
+    para.push(line);
+    i += 1;
+  }
+  flushPara();
+  return blocks;
+}
+
+function isCapsioBlockDoc(doc: Record<string, unknown>): boolean {
+  return Array.isArray(doc.blocks) || doc.schema === 1;
+}
+
+/** Extracts readable plain-text Markdown from a Capsio Page (`blocks[]`) or legacy TipTap JSON. */
 export function tiptapToPlainText(doc: Record<string, unknown>): string {
+  if (isCapsioBlockDoc(doc)) {
+    return capsioBlocksToText(Array.isArray(doc.blocks) ? (doc.blocks as Block[]) : []);
+  }
   const root = (doc.body ?? doc.content ?? doc) as TipTapNode;
   const blocks: string[] = [];
 
@@ -53,12 +277,21 @@ export function tiptapToPlainText(doc: Record<string, unknown>): string {
   return blocks.join('\n\n').trim();
 }
 
-/** Converts edited plain text back into a Tiptap-compatible document JSON while preserving metadata. */
+/** Converts edited text back into Capsio Block Page JSON (or legacy TipTap when opened as TipTap). */
 export function plainTextToTiptap(
   original: Record<string, unknown>,
   title: string,
   text: string,
 ): Record<string, unknown> {
+  if (isCapsioBlockDoc(original)) {
+    return {
+      ...original,
+      schema: 1,
+      title: title.trim() || String(original.title ?? '未命名文档'),
+      blocks: plainTextToCapsioBlocks(text),
+      updatedAt: new Date().toISOString(),
+    };
+  }
   const paragraphs = text.split(/\n{2,}/).map((block) => {
     const trimmed = block.trim();
     const heading = trimmed.match(/^(#{1,6})\s+(.*)$/);
@@ -141,6 +374,38 @@ export function MobileDocuments() {
     }
   }
 
+  function createNewDoc() {
+    if (!activeProject) return;
+    const id =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `doc-${Date.now()}`;
+    const now = new Date().toISOString();
+    const fresh: MobileDocument = {
+      projectId: activeProject.id,
+      path: `${id}.json`,
+      title: t('未命名文档'),
+      revision: 0,
+      content: {
+        schema: 1,
+        id,
+        title: t('未命名文档'),
+        parent: null,
+        order: now,
+        createdAt: now,
+        updatedAt: now,
+        blocks: [],
+      },
+      syncState: 'pending',
+    };
+    setError('');
+    setSavedFlag(false);
+    setOpened(fresh);
+    setTitleDraft(fresh.title);
+    setBodyDraft('');
+    setSyncState('pending');
+  }
+
   if (opened) {
     return (
       <div className="cm-page">
@@ -219,15 +484,27 @@ export function MobileDocuments() {
               <span className="cm-topbar-sub truncate">{activeProject.name}</span>
             ) : null}
           </div>
-          <button
-            type="button"
-            className="cm-icon-btn"
-            aria-label={t('同步文档')}
-            disabled={syncing}
-            onClick={() => void syncNow(true)}
-          >
-            <RefreshCw size={18} className={syncing ? 'cm-spin' : undefined} />
-          </button>
+          <div className="cm-topbar-actions">
+            {activeProject ? (
+              <button
+                type="button"
+                className="cm-icon-btn"
+                aria-label={t('新建文档')}
+                onClick={createNewDoc}
+              >
+                <Plus size={19} />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="cm-icon-btn"
+              aria-label={t('同步文档')}
+              disabled={syncing}
+              onClick={() => void syncNow(true)}
+            >
+              <RefreshCw size={18} className={syncing ? 'cm-spin' : undefined} />
+            </button>
+          </div>
         </header>
       </div>
 

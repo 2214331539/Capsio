@@ -1,5 +1,6 @@
 import {
   useRef,
+  useState,
   type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
@@ -11,13 +12,20 @@ import {
   FolderOpen,
   Languages,
   Library,
+  Link2,
   MoreHorizontal,
   NotebookPen,
   Upload,
 } from 'lucide-react';
 import { Button } from '../../components/primitives';
 import { t } from '../../i18n';
-import type { LibraryEntry, LibraryPaper, PaperReference } from '../../platform/library';
+import type {
+  LibraryBackend,
+  LibraryEntry,
+  LibraryPaper,
+  PaperReference,
+} from '../../platform/library';
+import { QuickImportDialog } from './QuickImportDialog';
 import './library-table.css';
 import { storageKeys } from '../../domain/storage-keys';
 import { readStorage } from '../../platform/storage';
@@ -65,6 +73,9 @@ export function LibraryTable({
   onChoose,
   onImport,
   onImportLibrary,
+  projectId,
+  library,
+  onImportedPaper,
   references = {},
   fileEvents,
 }: {
@@ -91,6 +102,9 @@ export function LibraryTable({
   onImport(files: File[]): void;
   /** Opens the Zotero / BibTeX / RIS import. */
   onImportLibrary?(): void;
+  projectId?: string;
+  library?: LibraryBackend;
+  onImportedPaper?(paperId: string): void;
   /** What reference managers said about papers, by PDF fingerprint. */
   references?: Record<string, PaperReference>;
   /** Drag, drop, clipboard and menu handlers shared with the folder tree. */
@@ -106,6 +120,8 @@ export function LibraryTable({
   };
 }) {
   const picker = useRef<HTMLInputElement>(null);
+  const [quickImportOpen, setQuickImportOpen] = useState(false);
+  const canQuickImport = !readOnly && !!projectId && !!library?.importSource;
   // A paper's note is a file beside it; note files themselves are not documents here.
   const present = new Set(entries.map((entry) => entry.path.toLowerCase()));
   const withNotes = new Set(
@@ -179,6 +195,17 @@ export function LibraryTable({
         <h1>{title}</h1>
         <span className="spacer" />
         {importing ? <span role="status">{importing}</span> : null}
+        {canQuickImport ? (
+          <Button
+            variant="ghost"
+            disabled={busy}
+            tooltip={t('粘贴 DOI、arXiv 编号或论文链接直接下载')}
+            onClick={() => setQuickImportOpen(true)}
+          >
+            <Link2 />
+            {t('链接 / DOI')}
+          </Button>
+        ) : null}
         {onImportLibrary ? (
           <Button
             variant="ghost"
@@ -220,9 +247,17 @@ export function LibraryTable({
           icon={<FolderOpen />}
           title={t('还没有关联文献文件夹')}
           actions={
-            <Button variant="primary" onClick={onChoose}>
-              {t('打开文献文件夹')}
-            </Button>
+            <>
+              <Button variant="primary" onClick={onChoose}>
+                {t('打开文献文件夹')}
+              </Button>
+              {canQuickImport ? (
+                <Button disabled={busy} onClick={() => setQuickImportOpen(true)}>
+                  <Link2 />
+                  {t('通过链接 / DOI 导入')}
+                </Button>
+              ) : null}
+            </>
           }
         >
           {t('选一个放论文的文件夹，PDF 会显示在这里。')}
@@ -241,6 +276,12 @@ export function LibraryTable({
                   <Library />
                   {t('从 Zotero 导入')}
                 </Button>
+                {canQuickImport ? (
+                  <Button disabled={busy} onClick={() => setQuickImportOpen(true)}>
+                    <Link2 />
+                    {t('链接 / DOI')}
+                  </Button>
+                ) : null}
                 <Button disabled={busy} onClick={() => picker.current?.click()}>
                   <Upload />
                   {t('导入文件')}
@@ -376,6 +417,15 @@ export function LibraryTable({
           })}
         </div>
       )}
+      {quickImportOpen && projectId && library ? (
+        <QuickImportDialog
+          projectId={projectId}
+          folder={folder}
+          library={library}
+          onClose={() => setQuickImportOpen(false)}
+          onImported={(paper) => onImportedPaper?.(paper.paperId)}
+        />
+      ) : null}
     </section>
   );
 }

@@ -107,6 +107,8 @@
     "allow-secret-load",
     "allow-secret-clear",
     "allow-library-choose",
+    "allow-library-ensure-managed",
+    "allow-library-import-source",
     "allow-library-command",
     "allow-library-open",
     "allow-library-pdf",

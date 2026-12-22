@@ -7,9 +7,11 @@ import {
   MessageSquare,
   NotebookPen,
   PanelTop,
+  Redo2,
   Rows3,
   Search,
   SunMoon,
+  Undo2,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -36,6 +38,10 @@ export function PdfToolbar({
   hasRecord,
   listOpen,
   annotationCount,
+  canGoBack = false,
+  canGoForward = false,
+  onGoBack,
+  onGoForward,
   onNavigate,
   onToggleMode,
   onChangeZoom,
@@ -51,6 +57,10 @@ export function PdfToolbar({
   hasRecord: boolean;
   listOpen: boolean;
   annotationCount: number;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
+  onGoBack?: () => void;
+  onGoForward?: () => void;
   onNavigate(page: number): void;
   onToggleMode(): void;
   onChangeZoom(zoom: number): void;
@@ -59,6 +69,31 @@ export function PdfToolbar({
 }) {
   return (
     <div className="toolbar" aria-label={t('PDF 阅读工具')}>
+      {(canGoBack || canGoForward) && onGoBack && onGoForward ? (
+        <>
+          <Button
+            variant="ghost"
+            iconOnly
+            aria-label={t('返回上一阅读位置')}
+            tooltip={t('返回上一位置 (Alt+←)')}
+            disabled={!canGoBack}
+            onClick={onGoBack}
+          >
+            <Undo2 size={14} />
+          </Button>
+          <Button
+            variant="ghost"
+            iconOnly
+            aria-label={t('前进到下一阅读位置')}
+            tooltip={t('前进 (Alt+→)')}
+            disabled={!canGoForward}
+            onClick={onGoForward}
+          >
+            <Redo2 size={14} />
+          </Button>
+          <span className="toolbar-separator" />
+        </>
+      ) : null}
       <Button
         variant="ghost"
         iconOnly
@@ -115,7 +150,7 @@ export function PdfToolbar({
         variant="ghost"
         iconOnly
         aria-label={t('放大 PDF')}
-        onClick={() => onChangeZoom(Math.min(2, zoom + 0.15))}
+        onClick={() => onChangeZoom(Math.min(3.5, zoom + 0.15))}
       >
         <ZoomIn />
       </Button>

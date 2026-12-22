@@ -586,3 +586,40 @@ it('caches entire folders offline, toggles Wi-Fi precache, and shows in-app APK 
     'https://capsio.cloud/downloads/Capsio_0.6.0-alpha.7_android_arm64_release.apk',
   );
 });
+
+it('round-trips desktop Capsio Block[] documents without corrupting schema', () => {
+  const pcDoc = {
+    schema: 1,
+    id: 'page-abc',
+    title: '实验记录',
+    parent: null,
+    order: '2026-12-20T00:00:00Z',
+    createdAt: '2026-12-20T00:00:00Z',
+    updatedAt: '2026-12-20T00:00:00Z',
+    blocks: [
+      { id: 'b1', type: 'heading', props: { level: 2 }, content: [{ text: '核心结论' }] },
+      {
+        id: 'b2',
+        type: 'paragraph',
+        content: [{ text: '公式 ' }, { type: 'math', latex: 'E=mc^2' }],
+      },
+      { id: 'b3', type: 'todo', props: { checked: true }, content: [{ text: '跑完消融实验' }] },
+    ],
+  };
+  const md = tiptapToPlainText(pcDoc);
+  expect(md).toContain('## 核心结论');
+  expect(md).toContain('$E=mc^2$');
+  expect(md).toContain('- [x] 跑完消融实验');
+
+  const saved = plainTextToTiptap(pcDoc, '实验记录 v2', `${md}\n\n- 新增待办`);
+  expect(saved.schema).toBe(1);
+  expect(saved.title).toBe('实验记录 v2');
+  expect(Array.isArray(saved.blocks)).toBe(true);
+  expect((saved.blocks as { type: string }[]).map((b) => b.type)).toEqual([
+    'heading',
+    'paragraph',
+    'todo',
+    'bullet',
+  ]);
+  expect(saved.body).toBeUndefined();
+});

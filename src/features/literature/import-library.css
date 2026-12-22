@@ -70,6 +70,36 @@ dialog.import-library {
   margin: 0;
   color: var(--sf-text-muted);
 }
+.import-connector-card {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--sf-border-subtle);
+  border-radius: var(--sf-radius-overlay);
+  background: var(--sf-surface-sunken);
+}
+.import-connector-card > svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--sf-text-secondary);
+}
+.import-connector-card > div {
+  flex: 1;
+  min-width: 0;
+}
+.import-connector-card strong {
+  display: block;
+  font-size: var(--sf-font-size-md);
+}
+.import-connector-card p {
+  margin: 2px 0 0;
+  color: var(--sf-text-muted);
+  font-size: var(--sf-font-size-sm);
+  line-height: 1.45;
+}
 
 .import-preview {
   display: flex;

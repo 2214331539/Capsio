@@ -148,6 +148,43 @@
   height: 14px;
   color: var(--sf-text-muted);
 }
+.quick-import-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+  min-width: min(460px, calc(100vw - 48px));
+}
+.quick-import-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--sf-font-size-sm);
+  font-weight: 500;
+}
+.quick-import-hints {
+  margin: 0;
+  color: var(--sf-text-muted);
+  font-size: var(--sf-font-size-sm);
+  line-height: 1.5;
+}
+.quick-import-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--sf-font-size-sm);
+  color: var(--sf-text-secondary);
+  cursor: pointer;
+}
+.quick-import-form .dialog-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+}
+.quick-import-form .spacer {
+  flex: 1;
+}
 .library-table-empty {
   flex: 1;
   display: flex;

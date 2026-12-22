@@ -5,4 +5,5 @@ pub(crate) mod library;
 pub(crate) mod library_import;
 pub(crate) mod reader;
 pub(crate) mod scholar;
+pub(crate) mod source_import;
 pub(crate) mod weblink;

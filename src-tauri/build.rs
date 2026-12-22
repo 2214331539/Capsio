@@ -12,6 +12,8 @@ fn main() {
             "runtimes_status",
             "runtimes_sync",
             "library_choose",
+            "library_ensure_managed",
+            "library_import_source",
             "library_command",
             "library_open",
             "library_pdf",

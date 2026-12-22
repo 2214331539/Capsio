@@ -1,6 +1,15 @@
-import { AlertTriangle, CircleX, Download, LoaderCircle, RefreshCw, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  CircleX,
+  Download,
+  LoaderCircle,
+  RefreshCw,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { Button } from '../../components/primitives';
 import { t } from '../../i18n';
+import { emit } from '../../platform/events';
 import type { CompileResult, Engine } from '../../platform/writing';
 import type { Manuscript } from '../../stores/manuscripts';
 import { hint, type LogEntry } from './latex';
@@ -33,6 +42,7 @@ const STATUS: Record<CompileResult['status'], string> = {
 const fileList = (files: string[]) => files.slice(0, 3).join(', ') + (files.length > 3 ? '…' : '');
 
 export function WritingPdfPane({
+  projectId,
   manuscript,
   pane,
   build,
@@ -45,6 +55,7 @@ export function WritingPdfPane({
   onReveal,
   onLocate,
 }: {
+  projectId?: string;
   manuscript: Manuscript;
   pane: 'pdf' | 'log';
   build: WritingBuild;
@@ -57,6 +68,23 @@ export function WritingPdfPane({
   onReveal(path: string, line: number): void;
   onLocate(page: number, x: number, y: number): void;
 }) {
+  function askAiFix(list: LogEntry[]) {
+    if (!projectId || !list.length) return;
+    const summary = list
+      .slice(0, 6)
+      .map((entry, idx) => {
+        const where = entry.file
+          ? `${join(manuscript.folder, entry.file)}${entry.line ? `:${entry.line}` : ''}`
+          : manuscript.main;
+        const detail = entry.detail ? `\n\`\`\`\n${entry.detail.slice(0, 800)}\n\`\`\`` : '';
+        return `${idx + 1}. [${where}] ${entry.message}${detail}`;
+      })
+      .join('\n\n');
+    emit('capsio-assistant-ask', {
+      scope: projectId,
+      draft: `${t('请帮我定位并修复稿件《{name}》的 LaTeX 编译错误：', { name: manuscript.name })}\n\n${summary}`,
+    });
+  }
   if (pane === 'log') {
     const groups = [
       ['error', '错误', errors],
@@ -73,6 +101,12 @@ export function WritingPdfPane({
               : ''}
           </span>
           <span className="spacer" />
+          {projectId && errors.length ? (
+            <Button size="sm" variant="primary" onClick={() => askAiFix(errors)}>
+              <Sparkles size={13} />
+              {t('AI 修复错误')}
+            </Button>
+          ) : null}
           <Button variant="ghost" onClick={() => onSetPane('pdf')}>
             {t('返回 PDF')}
           </Button>
@@ -84,28 +118,41 @@ export function WritingPdfPane({
                 {t(title)} <span>{list.length}</span>
               </h3>
               {list.map((entry, at) => (
-                <button
-                  key={at}
-                  type="button"
-                  className="sf-writing-log-item"
-                  data-kind={entry.kind}
-                  disabled={!entry.file}
-                  onClick={() =>
-                    entry.file && onReveal(join(manuscript.folder, entry.file), entry.line ?? 1)
-                  }
-                >
-                  <span className="sf-writing-log-line">
-                    {entry.kind === 'error' ? <CircleX size={14} /> : <AlertTriangle size={14} />}
-                    <strong>{entry.message}</strong>
-                    {entry.file ? (
-                      <small>{`${entry.file}${entry.line ? `:${entry.line}` : ''}`}</small>
+                <div key={at} className="sf-writing-log-row" data-kind={entry.kind}>
+                  <button
+                    type="button"
+                    className="sf-writing-log-item"
+                    data-kind={entry.kind}
+                    disabled={!entry.file}
+                    onClick={() =>
+                      entry.file && onReveal(join(manuscript.folder, entry.file), entry.line ?? 1)
+                    }
+                  >
+                    <span className="sf-writing-log-line">
+                      {entry.kind === 'error' ? <CircleX size={14} /> : <AlertTriangle size={14} />}
+                      <strong>{entry.message}</strong>
+                      {entry.file ? (
+                        <small>{`${entry.file}${entry.line ? `:${entry.line}` : ''}`}</small>
+                      ) : null}
+                    </span>
+                    {entry.detail ? <pre>{entry.detail}</pre> : null}
+                    {hint(entry.message) ? (
+                      <span className="sf-writing-hint">{hint(entry.message)}</span>
                     ) : null}
-                  </span>
-                  {entry.detail ? <pre>{entry.detail}</pre> : null}
-                  {hint(entry.message) ? (
-                    <span className="sf-writing-hint">{hint(entry.message)}</span>
+                  </button>
+                  {projectId && entry.kind === 'error' ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="sf-writing-log-fix"
+                      tooltip={t('将此报错发给 AI 助手并定位修复')}
+                      onClick={() => askAiFix([entry])}
+                    >
+                      <Sparkles size={12} />
+                      {t('AI 修复')}
+                    </Button>
                   ) : null}
-                </button>
+                </div>
               ))}
             </section>
           ) : null,

@@ -648,6 +648,7 @@ function WritingWorkspaceView({
       {layout !== 'source' ? (
         <div className="sf-writing-pdf">
           <WritingPdfPane
+            projectId={project.id}
             manuscript={manuscript}
             pane={pane}
             build={build}

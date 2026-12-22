@@ -323,3 +323,124 @@ pub async fn library_import_bytes(
     .await
     .map_err(|error| error.to_string())?
 }
+
+/// Mounts a Capsio-managed literature folder (`projects/literature-<id>`) when the project
+/// does not have one yet, or scans the existing folder.
+pub(crate) fn ensure_managed_sync<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    state: &AppState,
+    project_id: &str,
+) -> Result<Scan, String> {
+    if !capsio_core::workspace::valid_id(project_id) {
+        return Err("项目标识无效。".into());
+    }
+    let service = app.state::<LibraryState>().service.clone();
+    if service.root(project_id)?.is_some() {
+        return service.operate(project_id, Operation::Scan);
+    }
+    let folder = state
+        .storage
+        .directory()
+        .join("projects")
+        .join(format!("literature-{project_id}"));
+    std::fs::create_dir_all(&folder).map_err(|e| format!("无法创建托管文献目录：{e}"))?;
+    crate::research::check_literature(&state.storage, &state.files, project_id, &folder)?;
+    app.state::<crate::agent::AgentState>()
+        .protect(None, None, Some(project_id))?;
+    service.mount(project_id, &folder)
+}
+
+#[tauri::command]
+pub async fn library_ensure_managed<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    view: tauri::Webview<R>,
+    state: State<'_, AppState>,
+    project_id: String,
+) -> Result<Scan, String> {
+    trusted(&view)?;
+    project(&state, &project_id)?;
+    crate::collaboration::permissions::require_write(&state.storage, &project_id, "library")?;
+    let a = app.clone();
+    let id = project_id.clone();
+    let scan = crate::ipc::blocking(move || {
+        let state = a.state::<AppState>();
+        ensure_managed_sync(&a, &state, &id)
+    })
+    .await?;
+    watch(&app, &project_id)?;
+    Ok(scan)
+}
+
+#[tauri::command]
+pub async fn library_import_source<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    view: tauri::Webview<R>,
+    state: State<'_, AppState>,
+    project_id: String,
+    folder: String,
+    input: String,
+) -> Result<crate::literature::source_import::ImportedSourcePaper, String> {
+    trusted(&view)?;
+    project(&state, &project_id)?;
+    crate::collaboration::permissions::require_write(&state.storage, &project_id, "library")?;
+    let clean_folder = crate::literature::connector::normalize_folder(&folder)?;
+    let (bytes, meta) =
+        crate::literature::source_import::resolve_and_download(&project_id, &clean_folder, &input)
+            .await?;
+    crate::literature::connector::validate_pdf_bytes(&bytes)?;
+    let safe_name = crate::literature::connector::sanitize_pdf_filename(
+        meta.filename.as_deref(),
+        meta.title.as_deref(),
+        meta.year.as_deref(),
+    );
+    let a = app.clone();
+    let id = project_id.clone();
+    let outcome = crate::ipc::blocking(move || {
+        let state = a.state::<AppState>();
+        let service = a.state::<LibraryState>().service.clone();
+        let root = match service.root(&id)? {
+            Some(existing) => existing,
+            None => {
+                let scan = ensure_managed_sync(&a, &state, &id)?;
+                PathBuf::from(scan.root.ok_or("请先打开文献文件夹。")?)
+            }
+        };
+        let temp_dir = state.storage.directory().join("connector-tmp");
+        std::fs::create_dir_all(&temp_dir).map_err(|e| format!("无法准备临时目录：{e}"))?;
+        let temp_path = temp_dir.join(format!("{}.pdf", uuid::Uuid::new_v4()));
+        std::fs::write(&temp_path, &bytes).map_err(|e| format!("写入临时 PDF 失败：{e}"))?;
+        let added = (|| {
+            let _lease = crate::code::Lease::write(&root)?;
+            service.add_pdf(&id, &clean_folder, &temp_path, &safe_name, None)
+        })();
+        let _ = std::fs::remove_file(&temp_path);
+        let (binding, is_new) = added?;
+        if let Some(reference) = crate::literature::connector::build_reference(&meta) {
+            let _ = service.merge_record(&id, &binding.fingerprint, &reference, &[]);
+        }
+        let filename = PathBuf::from(&binding.path)
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or(&safe_name)
+            .to_string();
+        let title = meta
+            .title
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| filename.trim_end_matches(".pdf").to_string());
+        Ok(crate::literature::source_import::ImportedSourcePaper {
+            paper_id: binding.id,
+            path: binding.path,
+            filename,
+            title,
+            duplicate: !is_new,
+        })
+    })
+    .await?;
+    let _ = watch(&app, &project_id);
+    let _ = app.emit(
+        "library-changed",
+        serde_json::json!({ "projectId": project_id, "error": serde_json::Value::Null }),
+    );
+    crate::translation::translator::wake(&app);
+    Ok(outcome)
+}

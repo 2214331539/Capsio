@@ -21,3 +21,8 @@ export function useWorkspaceStore(): WorkspaceStore {
   if (!store) throw new Error('useWorkspaceStore must be used below a WorkspaceStoreProvider.');
   return store;
 }
+
+/** Optional workspace store lookup for reusable components mounted outside a provider (e.g. isolated tests). */
+export function useOptionalWorkspaceStore(): WorkspaceStore | null {
+  return useContext(WorkspaceStoreContext);
+}

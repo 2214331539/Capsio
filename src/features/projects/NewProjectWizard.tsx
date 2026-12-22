@@ -47,7 +47,9 @@ export function NewProjectWizard({
     color: projectCoverColors[data.projects.length % projectCoverColors.length],
   }));
   const [codePath, setCodePath] = useState('');
-  const [library, setLibrary] = useState<'later' | 'pick'>('later');
+  const [library, setLibrary] = useState<'managed' | 'pick' | 'later'>(() =>
+    isTauri() ? 'managed' : 'later',
+  );
   const [invites, setInvites] = useState<{ phone: string; role: InviteRole }[]>([]);
   const [working, setWorking] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -111,7 +113,13 @@ export function NewProjectWizard({
           });
         }
       }
-      if (library === 'pick' && isTauri()) {
+      if (library === 'managed' && isTauri()) {
+        try {
+          await nativeLibrary.ensureManaged?.(id);
+        } catch (reason) {
+          notice = translateError(String(reason));
+        }
+      } else if (library === 'pick' && isTauri()) {
         try {
           await nativeLibrary.choose(id);
         } catch (reason) {
@@ -231,11 +239,13 @@ export function NewProjectWizard({
                 <input
                   type="radio"
                   name="library"
-                  checked={library === 'later'}
-                  onChange={() => setLibrary('later')}
+                  checked={library === 'managed'}
+                  disabled={!isTauri()}
+                  onChange={() => setLibrary('managed')}
                 />
                 <span>
-                  <strong>{t('稍后关联')}</strong>
+                  <strong>{t('自动创建托管文献库（推荐）')}</strong>
+                  <small>{t('即建即用，支持拖入 PDF、链接导入与浏览器插件采集')}</small>
                 </span>
               </label>
               <label>
@@ -249,6 +259,17 @@ export function NewProjectWizard({
                 <span>
                   <strong>{t('选择已有文件夹')}</strong>
                   <small>{t('文件留在原位置')}</small>
+                </span>
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="library"
+                  checked={library === 'later'}
+                  onChange={() => setLibrary('later')}
+                />
+                <span>
+                  <strong>{t('稍后关联')}</strong>
                 </span>
               </label>
             </fieldset>

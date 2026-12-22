@@ -177,6 +177,16 @@ export function PaperTranslation({
               compact
               record={record}
               readOnly={readOnly}
+              onQuote={
+                readOnly
+                  ? undefined
+                  : (text, page) =>
+                      emit('capsio-append-paper-note', {
+                        projectId,
+                        paperId: paper.id,
+                        markdown: `> ${text.replaceAll('\n', '\n> ')}\n\n[${t('页码')} ${page}](capsio-page:${page})`,
+                      })
+              }
               counterpart={counterpart}
               version="translation"
               onContext={(context) => onContext?.(context)}

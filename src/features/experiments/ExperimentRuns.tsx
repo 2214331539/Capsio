@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useStore } from 'zustand';
-import { ArrowLeft, Columns3, Pencil, Plus, RotateCcw, Search } from 'lucide-react';
+import { ArrowLeft, Columns3, Copy, Pencil, Plus, RotateCcw, Search } from 'lucide-react';
 import { Button, Dropdown, Input } from '../../components/primitives';
+import { toast } from '../../components/feedback';
 import { useActiveView } from '../../components/workspace/ViewTransition';
 import type { Entity, Project } from '../../domain/workspace';
 import type { WorkContext } from '../../domain/context';
@@ -15,6 +16,61 @@ import type { Execution } from '../../stores/executions';
 import { useWorkspaceStore } from '../../stores/context';
 type Record = Entity & { project: string };
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
+function escapeTex(value: string) {
+  return value.replace(/[\\&%$#_{}~^]/g, (ch) =>
+    ch === '\\'
+      ? '\\textbackslash{}'
+      : ch === '~'
+        ? '\\textasciitilde{}'
+        : ch === '^'
+          ? '\\textasciicircum{}'
+          : `\\${ch}`,
+  );
+}
+function comparisonRows(compared: Record[]) {
+  const metricNames = [...new Set(compared.flatMap((r) => metricsOf(r).map((m) => m.name)))];
+  if (metricNames.length) {
+    return metricNames.map((name) => ({
+      label: name,
+      cells: compared.map((r) => {
+        const value = metricsOf(r).find((m) => m.name === name)?.value;
+        return value == null ? '--' : String(value);
+      }),
+    }));
+  }
+  return [
+    { label: t('状态'), cells: compared.map((r) => statusLabel(text(r.status))) },
+    { label: t('结果与结论'), cells: compared.map((r) => text(r.conclusion) || '--') },
+  ];
+}
+function formatComparisonLatex(compared: Record[], caption: string) {
+  const cols = `l${'c'.repeat(compared.length)}`;
+  const header = [t('指标'), ...compared.map((r) => escapeTex(text(r.name) || r.id.slice(0, 8)))];
+  const body = comparisonRows(compared).map(
+    (row) => `${escapeTex(row.label)} & ${row.cells.map(escapeTex).join(' & ')} \\\\`,
+  );
+  return [
+    '\\begin{table}[t]',
+    '\\centering',
+    `\\begin{tabular}{${cols}}`,
+    '\\toprule',
+    `${header.join(' & ')} \\\\`,
+    '\\midrule',
+    ...body,
+    '\\bottomrule',
+    '\\end{tabular}',
+    `\\caption{${escapeTex(caption)}}`,
+    '\\label{tab:experiments}',
+    '\\end{table}',
+  ].join('\n');
+}
+function formatComparisonMarkdown(compared: Record[]) {
+  const cell = (value: string) => value.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  const header = [t('指标'), ...compared.map((r) => cell(text(r.name) || r.id.slice(0, 8)))];
+  const sep = header.map(() => '---');
+  const body = comparisonRows(compared).map((row) => [cell(row.label), ...row.cells.map(cell)]);
+  return [header, sep, ...body].map((cols) => `| ${cols.join(' | ')} |`).join('\n');
+}
 export function ExperimentRuns({
   project,
   experimentId,
@@ -155,10 +211,39 @@ export function ExperimentRuns({
           </>
         )}
         <span className="spacer" />
-        <Button disabled={compared.length < 2} onClick={() => setCompare(true)}>
-          <Columns3 size={14} />
-          {t('比较')} ({checked.length}/4)
-        </Button>
+        {compare ? (
+          <>
+            <Button
+              variant="ghost"
+              disabled={!compared.length}
+              onClick={() => {
+                const tex = formatComparisonLatex(compared, project.name);
+                void navigator.clipboard?.writeText(tex);
+                toast(t('已复制 LaTeX 表格，可直接粘贴到论文稿件'));
+              }}
+            >
+              <Copy size={14} />
+              {t('复制 LaTeX 表格')}
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={!compared.length}
+              onClick={() => {
+                const md = formatComparisonMarkdown(compared);
+                void navigator.clipboard?.writeText(md);
+                toast(t('已复制 Markdown 表格'));
+              }}
+            >
+              <Copy size={14} />
+              {t('复制 Markdown')}
+            </Button>
+          </>
+        ) : (
+          <Button disabled={compared.length < 2} onClick={() => setCompare(true)}>
+            <Columns3 size={14} />
+            {t('比较')} ({checked.length}/4)
+          </Button>
+        )}
         <Button onClick={() => setEditing('new')}>
           <Plus size={14} />
           {t('新建记录')}

@@ -38,6 +38,7 @@ import type { ViewportMode } from '../hooks/useViewportMode';
 import { useMobileApp } from '../state/MobileContext';
 import { MobileAssistant } from './MobileAssistant';
 import {
+  extractPdfContextText,
   flattenOutline,
   MobileTranslateSheet,
   parseAnnotations,
@@ -111,6 +112,7 @@ export function MobileReader({
   const [aiPrompt, setAiPrompt] = useState<{ id: number; text: string; autoSend?: boolean } | null>(
     null,
   );
+  const [aiPaperContext, setAiPaperContext] = useState('');
 
   const needOriginal = mode === 'original' || mode === 'split';
   const needTranslation = (mode === 'translation' || mode === 'split') && paper.hasTranslation;
@@ -460,6 +462,18 @@ export function MobileReader({
   const activeDoc = mode === 'translation' ? transDoc : origDoc;
   const totalPages = activeDoc?.numPages ?? origDoc?.numPages ?? transDoc?.numPages ?? 1;
   const orderedAnnotations = useMemo(() => readingOrder(annotations), [annotations]);
+
+  useEffect(() => {
+    const sourceDoc = origDoc ?? transDoc;
+    if (sheet !== 'ai' || !sourceDoc) return;
+    let alive = true;
+    void extractPdfContextText(sourceDoc, page).then((text) => {
+      if (alive) setAiPaperContext(text);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [sheet, origDoc, transDoc, page]);
 
   function cycleTint() {
     setTint((prev) => (prev === 'default' ? 'sepia' : prev === 'sepia' ? 'dark' : 'default'));
@@ -905,6 +919,7 @@ export function MobileReader({
                     <div className="cm-highlight-text">
                       <small>{t('第 {page} 页', { page: ann.page + 1 })}</small>
                       <p>{ann.text || t('高亮选区')}</p>
+                      {ann.comment ? <p className="cm-highlight-comment">{ann.comment}</p> : null}
                     </div>
                   </button>
                   <button
@@ -947,6 +962,8 @@ export function MobileReader({
       >
         <MobileAssistant
           paper={paper}
+          paperContext={aiPaperContext}
+          currentPage={page}
           embedded
           initialPrompt={aiPrompt}
           onSaveToNote={appendAiReplyToNote}

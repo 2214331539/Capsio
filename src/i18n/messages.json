@@ -2648,7 +2648,7 @@
   "账号 {phone}": ["账号 {phone}", "Account {phone}"],
   "帮助": ["帮助", "Help"],
   "使用说明": ["使用说明", "User guide"],
-  "反馈问题": ["反馈问题", "Report a problem"],
+  "反馈问题": ["反馈问题", "Report issue"],
   "离线": ["离线", "Offline"],
   "{count} 处冲突": ["{count} 处冲突", "{count} conflicts"],
   "同步失败": ["同步失败", "Sync failed"],
@@ -2882,7 +2882,7 @@
   "回到项目中心": ["回到项目中心", "Back to the project center"],
   "隐藏侧边栏": ["隐藏侧边栏", "Hide sidebar"],
   "显示侧边栏": ["显示侧边栏", "Show sidebar"],
-  "当前位置": ["当前位置", "Location"],
+  "当前位置": ["当前位置", "Current"],
   "共享与同步：{status}": ["共享与同步：{status}", "Sharing and sync: {status}"],
   "写作": ["写作", "Writing"],
   "打开或关闭 AI 助手": ["打开或关闭 AI 助手", "Toggle the AI assistant"],
@@ -4203,7 +4203,6 @@
     "已从浏览器导入论文：{name}",
     "Imported paper from browser: {name}"
   ],
-  "反馈问题": ["反馈问题", "Report issue"],
   "反馈问题 / 报 Bug": ["反馈问题 / 报 Bug", "Report issue / Bug"],
   "反馈问题与建议": ["反馈问题与建议", "Report issue or suggestion"],
   "功能缺陷": ["功能缺陷", "Bug"],
@@ -4335,8 +4334,6 @@
   "筛选目标文件夹…": ["筛选目标文件夹…", "Filter target folders…"],
   "目标文件夹列表": ["目标文件夹列表", "Target folders"],
   "根目录": ["根目录", "Root"],
-  "当前位置": ["当前位置", "Current"],
-  "没有匹配的文件夹": ["没有匹配的文件夹", "No matching folders"],
   "新文件夹名称": ["新文件夹名称", "New folder name"],
   "在“{folder}”下新建文件夹": ["在“{folder}”下新建文件夹", "Create folder inside “{folder}”"],
   "在根目录新建文件夹": ["在根目录新建文件夹", "Create folder at root"],
@@ -4436,5 +4433,147 @@
     "Supports chat, translation and paper summaries; saving checks whether this endpoint supports built-in Agent tool calling. Keys stay on this computer and do not sync."
   ],
   "模型连接波动，正在重试…": ["模型连接波动，正在重试…", "Connection hiccup — retrying…"],
-  "请求限流，正在等待重试…": ["请求限流，正在等待重试…", "Rate limited — waiting to retry…"]
+  "请求限流，正在等待重试…": ["请求限流，正在等待重试…", "Rate limited — waiting to retry…"],
+  "请帮我诊断这次实验运行失败的原因并给出修复建议：": [
+    "请帮我诊断这次实验运行失败的原因并给出修复建议：",
+    "Please help diagnose why this experiment run failed and suggest a fix:"
+  ],
+  "将报错日志发送给 AI 助手诊断原因": [
+    "将报错日志发送给 AI 助手诊断原因",
+    "Send error logs to the AI assistant for diagnosis"
+  ],
+  "AI 诊断报错": ["AI 诊断报错", "Diagnose with AI"],
+  "已复制 LaTeX 表格，可直接粘贴到论文稿件": [
+    "已复制 LaTeX 表格，可直接粘贴到论文稿件",
+    "LaTeX table copied — ready to paste into your manuscript"
+  ],
+  "复制 LaTeX 表格": ["复制 LaTeX 表格", "Copy LaTeX table"],
+  "已复制 Markdown 表格": ["已复制 Markdown 表格", "Markdown table copied"],
+  "复制 Markdown": ["复制 Markdown", "Copy Markdown"],
+  "该论文已在文献库中：《{title}》": [
+    "该论文已在文献库中：《{title}》",
+    "Paper is already in your library: {title}"
+  ],
+  "已存入文献库：《{title}》": ["已存入文献库：《{title}》", "Saved to library: {title}"],
+  "解析当前页面或 PDF 链接并存入文献库": [
+    "解析当前页面或 PDF 链接并存入文献库",
+    "Extract paper or PDF from current page and save to library"
+  ],
+  "正在存入…": ["正在存入…", "Saving…"],
+  "存入文献库": ["存入文献库", "Save to library"],
+  "浏览器插件（网页一键采集）": [
+    "浏览器插件（网页一键采集）",
+    "Browser extension (1-click web clipper)"
+  ],
+  "在 Chrome / Edge 浏览 arXiv、Google Scholar、OpenReview、IEEE 时，一键将论文 PDF 与元数据推送到当前文献库。": [
+    "在 Chrome / Edge 浏览 arXiv、Google Scholar、OpenReview、IEEE 时，一键将论文 PDF 与元数据推送到当前文献库。",
+    "Save paper PDFs and metadata from arXiv, Google Scholar, OpenReview, or IEEE directly into this library."
+  ],
+  "查看安装说明": ["查看安装说明", "Setup guide"],
+  "粘贴 DOI、arXiv 编号或论文链接直接下载": [
+    "粘贴 DOI、arXiv 编号或论文链接直接下载",
+    "Paste a DOI, arXiv ID, or paper link to download"
+  ],
+  "链接 / DOI": ["链接 / DOI", "Link / DOI"],
+  "通过链接 / DOI 导入": ["通过链接 / DOI 导入", "Import by Link / DOI"],
+  "自动创建托管文献库（推荐）": [
+    "自动创建托管文献库（推荐）",
+    "Create managed library folder (Recommended)"
+  ],
+  "即建即用，支持拖入 PDF、链接导入与浏览器插件采集": [
+    "即建即用，支持拖入 PDF、链接导入与浏览器插件采集",
+    "Ready immediately for PDF drag-and-drop, DOI/link import, and the browser clipper"
+  ],
+  "请帮我定位并修复稿件《{name}》的 LaTeX 编译错误：": [
+    "请帮我定位并修复稿件《{name}》的 LaTeX 编译错误：",
+    "Please locate and fix the LaTeX compile error(s) in manuscript \"{name}\":"
+  ],
+  "AI 修复错误": ["AI 修复错误", "Fix errors with AI"],
+  "将此报错发给 AI 助手并定位修复": [
+    "将此报错发给 AI 助手并定位修复",
+    "Send this compile error to the AI assistant to fix"
+  ],
+  "AI 修复": ["AI 修复", "Fix with AI"],
+  "新建文档": ["新建文档", "New document"],
+  "划词快译": ["划词快译", "Quick translate"],
+  "正在翻译选段…": ["正在翻译选段…", "Translating selection…"],
+  "已存入笔记": ["已存入笔记", "Saved to notes"],
+  "存入笔记": ["存入笔记", "Save to notes"],
+  "深入问 AI": ["深入问 AI", "Ask AI"],
+  "请通俗清晰地解释这段内容的核心思路与公式含义。": [
+    "请通俗清晰地解释这段内容的核心思路与公式含义。",
+    "Please clearly explain the core idea and equations in this passage."
+  ],
+  "返回上一阅读位置": ["返回上一阅读位置", "Back to previous reading spot"],
+  "返回上一位置 (Alt+←)": ["返回上一位置 (Alt+←)", "Back (Alt+←)"],
+  "前进到下一阅读位置": ["前进到下一阅读位置", "Forward to next reading spot"],
+  "前进 (Alt+→)": ["前进 (Alt+→)", "Forward (Alt+→)"],
+  "即时翻译这段文字": ["即时翻译这段文字", "Instantly translate this selection"],
+  "论文高亮与批注汇总": ["论文高亮与批注汇总", "Paper highlights & notes"],
+  "复制全部批注": ["复制全部批注", "Copy all highlights"],
+  "复制为 Markdown": ["复制为 Markdown", "Copy as Markdown"],
+  "已复制 {count} 条批注": ["已复制 {count} 条批注", "Copied {count} highlights"],
+  "导出到论文笔记": ["导出到论文笔记", "Export to paper notes"],
+  "全部汇总导出到论文笔记": ["全部汇总导出到论文笔记", "Export all highlights to paper notes"],
+  "按颜色筛选": ["按颜色筛选", "Filter by color"],
+  "筛选{color}": ["筛选{color}", "Filter {color}"],
+  "筛选批注": ["筛选批注", "Filter highlights"],
+  "筛选高亮或批注…": ["筛选高亮或批注…", "Filter highlights or comments…"],
+  "没有匹配的批注": ["没有匹配的批注", "No matching highlights"],
+  "已导入《{title}》": ["已导入《{title}》", "Imported \"{title}\""],
+  "通过链接 / DOI 导入论文": ["通过链接 / DOI 导入论文", "Import paper by Link / DOI"],
+  "DOI、arXiv 编号或论文链接": ["DOI、arXiv 编号或论文链接", "DOI, arXiv ID, or paper URL"],
+  "例如：2410.12361、10.1145/... 或论文网页 / PDF 链接": [
+    "例如：2410.12361、10.1145/... 或论文网页 / PDF 链接",
+    "e.g., 2410.12361, 10.1145/..., or a paper / PDF URL"
+  ],
+  "支持 arXiv、DOI（自动解析开放获取 PDF）、OpenReview、ACL Anthology 及直接 PDF 链接。": [
+    "支持 arXiv、DOI（自动解析开放获取 PDF）、OpenReview、ACL Anthology 及直接 PDF 链接。",
+    "Supports arXiv, DOI (open-access PDF lookup), OpenReview, ACL Anthology, and direct PDF URLs."
+  ],
+  "目标文件夹：{folder}": ["目标文件夹：{folder}", "Target folder: {folder}"],
+  "导入后立即打开阅读": ["导入后立即打开阅读", "Open immediately after import"],
+  "正在获取 PDF…": ["正在获取 PDF…", "Fetching PDF…"],
+  "导入论文": ["导入论文", "Import paper"],
+  "请结合论文上下文解读这张截图（{title}，第 {page} 页）：": [
+    "请结合论文上下文解读这张截图（{title}，第 {page} 页）：",
+    "Please explain this screenshot in context ({title}, page {page}):"
+  ],
+  "已截取第 {page} 页区域并添加到 AI 助手": [
+    "已截取第 {page} 页区域并添加到 AI 助手",
+    "Captured page {page} region and sent to AI assistant"
+  ],
+  "第 {page} 页截图": ["第 {page} 页截图", "Page {page} screenshot"],
+  "当前环境不支持复制图片到剪贴板": [
+    "当前环境不支持复制图片到剪贴板",
+    "Image clipboard copy is not supported here"
+  ],
+  "已复制截图到剪贴板": ["已复制截图到剪贴板", "Screenshot copied to clipboard"],
+  "区域截图操作": ["区域截图操作", "Region capture actions"],
+  "取消截图": ["取消截图", "Dismiss capture"],
+  "正在插入…": ["正在插入…", "Inserting…"],
+  "复制图片": ["复制图片", "Copy image"],
+  "请先在「设置 → 翻译」或「AI 模型」配置可用模型。": [
+    "请先在「设置 → 翻译」或「AI 模型」配置可用模型。",
+    "Please configure a model in Settings → Translation or AI Models first."
+  ],
+  "ChatGPT 账号仅支持在右侧 AI 助手使用，请在「设置 → 翻译」选择翻译模型。": [
+    "ChatGPT 账号仅支持在右侧 AI 助手使用，请在「设置 → 翻译」选择翻译模型。",
+    "ChatGPT accounts only work in the AI Assistant panel. Please choose a translation model in Settings → Translation."
+  ],
+  "请先登录 Capsio 账号后再使用官方模型划词快译。": [
+    "请先登录 Capsio 账号后再使用官方模型划词快译。",
+    "Please sign in to your Capsio account to use official models for quick translation."
+  ],
+  "请先在设置中配置该模型的 API 密钥。": [
+    "请先在设置中配置该模型的 API 密钥。",
+    "Please configure this model's API key in Settings first."
+  ],
+  "重新翻译选段": ["重新翻译选段", "Retranslate selection"],
+  "已复制译文": ["已复制译文", "Translation copied"],
+  "参考译文：": ["参考译文：", "Reference translation:"],
+  "请进一步解析这段内容的技术细节与上下文关联。": [
+    "请进一步解析这段内容的技术细节与上下文关联。",
+    "Please explain the technical details and context of this passage further."
+  ]
 }

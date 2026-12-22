@@ -747,12 +747,21 @@ pub(crate) fn validate_remote_pdf_url(raw: &str) -> Result<reqwest::Url, String>
     Ok(url)
 }
 
-async fn download_pdf(raw_url: &str) -> Result<Vec<u8>, String> {
+pub(crate) async fn download_pdf(raw_url: &str) -> Result<Vec<u8>, String> {
     let url = validate_remote_pdf_url(raw_url)?;
     let response = crate::platform::network::client(reqwest::Client::builder())
         .user_agent("Capsio/0.6 (Academic Paper Connector)")
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(120))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 10 {
+                attempt.error("重定向次数过多。")
+            } else if let Err(message) = validate_remote_pdf_url(attempt.url().as_str()) {
+                attempt.error(message)
+            } else {
+                attempt.follow()
+            }
+        }))
         .build()
         .map_err(|e| format!("初始化网络客户端失败：{e}"))?
         .get(url)
@@ -840,7 +849,7 @@ pub(crate) fn sanitize_pdf_filename(
     format!("{stem}.pdf")
 }
 
-fn build_reference(meta: &ImportMeta) -> Option<Reference> {
+pub(crate) fn build_reference(meta: &ImportMeta) -> Option<Reference> {
     let title = meta
         .title
         .as_deref()

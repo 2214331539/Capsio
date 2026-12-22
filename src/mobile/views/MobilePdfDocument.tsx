@@ -472,3 +472,38 @@ export async function flattenOutline(doc: PDFDocumentProxy): Promise<OutlineItem
     return [];
   }
 }
+
+/** Extracts text from opening pages (abstract/intro) + active page for grounded Mobile AI Q&A. */
+export async function extractPdfContextText(
+  doc: PDFDocumentProxy,
+  currentPage: number,
+  maxChars = 6500,
+): Promise<string> {
+  const numPages = doc.numPages;
+  if (!numPages) return '';
+  const targets: number[] = [];
+  for (const p of [1, 2, currentPage]) {
+    if (p >= 1 && p <= numPages && !targets.includes(p)) targets.push(p);
+  }
+  const sections: string[] = [];
+  let budget = maxChars;
+  for (const p of targets) {
+    if (budget <= 200) break;
+    try {
+      const pdfPage = await doc.getPage(p);
+      const tc = await pdfPage.getTextContent();
+      const raw = tc.items
+        .map((item) => ('str' in item ? sanitizePdfText(item.str) : ''))
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!raw) continue;
+      const slice = raw.slice(0, Math.min(budget, p === currentPage ? 3500 : 2200));
+      sections.push(`[第 ${p} 页]\n${slice}`);
+      budget -= slice.length;
+    } catch {
+      // Best-effort text extraction: keep remaining pages.
+    }
+  }
+  return sections.join('\n\n');
+}

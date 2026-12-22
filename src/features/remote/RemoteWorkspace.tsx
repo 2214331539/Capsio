@@ -442,22 +442,30 @@ export function RemoteWorkspace({
     }
   }
 
-  // The AI sees the open file on the host.
+  // The AI sees the open file (including its content) on the host.
   const onContextRef = useRef(onContext);
   onContextRef.current = onContext;
   const connectionId = connection?.id;
   const connectionTarget = connection?.target;
   const activeRemotePath = place?.active;
+  const activeRemoteSession =
+    backend && activeRemotePath ? getFileSession(backend, project.id, activeRemotePath) : null;
+  const activeRemoteText = useSyncExternalStore(
+    (listener) => activeRemoteSession?.subscribe(listener) ?? (() => {}),
+    () => activeRemoteSession?.getSnapshot().content ?? '',
+  );
   useEffect(() => {
     if (!viewActive || !connectionId || !connectionTarget) return;
+    const excerpt = activeRemoteText ? activeRemoteText.slice(0, 12000) : undefined;
     onContextRef.current({
       projectId: project.id,
       workspace: 'remote',
       title: activeRemotePath ? nameOf(activeRemotePath) : connectionTarget,
       resourceId: activeRemotePath ?? undefined,
       path: activeRemotePath ?? undefined,
+      text: excerpt,
     });
-  }, [viewActive, connectionId, connectionTarget, activeRemotePath, project.id]);
+  }, [viewActive, connectionId, connectionTarget, activeRemotePath, activeRemoteText, project.id]);
 
   const items = (path: string): TreeItem[] => {
     const list = entries[path];
@@ -548,8 +556,7 @@ export function RemoteWorkspace({
       .flatMap((list) => (Array.isArray(list) ? list : []))
       .find((item) => item.path === menu.path);
 
-  const session =
-    backend && place?.active ? getFileSession(backend, project.id, place.active) : null;
+  const session = activeRemoteSession;
 
   return (
     <div className="remote-workspace">
@@ -627,6 +634,7 @@ export function RemoteWorkspace({
                           title: nameOf(session.path),
                           resourceId: session.path,
                           path: session.path,
+                          text: activeRemoteText ? activeRemoteText.slice(0, 12000) : undefined,
                           selection: text || undefined,
                         })
                       }

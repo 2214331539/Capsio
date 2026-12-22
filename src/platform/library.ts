@@ -73,8 +73,17 @@ export type PaperRecord = {
   annotations?: PaperAnnotation[];
 };
 export type LibraryFile = { path: string; content: string; version: string };
+export type ImportedSourcePaper = {
+  paperId: string;
+  path: string;
+  filename: string;
+  title: string;
+  duplicate: boolean;
+};
 export interface LibraryBackend {
   choose(projectId: string): Promise<LibraryScan | null>;
+  ensureManaged?(projectId: string): Promise<LibraryScan>;
+  importSource?(projectId: string, folder: string, input: string): Promise<ImportedSourcePaper>;
   command(projectId: string, operation: LibraryOperation): Promise<LibraryScan>;
   open(projectId: string, path: string): Promise<LibraryPaper>;
   pdf(projectId: string, id: string): Promise<Uint8Array>;
@@ -102,6 +111,9 @@ export function localCommand<T>(name: string, args?: Record<string, unknown>): P
 
 export const nativeLibrary: LibraryBackend = {
   choose: (projectId) => localCommand('library_choose', { projectId }),
+  ensureManaged: (projectId) => localCommand('library_ensure_managed', { projectId }),
+  importSource: (projectId, folder, input) =>
+    localCommand('library_import_source', { projectId, folder, input }),
   command: (projectId, operation) => localCommand('library_command', { projectId, operation }),
   open: (projectId, path) => localCommand('library_open', { projectId, path }),
   pdf: async (projectId, id) =>

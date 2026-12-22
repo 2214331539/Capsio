@@ -291,6 +291,16 @@
 .sf-writing-log-group[data-kind='box'] span {
   background: var(--sf-text-muted);
 }
+.sf-writing-log-row {
+  position: relative;
+  margin-bottom: 6px;
+}
+.sf-writing-log-row > .sf-writing-log-item {
+  margin-bottom: 0;
+}
+.sf-writing-log-fix {
+  margin-top: 4px;
+}
 .sf-writing-log-item {
   display: block;
   width: 100%;

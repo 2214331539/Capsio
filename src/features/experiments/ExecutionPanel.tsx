@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
-import { ArrowDown, FileText, RefreshCw, Square } from 'lucide-react';
+import { ArrowDown, FileText, RefreshCw, Sparkles, Square } from 'lucide-react';
 import { Button } from '../../components/primitives';
 import { Modal } from '../../components/Modal';
 import { t, translateError } from '../../i18n';
+import { emit } from '../../platform/events';
 import type { ResearchFile } from '../../platform/research';
 import { experimentApi, experimentOutput, type Execution } from '../../stores/executions';
 import { statusLabel } from '../../domain/experiments';
@@ -90,12 +91,38 @@ export function ExecutionPanel({
     };
   }, [runId, runStatus, tab, revision]);
   if (!run) return <p className="sf-experiment-empty">{t('尚无本地运行')}</p>;
+  function diagnoseFailure() {
+    if (!run) return;
+    const tail = log.trim().split('\n').slice(-80).join('\n').slice(-4000);
+    const lines = [
+      t('请帮我诊断这次实验运行失败的原因并给出修复建议：'),
+      '',
+      `- ${t('运行')}：${run.name} (${run.id.slice(0, 8)})`,
+      `- ${t('可执行程序')}：\`${run.executable} ${run.configuration.args.join(' ')}\``.trim(),
+      `- ${t('工作目录')}：\`${String(run.directory ?? '')}\``,
+      run.exitCode != null ? `- ${t('退出码')}：${run.exitCode}` : '',
+      run.error ? `- ${t('错误')}：${run.error}` : '',
+      tail ? `\n\`\`\`text\n${tail}\n\`\`\`` : '',
+    ].filter(Boolean);
+    emit('capsio-assistant-ask', { scope: run.project, draft: lines.join('\n') });
+  }
   return (
     <div className="sf-execution-panel">
       <div className="sf-execution-toolbar">
         <code>{run.id.slice(0, 8)}</code>
         <span>{statusLabel(run.status)}</span>
         <span className="spacer" />
+        {run.status === 'failed' || run.error ? (
+          <Button
+            size="sm"
+            variant="primary"
+            tooltip={t('将报错日志发送给 AI 助手诊断原因')}
+            onClick={diagnoseFailure}
+          >
+            <Sparkles size={13} />
+            {t('AI 诊断报错')}
+          </Button>
+        ) : null}
         <Button
           variant="ghost"
           iconOnly

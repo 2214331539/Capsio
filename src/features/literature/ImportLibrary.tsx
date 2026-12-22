@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookCopy, Check, ChevronLeft, FileCode2, FolderOpen, Library } from 'lucide-react';
+import { BookCopy, Check, ChevronLeft, FileCode2, FolderOpen, Globe, Library } from 'lucide-react';
 import { Modal } from '../../components/Modal';
 import { Button, Input } from '../../components/primitives';
 import { t, translateError } from '../../i18n';
+import { emit } from '../../platform/events';
 import {
   nativeReferenceImport,
   type ImportKind,
@@ -148,6 +149,28 @@ export function ImportLibrary({
               {t('正在读取…')}
             </p>
           ) : null}
+          <div className="import-connector-card">
+            <Globe />
+            <div>
+              <strong>{t('浏览器插件（网页一键采集）')}</strong>
+              <p>
+                {t(
+                  '在 Chrome / Edge 浏览 arXiv、Google Scholar、OpenReview、IEEE 时，一键将论文 PDF 与元数据推送到当前文献库。',
+                )}
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                onClose();
+                emit('capsio-open-settings', 'general');
+              }}
+            >
+              {t('查看安装说明')}
+            </Button>
+          </div>
         </div>
       ) : step.name === 'preview' ? (
         <PreviewStep
