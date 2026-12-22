@@ -225,7 +225,10 @@ public sealed class WindowsClipboardSelectionReader : ISelectionReader
         }
         finally
         {
-            if (copiedOwner != IntPtr.Zero)
+            // Never clobber an image/screenshot or file drop placed on the clipboard when
+            // no text selection was actually copied (e.g. a screenshot tool finishing capture).
+            if (copiedOwner != IntPtr.Zero
+                && (selectedText is not null || !HasNonTextClipboardPayload()))
             {
                 for (var attempt = 0; attempt < 5; attempt++)
                 {
@@ -287,6 +290,13 @@ public sealed class WindowsClipboardSelectionReader : ISelectionReader
     }
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+    [DllImport("user32.dll")] private static extern bool IsClipboardFormatAvailable(uint format);
+
+    private static bool HasNonTextClipboardPayload() =>
+        IsClipboardFormatAvailable(2)      // CF_BITMAP
+        || IsClipboardFormatAvailable(8)   // CF_DIB
+        || IsClipboardFormatAvailable(17)  // CF_DIBV5
+        || IsClipboardFormatAvailable(15); // CF_HDROP
 
     private static SelectionTarget? ResolveTarget(ScreenPoint point)
     {
@@ -344,7 +354,10 @@ public sealed class WindowsClipboardSelectionReader : ISelectionReader
     internal static bool IsClipboardFallbackProcessAllowed(string processName) =>
         !string.IsNullOrWhiteSpace(processName) && processName.ToLowerInvariant() is not
             ("cmd" or "conhost" or "powershell" or "pwsh" or "windowsterminal" or "openconsole"
-            or "mintty" or "alacritty" or "wezterm");
+            or "mintty" or "alacritty" or "wezterm"
+            or "wechat" or "weixin" or "wechatappex" or "wechatbrowser" or "qq" or "tim"
+            or "snipaste" or "pixpin" or "sharex" or "screenclippinghost" or "snippingtool"
+            or "greenshot" or "flameshot" or "fscapture" or "faststone" or "lightshot");
 
     private static bool IsClipboardOwnerFromTarget(IntPtr owner, SelectionTarget target)
     {

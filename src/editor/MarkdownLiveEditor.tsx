@@ -15,6 +15,7 @@ import { search, searchKeymap, openSearchPanel } from '@codemirror/search';
 import { Bold, Italic, ImagePlus, ListTree, Search, Code, Undo2, Redo2 } from 'lucide-react';
 import { Button, Dropdown } from '../components/primitives';
 import { t, translateError } from '../i18n';
+import { clipboardFiles } from '../platform/clipboard';
 import type { NoteImages } from '../platform/note-images';
 import type { Heading } from './markdown-document';
 import { bindingFor, shortcutToCodeMirror, type ShortcutSettings } from '../platform/shortcuts';
@@ -207,9 +208,7 @@ export function MarkdownLiveEditor({
               });
             },
             paste: (event) => {
-              const files = [...(event.clipboardData?.files ?? [])].filter((file) =>
-                file.type.startsWith('image/'),
-              );
+              const files = clipboardFiles(event.clipboardData, { imagesOnly: true });
               if (!files.length || !images || view.state.readOnly) return false;
               event.preventDefault();
               void insertRef.current(files);

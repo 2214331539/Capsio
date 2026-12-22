@@ -29,6 +29,63 @@ pub struct YitaState {
     starting: tokio::sync::Mutex<()>,
 }
 
+const SELECTION_STATE_FILE: &str = "capsio-selection-state.json";
+
+fn translation_data_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
+    Ok(app
+        .state::<crate::AppState>()
+        .storage
+        .directory()
+        .parent()
+        .ok_or("数据目录无效")?
+        .join("translation"))
+}
+
+fn read_selection_enabled_at(dir: &Path) -> bool {
+    std::fs::read(dir.join(SELECTION_STATE_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|value| value["enabled"].as_bool())
+        .unwrap_or(false)
+}
+
+fn write_selection_enabled_at(dir: &Path, enabled: bool) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("无法准备翻译配置目录：{e}"))?;
+    let target = dir.join(SELECTION_STATE_FILE);
+    let temp = dir.join(format!("{SELECTION_STATE_FILE}.tmp"));
+    let payload = serde_json::to_vec(&json!({ "enabled": enabled })).map_err(|e| e.to_string())?;
+    std::fs::write(&temp, payload).map_err(|e| format!("保存划词状态失败：{e}"))?;
+    std::fs::rename(&temp, &target).map_err(|e| format!("更新划词状态失败：{e}"))?;
+    Ok(())
+}
+
+/// System-wide selection translation is opt-in (off by default) so Capsio does not install
+/// global mouse/clipboard hooks until the user explicitly enables it.
+pub fn is_selection_enabled<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    translation_data_dir(app)
+        .map(|dir| read_selection_enabled_at(&dir))
+        .unwrap_or(false)
+}
+
+fn is_running<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    app.try_state::<YitaState>().is_some_and(|state| {
+        state.connection.lock().ok().is_some_and(|connection| {
+            connection
+                .as_ref()
+                .is_some_and(|active| !active.sender.is_closed())
+        })
+    })
+}
+
+fn disabled_status() -> Value {
+    json!({
+        "enabled": false,
+        "running": false,
+        "hotkeyRunning": false,
+        "settingsError": Value::Null,
+    })
+}
+
 fn executable<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
     let id = crate::platform::runtimes::RuntimeId::Yita;
     let bundled = crate::platform::runtimes::bundled_dir_for(app, id);
@@ -105,13 +162,7 @@ async fn ensure_started<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<
     {
         return Ok(());
     }
-    let directory = app
-        .state::<crate::AppState>()
-        .storage
-        .directory()
-        .parent()
-        .ok_or("数据目录无效")?
-        .join("translation");
+    let directory = translation_data_dir(app)?;
     std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
     let mut command = tokio::process::Command::new(launchable(app, executable(app)?)?);
     command
@@ -387,6 +438,33 @@ pub async fn command<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     action: Value,
 ) -> Result<Value, String> {
+    match action["type"].as_str() {
+        Some("status") if !is_running(app) && !is_selection_enabled(app) => {
+            let status = disabled_status();
+            crate::platform::tray::update(app, &status);
+            return Ok(status);
+        }
+        Some("appearance") if !is_running(app) => {
+            return Ok(disabled_status());
+        }
+        Some("enabled") => {
+            let want = action["enabled"].as_bool().ok_or("缺少划词开关状态。")?;
+            let dir = translation_data_dir(app)?;
+            write_selection_enabled_at(&dir, want)?;
+            if !want {
+                if is_running(app) {
+                    let _ = send(app, action).await;
+                    stop(app);
+                }
+                let status = disabled_status();
+                crate::platform::tray::update(app, &status);
+                return Ok(status);
+            }
+            ensure_started(app).await?;
+            return send(app, action).await;
+        }
+        _ => {}
+    }
     ensure_started(app).await?;
     send(app, action).await
 }
@@ -402,6 +480,9 @@ pub fn stop<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 pub fn refresh<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     // Storage-only test hosts do not install the desktop translation component.
     if app.try_state::<YitaState>().is_none() {
+        return;
+    }
+    if !is_running(app) && !is_selection_enabled(app) {
         return;
     }
     let host = app.clone();
@@ -663,6 +744,17 @@ mod tests {
         assert_eq!(seen.len(), 2);
         assert_eq!(seen[0]["thinking"]["type"], "disabled");
         assert!(seen[1].get("thinking").is_none());
+    }
+
+    #[test]
+    fn selection_translation_defaults_to_off_and_persists_explicit_toggle() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("translation");
+        assert!(!read_selection_enabled_at(&dir));
+        write_selection_enabled_at(&dir, true).unwrap();
+        assert!(read_selection_enabled_at(&dir));
+        write_selection_enabled_at(&dir, false).unwrap();
+        assert!(!read_selection_enabled_at(&dir));
     }
 }
 

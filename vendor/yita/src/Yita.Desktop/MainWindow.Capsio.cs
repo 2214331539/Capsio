@@ -33,7 +33,7 @@ public sealed partial class MainWindow
                     var legacy = action.GetProperty("legacy");
                     _settings = _settings with
                     {
-                        IsEnabled = !legacy.TryGetProperty("enabled", out var enabled) || enabled.GetBoolean(),
+                        IsEnabled = legacy.TryGetProperty("enabled", out var enabled) && enabled.GetBoolean(),
                         UiLanguage = action.GetProperty("language").GetString() ?? "zh-CN",
                         SourceLanguage = LegacyLanguage(legacy, "sourceLanguage", "自动检测"),
                         TargetLanguage = LegacyLanguage(legacy, "targetLanguage", "简体中文"),

@@ -115,7 +115,7 @@
   background: var(--sf-surface-selected);
 }
 .library-row:focus-visible {
-  box-shadow: inset 2px 0 0 var(--sf-text-primary);
+  box-shadow: inset 0 0 0 1px var(--sf-border-hover);
 }
 .library-name {
   display: flex;

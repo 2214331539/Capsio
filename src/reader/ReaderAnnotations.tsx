@@ -2,10 +2,10 @@ import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 
 import {
   Copy,
   Languages,
+  Lightbulb,
   LocateFixed,
   MessageSquarePlus,
   NotebookPen,
-  Sparkles,
   StickyNote,
   Trash2,
   Underline,
@@ -174,7 +174,7 @@ export function SelectionToolbar({
           tooltip={t('让 AI 解释这段内容或公式')}
           onClick={onExplain}
         >
-          <Sparkles size={15} />
+          <Lightbulb size={15} />
         </Button>
       ) : null}
       {locate ? (

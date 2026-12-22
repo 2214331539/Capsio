@@ -4575,5 +4575,10 @@
   "请进一步解析这段内容的技术细节与上下文关联。": [
     "请进一步解析这段内容的技术细节与上下文关联。",
     "Please explain the technical details and context of this passage further."
+  ],
+  "全局划词翻译": ["全局划词翻译", "System-wide selection translation"],
+  "默认关闭。Capsio 阅读器内已内置划词快译；如需在浏览器或其他应用中选中文字自动翻译，可在此开启全局划词。": [
+    "默认关闭。Capsio 阅读器内已内置划词快译；如需在浏览器或其他应用中选中文字自动翻译，可在此开启全局划词。",
+    "Off by default. Capsio's PDF reader already includes built-in quick translation; enable this only if you also want automatic selection translation across other apps."
   ]
 }

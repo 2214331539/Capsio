@@ -73,6 +73,10 @@ public sealed class WindowsSelectionAdapterTests
     [Theory]
     [InlineData("WindowsTerminal", false)]
     [InlineData("pwsh", false)]
+    [InlineData("WeChat", false)]
+    [InlineData("Weixin", false)]
+    [InlineData("Snipaste", false)]
+    [InlineData("ScreenClippingHost", false)]
     [InlineData("wpspdf", true)]
     [InlineData("AcroRd32", true)]
     public void CopyFallbackAvoidsSendingInterruptCommandsToTerminals(string process, bool expected) =>

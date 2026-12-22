@@ -21,8 +21,15 @@ pub fn update<R: Runtime>(app: &tauri::AppHandle<R>, status: &Value) {
 
 pub fn install<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "打开 Capsio", true, None::<&str>)?;
-    let enabled =
-        CheckMenuItem::with_id(app, "selection", "启用划词翻译", true, true, None::<&str>)?;
+    let initial_enabled = crate::translation::yita::is_selection_enabled(app);
+    let enabled = CheckMenuItem::with_id(
+        app,
+        "selection",
+        "启用划词翻译",
+        true,
+        initial_enabled,
+        None::<&str>,
+    )?;
     let clipboard = MenuItem::with_id(app, "clipboard", "翻译剪贴板", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "翻译设置…", true, None::<&str>)?;
     let repair = MenuItem::with_id(app, "repair", "修复划词捕获", true, None::<&str>)?;
@@ -45,23 +52,46 @@ pub fn install<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> {
                 let result = async {
                     if id == "quit" {
                         let window = host.get_webview_window("main").ok_or("主窗口不可用。")?;
-                        window.unminimize().and_then(|_| window.show()).and_then(|_| window.set_focus()).map_err(|e| e.to_string())?;
+                        window
+                            .unminimize()
+                            .and_then(|_| window.show())
+                            .and_then(|_| window.set_focus())
+                            .map_err(|e| e.to_string())?;
                         // Use the frontend's existing dirty-file and running-task guard.
-                        return host.emit_to(tauri::EventTarget::webview(window.label()), "capsio-exit-requested", ()).map_err(|e| e.to_string());
+                        return host
+                            .emit_to(
+                                tauri::EventTarget::webview(window.label()),
+                                "capsio-exit-requested",
+                                (),
+                            )
+                            .map_err(|e| e.to_string());
                     }
                     if id == "show" {
                         let window = host.get_webview_window("main").ok_or("主窗口不可用。")?;
-                        return window.unminimize().and_then(|_| window.show()).and_then(|_| window.set_focus()).map_err(|e| e.to_string());
+                        return window
+                            .unminimize()
+                            .and_then(|_| window.show())
+                            .and_then(|_| window.set_focus())
+                            .map_err(|e| e.to_string());
                     }
-                    // Read authoritative Yita settings; native check menus toggle before this callback.
                     let action = if id == "selection" {
-                        let status = crate::translation::yita::command(&host, json!({"type":"status"})).await?;
-                        json!({"type":"enabled", "enabled": !status["enabled"].as_bool().ok_or("翻译状态无效。")?})
-                    } else { json!({"type":id}) };
-                    crate::translation::yita::command(&host, action).await.map(|_| ())
-                }.await;
+                        let next = !crate::translation::yita::is_selection_enabled(&host);
+                        json!({"type":"enabled", "enabled": next})
+                    } else {
+                        json!({"type":id})
+                    };
+                    crate::translation::yita::command(&host, action)
+                        .await
+                        .map(|_| ())
+                }
+                .await;
                 if let Err(error) = result {
-                    rfd::AsyncMessageDialog::new().set_title("Capsio 翻译").set_description(error).set_level(rfd::MessageLevel::Error).show().await;
+                    rfd::AsyncMessageDialog::new()
+                        .set_title("Capsio 翻译")
+                        .set_description(error)
+                        .set_level(rfd::MessageLevel::Error)
+                        .show()
+                        .await;
                 }
             });
         });

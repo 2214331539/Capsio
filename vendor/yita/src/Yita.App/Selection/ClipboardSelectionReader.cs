@@ -99,6 +99,7 @@ internal sealed class ClipboardSelectionReader : ISelectionReader
 
         uint? copiedClipboardSequence = null;
         IntPtr copiedClipboardOwner = IntPtr.Zero;
+        var copiedText = false;
         try
         {
             var copyTargets = ResolveCopyTargets(point);
@@ -115,6 +116,7 @@ internal sealed class ClipboardSelectionReader : ISelectionReader
                 var result = await ReadShortcutSelectionAsync(copyTargets, originalSequence, cancellationToken, retry: true);
                 copiedClipboardSequence = result.Sequence;
                 copiedClipboardOwner = result.Owner;
+                copiedText = !string.IsNullOrWhiteSpace(result.Text);
                 return result.Text;
             }
 
@@ -152,6 +154,7 @@ internal sealed class ClipboardSelectionReader : ISelectionReader
                 {
                     copiedClipboardSequence = copyResult.Sequence;
                     copiedClipboardOwner = copyResult.Owner;
+                    copiedText = !string.IsNullOrWhiteSpace(copyResult.Text);
                     return copyResult.Text;
                 }
                 if (copyResult.Changed) return null;
@@ -167,6 +170,7 @@ internal sealed class ClipboardSelectionReader : ISelectionReader
             var shortcutResult = await ReadShortcutSelectionAsync(copyTargets, originalSequence, cancellationToken, retry: false);
             copiedClipboardSequence = shortcutResult.Sequence;
             copiedClipboardOwner = shortcutResult.Owner;
+            copiedText = !string.IsNullOrWhiteSpace(shortcutResult.Text);
             return shortcutResult.Text;
         }
         catch (ExternalException)
@@ -185,7 +189,11 @@ internal sealed class ClipboardSelectionReader : ISelectionReader
             {
                 try
                 {
-                    if (previousClipboard is null) WpfClipboard.Clear();
+                    if (!copiedText && (WpfClipboard.ContainsImage() || WpfClipboard.ContainsFileDropList()))
+                    {
+                        // Leave user screenshots or copied files untouched.
+                    }
+                    else if (previousClipboard is null) WpfClipboard.Clear();
                     else WpfClipboard.SetDataObject(previousClipboard, true);
                 }
                 catch (ExternalException)

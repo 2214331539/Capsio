@@ -1,12 +1,4 @@
-import {
-  AlertTriangle,
-  CircleX,
-  Download,
-  LoaderCircle,
-  RefreshCw,
-  Sparkles,
-  X,
-} from 'lucide-react';
+import { AlertTriangle, CircleX, Download, LoaderCircle, RefreshCw, Wrench, X } from 'lucide-react';
 import { Button } from '../../components/primitives';
 import { t } from '../../i18n';
 import { emit } from '../../platform/events';
@@ -103,7 +95,7 @@ export function WritingPdfPane({
           <span className="spacer" />
           {projectId && errors.length ? (
             <Button size="sm" variant="primary" onClick={() => askAiFix(errors)}>
-              <Sparkles size={13} />
+              <Wrench size={13} />
               {t('AI 修复错误')}
             </Button>
           ) : null}
@@ -148,7 +140,7 @@ export function WritingPdfPane({
                       tooltip={t('将此报错发给 AI 助手并定位修复')}
                       onClick={() => askAiFix([entry])}
                     >
-                      <Sparkles size={12} />
+                      <Wrench size={12} />
                       {t('AI 修复')}
                     </Button>
                   ) : null}

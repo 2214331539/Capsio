@@ -226,6 +226,7 @@ export function TreeView({
       role="tree"
       aria-label={label}
       aria-multiselectable={onSelectionChange ? true : undefined}
+      data-searching={highlightedIds?.size ? 'true' : undefined}
       className="sf-tree"
     >
       {draftAt === 0 ? draftRow : null}

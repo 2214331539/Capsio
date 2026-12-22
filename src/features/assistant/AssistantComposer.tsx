@@ -1,4 +1,5 @@
 import { t } from '../../i18n';
+import { clipboardFiles } from '../../platform/clipboard';
 import {
   ArrowUp,
   ChevronUp,
@@ -218,7 +219,7 @@ export function AssistantComposer({
       className="sf-ai-composer"
       data-dragging={dragging || undefined}
       onPaste={(event) => {
-        const files = Array.from(event.clipboardData.files);
+        const files = clipboardFiles(event.clipboardData);
         if (!files.length) return;
         event.preventDefault();
         onAttach?.(files);

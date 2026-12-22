@@ -956,12 +956,12 @@
 }
 .pdf-page .textLayer mark.pdf-find-match {
   color: transparent;
-  background: rgb(250 204 21 / 45%);
+  background: rgb(234 197 79 / 34%);
   border-radius: 2px;
 }
 .pdf-page .textLayer mark.pdf-find-match.is-current {
-  background: rgb(249 115 22 / 65%);
-  outline: 1px solid rgb(234 88 12 / 85%);
+  background: rgb(217 146 43 / 48%);
+  box-shadow: 0 0 0 1px rgb(180 112 24 / 55%);
 }
 
 /* Crosshair drag-to-capture overlay for sending a PDF figure/formula screenshot to AI. */
@@ -1061,8 +1061,8 @@
 .pdf-qt-source {
   margin: 0;
   padding: 6px 8px;
-  border-left: 2px solid var(--sf-border-control);
-  border-radius: 4px;
+  border: 1px solid var(--sf-border-subtle);
+  border-radius: var(--sf-radius);
   background: var(--sf-surface-sunken);
   color: var(--sf-text-muted);
   font-size: var(--sf-font-size-xs);

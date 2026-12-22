@@ -66,10 +66,10 @@ export function NativeTranslationPanel() {
       className="settings-data settings-translation sf-native-translator"
       aria-label={t('翻译')}
     >
-      <h3>{t('划词翻译')}</h3>
+      <h3>{t('全局划词翻译')}</h3>
       <p>
         {t(
-          '在论文、浏览器或其他应用中选中文字，松开鼠标后自动翻译。固定窗口后，再次划词会打开新的翻译窗口。',
+          '默认关闭。Capsio 阅读器内已内置划词快译；如需在浏览器或其他应用中选中文字自动翻译，可在此开启全局划词。',
         )}
       </p>
       {status && (

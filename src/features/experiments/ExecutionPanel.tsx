@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
-import { ArrowDown, FileText, RefreshCw, Sparkles, Square } from 'lucide-react';
+import { ArrowDown, FileText, RefreshCw, Square, Wrench } from 'lucide-react';
 import { Button } from '../../components/primitives';
 import { Modal } from '../../components/Modal';
 import { t, translateError } from '../../i18n';
@@ -119,7 +119,7 @@ export function ExecutionPanel({
             tooltip={t('将报错日志发送给 AI 助手诊断原因')}
             onClick={diagnoseFailure}
           >
-            <Sparkles size={13} />
+            <Wrench size={13} />
             {t('AI 诊断报错')}
           </Button>
         ) : null}

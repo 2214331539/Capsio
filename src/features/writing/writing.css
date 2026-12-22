@@ -306,10 +306,9 @@
   width: 100%;
   margin-bottom: 6px;
   padding: 8px 10px;
-  border: 0;
-  border-left: 3px solid var(--sf-status-warning);
+  border: 1px solid var(--sf-border-subtle);
   border-radius: var(--sf-radius-lg);
-  background: var(--sf-surface-chrome);
+  background: var(--sf-surface-raised);
   color: var(--sf-text-primary);
   font: inherit;
   font-size: 12.5px;
@@ -320,11 +319,11 @@
   cursor: default;
 }
 .sf-writing-log-item[data-kind='error'] {
-  border-left-color: var(--sf-status-danger);
-  background: color-mix(in srgb, var(--sf-status-danger) 6%, var(--sf-surface-chrome));
+  border-color: color-mix(in srgb, var(--sf-status-danger) 24%, var(--sf-border-subtle));
+  background: color-mix(in srgb, var(--sf-status-danger) 4%, var(--sf-surface-raised));
 }
 .sf-writing-log-item[data-kind='box'] {
-  border-left-color: var(--sf-text-muted);
+  background: var(--sf-surface-chrome);
 }
 .sf-writing-log-line {
   display: flex;

@@ -569,9 +569,9 @@
   min-height: 26px;
   padding: 2px 4px 2px 8px;
   border-bottom: 1px solid var(--sf-border-subtle);
-  background: color-mix(in srgb, var(--sf-mark) 22%, var(--sf-surface-chrome));
+  background: var(--sf-surface-chrome);
   font-size: var(--sf-font-size-xs);
-  color: var(--sf-text-secondary);
+  color: var(--sf-text-muted);
 }
 .library-search-count {
   min-width: 0;

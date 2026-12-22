@@ -2520,8 +2520,8 @@
 .cm-translate-source {
   margin: 0;
   padding: 10px 12px;
-  border-left: 3px solid var(--sf-accent);
-  border-radius: 0 var(--sf-radius) var(--sf-radius) 0;
+  border: 1px solid var(--sf-border-subtle);
+  border-radius: var(--sf-radius);
   background: var(--sf-surface-sunken);
   color: var(--sf-text-secondary);
   font-size: 13px;
