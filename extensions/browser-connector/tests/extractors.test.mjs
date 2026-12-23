@@ -8,6 +8,11 @@ import {
   extractCandidatesFromSnapshot,
   extractFromLink,
 } from '../src/extractors.js';
+import {
+  ancestorFolderPaths,
+  buildFolderTree,
+  normalizeFolderPath,
+} from '../src/folder-tree.js';
 import { hasPdfMagic, utf8ToBase64 } from '../src/connector-client.js';
 
 test('extracts arXiv landing page with citation metadata', () => {
@@ -155,4 +160,34 @@ test('right-click link extraction, filename sanitization, PDF magic check, and U
 test('popup.css enforces [hidden] so flex containers cannot stay visible when hidden', () => {
   const css = readFileSync(new URL('../src/popup.css', import.meta.url), 'utf8');
   assert.match(css, /\[hidden\]\s*\{[^}]*display:\s*none\s*!important/i);
+});
+
+test('folder-tree builds nested folder hierarchy and ancestor paths cleanly', () => {
+  assert.equal(normalizeFolderPath('  Survey\\2026//Video/ '), 'Survey/2026/Video');
+  assert.equal(normalizeFolderPath('.././Baseline'), 'Baseline');
+
+  const tree = buildFolderTree(['Result', 'Survey/2026/Video', 'Baseline', 'Survey/2025']);
+  assert.deepEqual(
+    tree.map((node) => node.name),
+    ['Baseline', 'Result', 'Survey'],
+  );
+  const survey = tree.find((node) => node.name === 'Survey');
+  assert.equal(survey.path, 'Survey');
+  assert.deepEqual(
+    survey.children.map((node) => node.path),
+    ['Survey/2025', 'Survey/2026'],
+  );
+  assert.deepEqual(
+    survey.children[1].children.map((node) => node.path),
+    ['Survey/2026/Video'],
+  );
+
+  assert.deepEqual(ancestorFolderPaths('Survey/2026/Video'), ['Survey', 'Survey/2026']);
+  assert.deepEqual(ancestorFolderPaths('Baseline'), []);
+});
+
+test('popup markup uses sidebar-style folder tree dropdown without noisy status clutter', () => {
+  const html = readFileSync(new URL('../src/popup.html', import.meta.url), 'utf8');
+  assert.match(html, /role="tree"/);
+  assert.doesNotMatch(html, /statusPill|已自动加入后台翻译/);
 });

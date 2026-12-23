@@ -64,6 +64,7 @@ const RUNTIME_FILES = [
   'src/background.js',
   'src/connector-client.js',
   'src/extractors.js',
+  'src/folder-tree.js',
   'src/page-snapshot.js',
   'src/popup.html',
   'src/popup.css',
