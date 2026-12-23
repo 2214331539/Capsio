@@ -1,24 +1,19 @@
 :root {
   --bg: #ffffff;
-  --doc-bg: #f7f6f3;
-  --tree-bg: #f5f5f5;
-  --hover: rgba(24, 24, 27, 0.05);
-  --selected: rgba(24, 24, 27, 0.085);
-  --border: rgba(24, 24, 27, 0.09);
+  --tree-bg: #f6f6f4;
+  --hover: rgba(24, 24, 27, 0.045);
+  --selected: rgba(24, 24, 27, 0.08);
   --border-strong: rgba(24, 24, 27, 0.16);
   --divider: rgba(24, 24, 27, 0.08);
   --text: #18181b;
   --text-2: #52525b;
-  --muted: #7b7b84;
+  --muted: #808088;
   --ink: #18181b;
   --ink-hover: #303036;
   --ink-text: #ffffff;
   --ok-text: #2a6a3f;
-  --ok-bg: #edf5ef;
   --warn-text: #956400;
-  --warn-bg: #fbf3db;
   --err-text: #9f2f2d;
-  --err-bg: #fdebeb;
   --font-sans:
     -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI',
     'PingFang SC', 'Microsoft YaHei UI', sans-serif;
@@ -28,25 +23,20 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #17171a;
-    --doc-bg: #202024;
-    --tree-bg: #131316;
-    --hover: rgba(255, 255, 255, 0.055);
-    --selected: rgba(255, 255, 255, 0.1);
-    --border: rgba(255, 255, 255, 0.09);
+    --tree-bg: #121215;
+    --hover: rgba(255, 255, 255, 0.05);
+    --selected: rgba(255, 255, 255, 0.095);
     --border-strong: rgba(255, 255, 255, 0.17);
     --divider: rgba(255, 255, 255, 0.08);
     --text: #f2f2f4;
     --text-2: #a8a8b2;
-    --muted: #7e7e88;
+    --muted: #7b7b86;
     --ink: #f4f4f5;
     --ink-hover: #e2e2e7;
     --ink-text: #141416;
     --ok-text: #6fd395;
-    --ok-bg: rgba(74, 222, 128, 0.12);
     --warn-text: #e9b949;
-    --warn-bg: rgba(245, 158, 11, 0.14);
     --err-text: #f38b88;
-    --err-bg: rgba(248, 113, 113, 0.14);
   }
 }
 
@@ -60,8 +50,8 @@
 
 body {
   margin: 0;
-  width: 356px;
-  min-height: 180px;
+  width: 348px;
+  min-height: 164px;
   max-height: 580px;
   background: var(--bg);
   color: var(--text);
@@ -80,16 +70,15 @@ input {
 .shell {
   display: flex;
   flex-direction: column;
-  padding: 11px 14px 13px;
-  gap: 10px;
 }
 
-/* Header: quiet wordmark + single utility icon */
+/* Header: quiet chrome on the single popup surface */
 .header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding: 12px 14px 6px;
 }
 
 .brand {
@@ -99,16 +88,17 @@ input {
 }
 
 .brand-icon {
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
   border-radius: 4px;
   display: block;
 }
 
 .brand h1 {
   margin: 0;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
+  color: var(--text-2);
   letter-spacing: -0.01em;
 }
 
@@ -117,10 +107,10 @@ input {
   border: 0;
   background: transparent;
   color: var(--muted);
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   padding: 0;
-  border-radius: 6px;
+  border-radius: 5px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -134,12 +124,9 @@ input {
   color: var(--text);
 }
 
-/* Offline panel */
+/* Offline view: plain typography directly on the popup canvas */
 .offline-panel {
-  padding: 14px 12px;
-  border-radius: 8px;
-  background: var(--doc-bg);
-  border: 1px solid var(--border);
+  padding: 8px 14px 16px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -148,7 +135,7 @@ input {
 
 .offline-title {
   margin: 0;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
 }
 
@@ -156,7 +143,7 @@ input {
   margin: 0;
   font-size: 12px;
   color: var(--text-2);
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .offline-desc code {
@@ -167,13 +154,13 @@ input {
 .main {
   display: flex;
   flex-direction: column;
-  gap: 10px;
 }
 
 /* Optional manual link bar */
 .manual-bar {
   display: flex;
   gap: 6px;
+  padding: 4px 14px 10px;
 }
 
 .manual-bar input {
@@ -193,18 +180,17 @@ input {
   border-color: var(--text);
 }
 
-/* Paper zone: tactile warm document card, clearly distinct from the flat destination row below */
+/* Paper zone: borderless editorial typography directly on the surface (no nested card!) */
 .paper-section {
   display: flex;
   flex-direction: column;
-  gap: 6px;
 }
 
 .batch-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 2px;
+  padding: 2px 14px 6px;
   font-size: 11.5px;
   color: var(--muted);
 }
@@ -225,31 +211,25 @@ input {
   text-underline-offset: 2px;
 }
 
-.papers-list {
-  border-radius: 9px;
-  background: var(--doc-bg);
-  border: 1px solid var(--border);
-  overflow: hidden;
-}
-
 .papers-list:empty {
   display: none;
 }
 
 .papers-list.is-batch {
-  max-height: 196px;
+  max-height: 192px;
   overflow-y: auto;
+  border-top: 1px solid var(--divider);
 }
 
 .paper-card {
-  padding: 11px 12px;
+  padding: 6px 14px 14px;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
 .papers-list.is-batch .paper-card {
-  padding: 8px 10px;
+  padding: 8px 14px;
   gap: 4px;
   border-bottom: 1px solid var(--divider);
 }
@@ -276,19 +256,20 @@ input {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 
 .paper-title-row {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
 }
 
 .paper-title {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
+  letter-spacing: -0.015em;
   line-height: 1.4;
   color: var(--text);
   word-break: break-word;
@@ -299,43 +280,52 @@ input {
 }
 
 .papers-list.is-batch .paper-title {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
+  letter-spacing: 0;
 }
 
 .paper-rename-btn {
   width: 22px;
   height: 22px;
   flex-shrink: 0;
-  margin-top: -1px;
+  margin-top: 0;
+  opacity: 0.72;
+}
+
+.paper-rename-btn:hover {
+  opacity: 1;
 }
 
 .paper-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   font-size: 11.5px;
   color: var(--muted);
 }
 
+/* Typographic source tag instead of a boxed badge */
 .badge {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--bg);
-  border: 1px solid var(--border);
   color: var(--text-2);
+}
+
+.paper-meta .badge + span::before {
+  content: '·';
+  margin-right: 5px;
+  color: var(--muted);
 }
 
 .paper-filename {
   width: 100%;
   height: 28px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: 5px;
   border: 1px solid var(--border-strong);
   background: var(--bg);
   color: var(--text);
@@ -349,37 +339,30 @@ input {
 
 .paper-status {
   font-size: 11.5px;
-  padding: 4px 8px;
-  border-radius: 5px;
+  line-height: 1.4;
   word-break: break-all;
 }
 
 .paper-status.ok {
-  background: var(--ok-bg);
   color: var(--ok-text);
 }
 
 .paper-status.warn {
-  background: var(--warn-bg);
   color: var(--warn-text);
 }
 
 .paper-status.err {
-  background: var(--err-bg);
   color: var(--err-text);
 }
 
 .empty-state {
-  padding: 14px 12px;
-  border-radius: 9px;
-  background: var(--doc-bg);
-  border: 1px solid var(--border);
+  padding: 6px 14px 14px;
 }
 
 .empty-title {
   margin: 0 0 3px;
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 550;
 }
 
 .empty-desc {
@@ -389,7 +372,7 @@ input {
   line-height: 1.5;
 }
 
-/* Destination row: flat hairline inspector control (no card stacking!) */
+/* Destination band: full-bleed hairline row + flush sidebar-style folder tree */
 .dest-section {
   display: flex;
   flex-direction: column;
@@ -403,13 +386,21 @@ input {
   border: 0;
   background: transparent;
   color: var(--text);
-  padding: 9px 2px;
+  padding: 10px 14px;
   display: flex;
   align-items: center;
   gap: 10px;
   cursor: pointer;
   text-align: left;
-  transition: color 0.12s ease;
+  transition: background 0.12s ease;
+}
+
+.dest-trigger:hover {
+  background: var(--hover);
+}
+
+.dest-trigger[aria-expanded='true'] {
+  background: var(--tree-bg);
 }
 
 .dest-label {
@@ -424,15 +415,6 @@ input {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 7px;
-  margin: -3px 0;
-  border-radius: 6px;
-  transition: background 0.12s ease;
-}
-
-.dest-trigger:hover .dest-value,
-.dest-trigger[aria-expanded='true'] .dest-value {
-  background: var(--hover);
 }
 
 .dest-folder-icon {
@@ -466,21 +448,18 @@ input {
   transform: rotate(180deg);
 }
 
-/* Sidebar-style folder tree dropdown */
+/* Flush full-bleed folder tree drawer (no inner rounded card border) */
 .folder-dropdown {
-  margin: 0 0 9px;
-  border-radius: 8px;
   background: var(--tree-bg);
-  border: 1px solid var(--border);
-  overflow: hidden;
+  border-top: 1px solid var(--divider);
   display: flex;
   flex-direction: column;
 }
 
 .folder-tree {
-  max-height: 212px;
+  max-height: 216px;
   overflow-y: auto;
-  padding: 4px;
+  padding: 5px 8px;
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -498,7 +477,7 @@ input {
   gap: 4px;
   min-height: 28px;
   padding: 3px 8px 3px 6px;
-  border-radius: 6px;
+  border-radius: 5px;
   color: var(--text-2);
   font-size: 12px;
   cursor: pointer;
@@ -523,7 +502,7 @@ input {
 }
 
 .tree-row.is-disabled {
-  opacity: 0.5;
+  opacity: 0.48;
   cursor: not-allowed;
 }
 
@@ -602,7 +581,7 @@ input {
 
 .folder-dropdown-foot {
   border-top: 1px solid var(--divider);
-  padding: 4px;
+  padding: 4px 8px;
 }
 
 .tree-create-trigger {
@@ -612,7 +591,7 @@ input {
   background: transparent;
   color: var(--muted);
   height: 27px;
-  padding: 0 8px;
+  padding: 0 6px;
   border-radius: 5px;
   display: inline-flex;
   align-items: center;
@@ -631,7 +610,7 @@ input {
   display: flex;
   align-items: center;
   gap: 5px;
-  padding: 2px;
+  padding: 2px 0;
 }
 
 .tree-create-prefix {
@@ -661,23 +640,23 @@ input {
   border-color: var(--text);
 }
 
-/* Footer */
+/* Action Footer */
 .footer {
   position: sticky;
   bottom: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-top: 2px;
+  gap: 9px;
+  padding: 12px 14px 13px;
   background: var(--bg);
 }
 
 .btn-primary {
   appearance: none;
   width: 100%;
-  height: 36px;
+  height: 35px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 6px;
   background: var(--ink);
   color: var(--ink-text);
   font-size: 13px;
@@ -727,7 +706,6 @@ input {
 .footer-meta {
   display: flex;
   align-items: center;
-  padding: 0 2px;
 }
 
 .checkbox-row {
@@ -745,24 +723,22 @@ input {
   accent-color: var(--ink);
 }
 
+/* Flat typographic feedback line (no heavy colored alert box) */
 .feedback {
-  padding: 8px 10px;
-  border-radius: 7px;
   font-size: 12px;
   line-height: 1.45;
+  padding: 0 1px;
 }
 
 .feedback.ok {
-  background: var(--ok-bg);
   color: var(--ok-text);
+  font-weight: 500;
 }
 
 .feedback.warn {
-  background: var(--warn-bg);
   color: var(--warn-text);
 }
 
 .feedback.err {
-  background: var(--err-bg);
   color: var(--err-text);
 }
