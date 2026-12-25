@@ -255,23 +255,30 @@ def is_already_target_language(text, lang_out="zh-CN"):
 
 
 def is_document_already_target_language(sample_texts, lang_out="zh-CN"):
-    """High-precision check on sampled PDF page texts to skip already-Chinese PDFs before ONNX.
+    """High-precision check on sampled PDF page texts to skip already-target-language PDFs before ONNX.
 
-    Conservative by design: bilingual or English-abstract-heavy papers still translate normally.
+    Conservative by design: bilingual or mixed-language papers still translate normally.
     """
-    if not (lang_out or "").lower().startswith("zh"):
-        return False
+    lang = (lang_out or "").strip().lower()
     joined = "\n".join((t or "") for t in sample_texts)
     non_space = sum(1 for ch in joined if not ch.isspace())
     if non_space < 200:
         return False
     cjk_count = len(_CJK_RE.findall(joined))
-    if (cjk_count / non_space) < 0.60:
-        return False
     words = [w.lower() for w in _ASCII_WORD_RE.findall(joined)]
     prose_stops = sum(1 for w in words if w in _PROSE_STOPWORDS)
-    # Reject if there is a meaningful amount of English prose (e.g., bilingual paper or English abstract).
-    return prose_stops < 12
+    if lang.startswith("zh"):
+        if (cjk_count / non_space) < 0.60:
+            return False
+        # Reject if there is a meaningful amount of English prose (e.g., bilingual paper or English abstract).
+        return prose_stops < 12
+    if lang.startswith("en"):
+        # Skip already-English PDFs when the user's target translation language is English.
+        if (cjk_count / non_space) > 0.03:
+            return False
+        ascii_letters = sum(1 for ch in joined if "a" <= ch.lower() <= "z")
+        return (ascii_letters / non_space) >= 0.65 and prose_stops >= 20
+    return False
 
 
 _NUMERIC_CELL_RE = re.compile(

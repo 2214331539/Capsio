@@ -58,17 +58,33 @@ it('shows a translation that is already there', async () => {
   expect(await screen.findByLabelText('Translated PDF')).toBeTruthy();
 });
 
-it('a finished translation can be done again once confirmed', async () => {
+it('offers split retranslation choices: cache-reusing gap fill and full clear-cache retranslate', async () => {
   const { engine } = fakeEngine({ state: 'done', progress: 100 });
   render(<PaperTranslation projectId="p" paper={paper} title="Paper" engine={engine} />);
   const again = await screen.findByRole('button', { name: '重新翻译' });
+  await act(async () => fireEvent.click(again));
+  const fillGaps = await screen.findByRole('menuitem', { name: '补译遗漏段落（复用缓存）' });
   confirmed.answer = false;
-  await act(async () => fireEvent.click(again));
+  await act(async () => fireEvent.click(fillGaps));
   expect(engine.retranslate).not.toHaveBeenCalled();
-  confirmed.answer = true;
+
   await act(async () => fireEvent.click(again));
+  confirmed.answer = true;
+  await act(async () =>
+    fireEvent.click(await screen.findByRole('menuitem', { name: '补译遗漏段落（复用缓存）' })),
+  );
   expect(engine.retranslate).toHaveBeenCalledWith('p', 'a');
   expect(await screen.findByText('准备翻译…')).toBeTruthy();
+
+  cleanup();
+  const second = fakeEngine({ state: 'done', progress: 100 });
+  render(<PaperTranslation projectId="p" paper={paper} title="Paper" engine={second.engine} />);
+  const again2 = await screen.findByRole('button', { name: '重新翻译' });
+  await act(async () => fireEvent.click(again2));
+  confirmed.answer = true;
+  const clearCache = await screen.findByRole('menuitem', { name: '清空缓存重新翻译' });
+  await act(async () => fireEvent.click(clearCache));
+  expect(second.engine.retranslate).toHaveBeenCalledWith('p', 'a', { ignoreCache: true });
 });
 
 it('says where a waiting paper stands: its place in the queue, a pause and why, or a failure', async () => {

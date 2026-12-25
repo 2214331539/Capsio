@@ -31,6 +31,8 @@ mod run;
 use run::*;
 mod commands;
 pub use commands::*;
+mod worker;
+pub use worker::start;
 
 const RUNNER: &str = include_str!("translator_run.py");
 const RUNNER_CORE: &str = include_str!("translator_core.py");
@@ -51,6 +53,8 @@ const FIRST_PASS: Duration = Duration::from_secs(45);
 const PASS: Duration = Duration::from_secs(2 * 60);
 /// A paper that fails by itself (not the model) is left alone after this many tries.
 const ATTEMPTS: u32 = 3;
+/// Maximum papers translated concurrently so ONNX layout/typesetting overlaps with LLM I/O.
+const MAX_CONCURRENT_JOBS: usize = 2;
 /// Background auto-translation skips books/theses above these limits so unattended scans
 /// never burn quota; opening a paper in the Translation tab still translates it on demand.
 const BG_AUTO_MAX_BYTES: u64 = 25 * 1024 * 1024;
@@ -121,6 +125,8 @@ struct Job {
     fingerprint: String,
     source: PathBuf,
     target: PathBuf,
+    ignore_cache: bool,
+    target_lang: String,
 }
 
 /// The papers one device is about to translate, in that library's translations folder.
@@ -172,7 +178,7 @@ struct RunningJob {
 #[derive(Default)]
 struct Inner {
     queue: VecDeque<Job>,
-    running: Option<RunningJob>,
+    running: Vec<RunningJob>,
     /// Papers someone opened in translation, most recently requested first.
     wanted: Vec<String>,
     /// Background jobs preempted by a user-opened paper so they return cleanly to the queue.
@@ -185,7 +191,7 @@ struct Inner {
     stale_token: Option<String>,
     /// Active official model substituted after a saved official model id was retired on the server.
     official_fallback: Option<String>,
-    worker: bool,
+    active_workers: usize,
     /// What this device last wrote to each claim file, and when.
     written: HashMap<PathBuf, (BTreeMap<String, String>, u64)>,
 }
@@ -195,30 +201,35 @@ impl Inner {
         self.wanted.iter().any(|fp| fp == fingerprint)
     }
 
+    fn is_running_fingerprint(&self, fingerprint: &str) -> bool {
+        self.running.iter().any(|r| r.job.fingerprint == fingerprint)
+    }
+
     /// Promotes `fingerprint` to the front of wanted papers and the pending queue.
     /// If `direct_job` is supplied and the paper is not yet queued or running, inserts it
     /// directly at the front so opening a paper starts immediately without waiting for `pass()`.
-    /// If a non-wanted background paper is currently running, preempts it cleanly (its finished
-    /// paragraphs stay in the SQLite paragraph cache).
+    /// If all concurrent worker slots are occupied by background jobs, preempts the lowest-progress
+    /// background paper cleanly (its finished paragraphs stay in the SQLite paragraph cache).
     fn prioritize_wanted_with_job(&mut self, fingerprint: String, direct_job: Option<Job>) -> bool {
         let already_front = self.wanted.first().is_some_and(|fp| fp == &fingerprint);
         if !already_front {
             self.wanted.retain(|fp| fp != &fingerprint);
             self.wanted.insert(0, fingerprint.clone());
         }
-        let is_running_same = self
-            .running
-            .as_ref()
-            .is_some_and(|r| r.job.fingerprint == fingerprint);
+        let is_running_same = self.is_running_fingerprint(&fingerprint);
         let mut queue_changed = false;
         if let Some(pos) = self
             .queue
             .iter()
             .position(|job| job.fingerprint == fingerprint)
         {
-            if pos > 0 {
-                if let Some(job) = self.queue.remove(pos) {
-                    self.queue.push_front(job);
+            if let Some(mut job) = self.queue.remove(pos) {
+                if let Some(direct) = direct_job {
+                    job.ignore_cache = job.ignore_cache || direct.ignore_cache;
+                    job.target_lang = direct.target_lang;
+                }
+                self.queue.push_front(job);
+                if pos > 0 {
                     queue_changed = true;
                 }
             }
@@ -232,23 +243,33 @@ impl Inner {
         !already_front || queue_changed || preempted
     }
 
-    #[cfg(test)]
-    fn prioritize_wanted(&mut self, fingerprint: String) -> bool {
-        self.prioritize_wanted_with_job(fingerprint, None)
-    }
-
-    /// Stops a currently running background (non-wanted) job so the user's opened paper runs next.
+    /// Stops one currently running background (non-wanted) job when all slots are busy (or
+    /// when a single background job is running and we want immediate responsiveness), picking
+    /// the lowest-progress background job to minimize wasted CPU work.
     fn preempt_background_for(&mut self, wanted_fingerprint: &str) -> bool {
-        let should_preempt = self.running.as_ref().is_some_and(|r| {
-            r.job.fingerprint != wanted_fingerprint && !self.is_wanted(&r.job.fingerprint)
-        });
-        if should_preempt {
-            if let Some(r) = self.running.as_ref() {
-                if !r.stop.swap(true, Ordering::SeqCst) {
-                    self.preempted.insert(r.job.fingerprint.clone());
-                    return true;
-                }
-            }
+        if self.is_running_fingerprint(wanted_fingerprint) {
+            return false;
+        }
+        let candidate_idx = self
+            .running
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| {
+                r.job.fingerprint != wanted_fingerprint && !self.is_wanted(&r.job.fingerprint)
+            })
+            .min_by(|(_, a), (_, b)| {
+                a.progress
+                    .partial_cmp(&b.progress)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .map(|(idx, _)| idx);
+        let Some(idx) = candidate_idx else {
+            return false;
+        };
+        let running = &self.running[idx];
+        if !running.stop.swap(true, Ordering::SeqCst) {
+            self.preempted.insert(running.job.fingerprint.clone());
+            return true;
         }
         false
     }
@@ -505,11 +526,13 @@ pub(crate) fn refresh_model<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 
 fn notify<R: tauri::Runtime>(app: &tauri::AppHandle<R>, job: &Job, status: Status) {
     if let Ok(mut inner) = app.state::<TranslatorState>().inner.lock() {
-        if let Some(running) = inner.running.as_mut() {
-            if running.job.fingerprint == job.fingerprint {
-                running.progress = status.progress;
-                running.stage = status.stage.clone();
-            }
+        if let Some(running) = inner
+            .running
+            .iter_mut()
+            .find(|r| r.job.fingerprint == job.fingerprint)
+        {
+            running.progress = status.progress;
+            running.stage = status.stage.clone();
         }
     }
     let _ = app.emit(
@@ -522,8 +545,8 @@ fn notify<R: tauri::Runtime>(app: &tauri::AppHandle<R>, job: &Job, status: Statu
     );
 }
 
-/// Stops any active full-text translation job cleanly (e.g., before updating the app or
-/// hot-swapping the bundled `babeldoc` runtime) and waits briefly for the Python subprocess
+/// Stops any active full-text translation jobs cleanly (e.g., before updating the app or
+/// hot-swapping the bundled `babeldoc` runtime) and waits briefly for Python subprocesses
 /// to exit so file handles inside the runtime directory are released.
 pub fn stop_active<R: tauri::Runtime>(app: &tauri::AppHandle<R>, hold_for: Duration) {
     let Some(translator) = app.try_state::<TranslatorState>() else {
@@ -540,15 +563,19 @@ pub fn stop_active<R: tauri::Runtime>(app: &tauri::AppHandle<R>, hold_for: Durat
         {
             inner.paused_until = Some(hold_until);
         }
-        if let Some(fp) = inner.running.as_ref().map(|running| {
-            running.stop.store(true, Ordering::SeqCst);
-            running.job.fingerprint.clone()
-        }) {
+        let fps: Vec<String> = inner
+            .running
+            .iter()
+            .map(|running| {
+                running.stop.store(true, Ordering::SeqCst);
+                running.job.fingerprint.clone()
+            })
+            .collect();
+        let any = !fps.is_empty();
+        for fp in fps {
             inner.preempted.insert(fp);
-            true
-        } else {
-            false
         }
+        any
     };
     if !had_running {
         return;
@@ -558,7 +585,7 @@ pub fn stop_active<R: tauri::Runtime>(app: &tauri::AppHandle<R>, hold_for: Durat
         let still_running = translator
             .inner
             .lock()
-            .is_ok_and(|inner| inner.running.is_some());
+            .is_ok_and(|inner| !inner.running.is_empty());
         if !still_running {
             break;
         }
@@ -566,530 +593,6 @@ pub fn stop_active<R: tauri::Runtime>(app: &tauri::AppHandle<R>, hold_for: Durat
     }
 }
 
-/// Starts the background translation: a first look shortly after launch, then one every
-/// couple of minutes or whenever something asks.
-pub fn start<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    let (sender, receiver) = mpsc::channel();
-    if let Ok(mut wake) = app.state::<TranslatorState>().wake.lock() {
-        *wake = Some(sender);
-    }
-    let app = app.clone();
-    std::thread::spawn(move || {
-        let mut wait = FIRST_PASS;
-        loop {
-            match receiver.recv_timeout(wait) {
-                Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => return,
-            }
-            while receiver.try_recv().is_ok() {}
-            pass(&app);
-            wait = PASS;
-        }
-    });
-}
-
-/// Fast pure-Rust heuristic estimating total PDF pages from `/Pages` tree `/Count <N>` entries.
-fn estimate_pdf_page_count(bytes: &[u8]) -> Option<u32> {
-    let needle = b"/Count";
-    let mut best: Option<u32> = None;
-    let mut i = 0usize;
-    while i + needle.len() < bytes.len() {
-        if &bytes[i..i + needle.len()] == needle {
-            let mut j = i + needle.len();
-            // Must be a PDF key boundary (whitespace before digits, not `/Counter`).
-            if j < bytes.len() && matches!(bytes[j], b' ' | b'\t' | b'\r' | b'\n') {
-                while j < bytes.len() && matches!(bytes[j], b' ' | b'\t' | b'\r' | b'\n') {
-                    j += 1;
-                }
-                let start = j;
-                while j < bytes.len() && bytes[j].is_ascii_digit() {
-                    j += 1;
-                }
-                if j > start {
-                    if let Ok(text) = std::str::from_utf8(&bytes[start..j]) {
-                        if let Ok(count) = text.parse::<u32>() {
-                            if (1..=50_000).contains(&count) {
-                                best = Some(best.map_or(count, |prev| prev.max(count)));
-                            }
-                        }
-                    }
-                }
-                i = j;
-                continue;
-            }
-        }
-        i += 1;
-    }
-    best
-}
-
-/// Returns a short reason when `path` is too large for unattended background auto-translation.
-fn exceeds_background_auto_limit(path: &Path) -> Option<String> {
-    let len = std::fs::metadata(path).ok()?.len();
-    if len > BG_AUTO_MAX_BYTES {
-        return Some(format!("{} MB", len / (1024 * 1024)));
-    }
-    let bytes = std::fs::read(path).ok()?;
-    let pages = estimate_pdf_page_count(&bytes)?;
-    (pages > BG_AUTO_MAX_PAGES).then(|| format!("{pages} pages"))
-}
-
-/// One look over every literature folder: decide what this device translates, claim it,
-/// and keep the worker going.
-fn pass<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    let Some(engine) = engine(app) else {
-        return;
-    };
-    let state = app.state::<AppState>();
-    let Ok(Some(data)) = state.storage.load() else {
-        return;
-    };
-    let Ok(me) = crate::collaboration::device(&state).map(|d| d.client_id) else {
-        return;
-    };
-    let library = app.state::<LibraryState>().service.clone();
-    let translator = app.state::<TranslatorState>();
-    let (wanted, running, paused) = {
-        let Ok(mut inner) = translator.inner.lock() else {
-            return;
-        };
-        if inner
-            .paused_until
-            .is_some_and(|until| until <= Instant::now())
-        {
-            inner.paused_until = None;
-            inner.pause_reason = None;
-        }
-        (
-            inner.wanted.clone(),
-            inner.running.as_ref().map(|r| r.job.target.clone()),
-            inner.paused_until.is_some(),
-        )
-    };
-    let mut local = load_local(app);
-    let mut remembered = false;
-    // Papers that failed with an earlier engine (perhaps a broken one) are tried again.
-    if local.engine != engine.stamp {
-        local.engine = engine.stamp.clone();
-        local.failures.clear();
-        remembered = true;
-    }
-    // Auto-translation policy:
-    // - "open": only translate papers the user explicitly opened.
-    // - "new" (default): translate opened papers + newly imported papers (skip pre-existing old PDFs).
-    // - "all": translate opened + newly imported + pre-existing old PDFs.
-    let auto_mode = data["settings"]["translationAutoMode"]
-        .as_str()
-        .unwrap_or("new");
-    let mut first: Vec<Job> = Vec::new();
-    let mut arrived: Vec<Job> = Vec::new();
-    let mut older: Vec<Job> = Vec::new();
-    let mut finished: Vec<String> = Vec::new();
-    let mut claims: Vec<(PathBuf, BTreeMap<String, String>)> = Vec::new();
-    struct ProjectScan {
-        id: String,
-        folder: PathBuf,
-        pdfs: Vec<(PathBuf, String)>,
-    }
-    let mut project_scans: Vec<ProjectScan> = Vec::new();
-    let mut existing_by_fp: HashMap<String, PathBuf> = HashMap::new();
-    let at = now();
-    for project in data["projects"].as_array().into_iter().flatten() {
-        let Some(id) = project["id"].as_str() else {
-            continue;
-        };
-        let Ok(Some((folder, pdfs))) = library.translation_candidates(id) else {
-            continue;
-        };
-        // Collect finished translations across every readable project for instant cross-project reuse.
-        for (_, fingerprint) in &pdfs {
-            let target = folder.join(format!("{fingerprint}.pdf"));
-            if target.is_file() {
-                existing_by_fp.entry(fingerprint.clone()).or_insert(target);
-            }
-        }
-        if crate::collaboration::permissions::require_write(&state.storage, id, "library").is_err()
-        {
-            continue;
-        }
-        project_scans.push(ProjectScan {
-            id: id.to_string(),
-            folder,
-            pdfs,
-        });
-    }
-    for ProjectScan { id, folder, pdfs } in project_scans {
-        let known = local.known.entry(id.clone()).or_insert_with(|| {
-            remembered = true;
-            pdfs.iter().map(|(_, fp)| fp.clone()).collect()
-        });
-        let others = claims_of(&folder);
-        let mut ours = BTreeMap::new();
-        for (source, fingerprint) in pdfs {
-            let target = folder.join(format!("{fingerprint}.pdf"));
-            if target.is_file() {
-                finished.push(fingerprint);
-                continue;
-            }
-            // Cross-project reuse: if another project already translated the identical PDF, copy atomically.
-            if let Some(donor) = existing_by_fp.get(&fingerprint) {
-                if copy_atomic(donor, &target).is_ok() {
-                    finished.push(fingerprint);
-                    continue;
-                }
-            }
-            let wanted_rank = wanted.iter().position(|fp| fp == &fingerprint);
-            let wanted = wanted_rank.is_some();
-            let is_known = known.contains(&fingerprint);
-            if !wanted {
-                let allowed_bg = match auto_mode {
-                    "open" => false,
-                    "all" => true,
-                    _ => !is_known,
-                };
-                if !allowed_bg {
-                    continue;
-                }
-                if local.failures.get(&fingerprint).copied().unwrap_or(0) >= ATTEMPTS {
-                    continue;
-                }
-                if exceeds_background_auto_limit(&source).is_some() {
-                    continue;
-                }
-                let seen = translator
-                    .inner
-                    .lock()
-                    .map(|mut inner| {
-                        *inner
-                            .first_seen
-                            .entry(fingerprint.clone())
-                            .or_insert_with(Instant::now)
-                    })
-                    .unwrap_or_else(|_| Instant::now());
-                if seen.elapsed() < SETTLE {
-                    continue;
-                }
-            }
-            if taken(&others, &me, &fingerprint, at, wanted) {
-                continue;
-            }
-            let job = Job {
-                project: id.clone(),
-                fingerprint: fingerprint.clone(),
-                source,
-                target,
-            };
-            let mark = if running.as_ref() == Some(&job.target) {
-                "running"
-            } else {
-                "queued"
-            };
-            ours.insert(fingerprint, mark.to_string());
-            if wanted {
-                first.push(job);
-            } else if is_known {
-                older.push(job);
-            } else {
-                arrived.push(job);
-            }
-        }
-        claims.push((folder, ours));
-    }
-    if remembered {
-        save_local(app, &local);
-    }
-    let start_worker = {
-        let Ok(mut inner) = translator.inner.lock() else {
-            return;
-        };
-        for fingerprint in &finished {
-            inner.remove_wanted(fingerprint);
-            inner.first_seen.remove(fingerprint);
-        }
-        // A paused device stops renewing its claims, so another one can take over.
-        if !paused {
-            for (folder, papers) in claims {
-                let due = inner.written.get(&folder).is_none_or(|(last, when)| {
-                    *last != papers || at.saturating_sub(*when) >= HEARTBEAT
-                });
-                if due
-                    && write_claims(
-                        &folder,
-                        &Claims {
-                            device: me.clone(),
-                            at,
-                            papers: papers.clone(),
-                        },
-                    )
-                    .is_ok()
-                {
-                    inner.written.insert(folder, (papers, at));
-                }
-            }
-        }
-        first.sort_by_key(|job| {
-            inner
-                .wanted
-                .iter()
-                .position(|fp| fp == &job.fingerprint)
-                .unwrap_or(usize::MAX)
-        });
-        inner.queue = first
-            .into_iter()
-            .chain(arrived)
-            .chain(older)
-            .filter(|job| running.as_ref() != Some(&job.target))
-            .collect();
-        let start = !paused && !inner.worker && !inner.queue.is_empty();
-        if start {
-            inner.worker = true;
-        }
-        start
-    };
-    if start_worker {
-        let handle = app.clone();
-        std::thread::spawn(move || work(handle));
-    }
-}
-
-/// Translates claimed papers one after another until the queue is empty or the model
-/// needs a rest.
-fn work<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
-    loop {
-        let next = {
-            let state = app.state::<TranslatorState>();
-            let Ok(mut inner) = state.inner.lock() else {
-                return;
-            };
-            let job = if inner.paused_until.is_some() {
-                None
-            } else {
-                inner.queue.pop_front()
-            };
-            match job {
-                Some(job) => {
-                    let stop = Arc::new(AtomicBool::new(false));
-                    inner.running = Some(RunningJob {
-                        job: job.clone(),
-                        progress: 0.0,
-                        stage: None,
-                        stop: stop.clone(),
-                    });
-                    Some((job, stop))
-                }
-                None => {
-                    inner.worker = false;
-                    inner.running = None;
-                    None
-                }
-            }
-        };
-        let Some((job, stop)) = next else {
-            return;
-        };
-        // Claims synced since the pass; the paper may have been translated meanwhile too.
-        let me = crate::collaboration::device(&app.state::<AppState>())
-            .map(|d| d.client_id)
-            .unwrap_or_default();
-        let wanted = app
-            .state::<TranslatorState>()
-            .inner
-            .lock()
-            .is_ok_and(|inner| inner.is_wanted(&job.fingerprint));
-        let skip = job.target.is_file()
-            || job.target.parent().is_some_and(|folder| {
-                taken(&claims_of(folder), &me, &job.fingerprint, now(), wanted)
-            });
-        if !skip {
-            // Mark the claim as running before the work starts.
-            wake(&app);
-            let outcome = match model(&app) {
-                Ok(model) => translate(&app, &job, &model, &stop),
-                Err(message) => {
-                    log(&base(&app), &format!("model: {message}"));
-                    Err(Failure::Model(message))
-                }
-            };
-            settle(&app, &job, outcome);
-        }
-        if let Ok(mut inner) = app.state::<TranslatorState>().inner.lock() {
-            inner.running = None;
-        }
-        wake(&app);
-    }
-}
-
-fn settle<R: tauri::Runtime>(app: &tauri::AppHandle<R>, job: &Job, outcome: Result<(), Failure>) {
-    let translator = app.state::<TranslatorState>();
-    let base_dir = base(app);
-    let set_aside = replaced(&base_dir, &job.fingerprint);
-    match outcome {
-        Ok(()) => {
-            let _ = std::fs::remove_file(&set_aside);
-            if let Ok(mut inner) = translator.inner.lock() {
-                inner.remove_wanted(&job.fingerprint);
-            }
-            notify(app, job, Status::new("done", 100.0));
-        }
-        Err(Failure::Model(message)) => {
-            // Too many requests passes within a minute or two; the daily limit waits for midnight.
-            let pause = pause_for(&message, chrono::Utc::now());
-            if let Ok(mut inner) = translator.inner.lock() {
-                inner.paused_until = Some(Instant::now() + pause.rest);
-                inner.pause_reason = Some(pause.clone());
-                inner.queue.push_front(job.clone());
-            }
-            notify(app, job, Status::paused(&pause, pause.rest));
-        }
-        Err(Failure::Paper) => {
-            let mut local = load_local(app);
-            let failures = local.failures.entry(job.fingerprint.clone()).or_default();
-            *failures += 1;
-            let given_up = *failures >= ATTEMPTS;
-            save_local(app, &local);
-            if let Ok(mut inner) = translator.inner.lock() {
-                inner.remove_wanted(&job.fingerprint);
-            }
-            // Asked to translate again and it cannot be: the earlier translation comes back.
-            if set_aside.is_file()
-                && !job.target.is_file()
-                && move_file(&set_aside, &job.target).is_ok()
-            {
-                notify(app, job, Status::new("done", 100.0));
-                return;
-            }
-            let status = if given_up {
-                Status::failed()
-            } else {
-                Status::new("waiting", 0.0)
-            };
-            notify(app, job, status);
-        }
-        Err(Failure::Stopped) => {
-            let was_preempted = translator
-                .inner
-                .lock()
-                .map(|mut inner| {
-                    let hit = inner.preempted.remove(&job.fingerprint);
-                    if hit
-                        && !job.target.is_file()
-                        && !inner.queue.iter().any(|q| q.target == job.target)
-                    {
-                        inner.queue.push_back(job.clone());
-                    }
-                    hit
-                })
-                .unwrap_or(false);
-            if was_preempted {
-                notify(app, job, Status::new("waiting", 0.0));
-            }
-        }
-    }
-}
-
-fn translate<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    job: &Job,
-    model: &Model,
-    stop: &AtomicBool,
-) -> Result<(), Failure> {
-    let base = base(app);
-    let engine = engine(app).ok_or_else(|| Failure::Model("翻译组件缺失。".into()))?;
-    let copies = base.join("engine");
-    let dir =
-        runnable(&engine.dir, &engine.executable, &engine.stamp, &copies).map_err(|message| {
-            log(&base, &format!("engine: {message}"));
-            Failure::Model(message)
-        })?;
-    notify(app, job, Status::new("translating", 0.0));
-    let mut active_model = model.clone();
-    let emit_progress = |value, stage| notify(app, job, Status::translating(value, stage));
-    let mut result = run_engine(
-        &dir.join(&engine.executable),
-        &dir.join("assets"),
-        &base,
-        job,
-        &active_model,
-        stop,
-        emit_progress,
-    );
-    if stop.load(Ordering::SeqCst) {
-        return Err(Failure::Stopped);
-    }
-    // If a saved official model id was retired or removed from the user's plan, query
-    // `/v1/models` once and retry seamlessly with an active official model if one exists.
-    if let Err(ref err) = result {
-        if active_model.official && model_unavailable(&err.message) {
-            match tauri::async_runtime::block_on(crate::ai::resolve_official_fallback(
-                &active_model.endpoint,
-                &active_model.api_key,
-                Some(&active_model.model),
-                true,
-            )) {
-                Ok(Some(replacement)) => {
-                    log(
-                        &base,
-                        &format!(
-                            "official model '{}' unavailable; falling back to '{replacement}'",
-                            active_model.model
-                        ),
-                    );
-                    if let Ok(mut inner) = app.state::<TranslatorState>().inner.lock() {
-                        inner.official_fallback = Some(replacement.clone());
-                    }
-                    active_model.model = replacement;
-                    result = run_engine(
-                        &dir.join(&engine.executable),
-                        &dir.join("assets"),
-                        &base,
-                        job,
-                        &active_model,
-                        stop,
-                        emit_progress,
-                    );
-                    if stop.load(Ordering::SeqCst) {
-                        return Err(Failure::Stopped);
-                    }
-                }
-                Ok(None) => {
-                    if let Ok(mut inner) = app.state::<TranslatorState>().inner.lock() {
-                        inner.official_fallback = None;
-                    }
-                    result = Err(RunError::classified(
-                        "model_not_found: 官方模型暂未开放或已下架，请在“设置 → 翻译”更换翻译模型。",
-                        Some("model".into()),
-                    ));
-                }
-                Err(reason) => {
-                    log(&base, &format!("official fallback lookup failed: {reason}"));
-                }
-            }
-        }
-    }
-    result.map_err(|err| {
-        let shown = if active_model.api_key.is_empty() {
-            err.message.clone()
-        } else {
-            err.message.replace(&active_model.api_key, "[key]")
-        };
-        log(&base, &format!("{}: {shown}", job.fingerprint));
-        if err.message.contains("401") && active_model.official {
-            if let Ok(mut inner) = app.state::<TranslatorState>().inner.lock() {
-                inner.stale_token = Some(active_model.api_key.clone());
-            }
-        }
-        let is_model = match err.kind.as_deref() {
-            Some("model") => true,
-            Some("paper") => false,
-            _ => model_trouble(&err.message),
-        };
-        if is_model {
-            Failure::Model(err.message)
-        } else {
-            Failure::Paper
-        }
-    })
-}
 
 /// `failures`: how often this device failed on the paper (see `Local`).
 fn status(state: &TranslatorState, target: &Path, fingerprint: &str, failures: u32) -> Status {
@@ -1101,8 +604,8 @@ fn status(state: &TranslatorState, target: &Path, fingerprint: &str, failures: u
     };
     if let Some(running) = inner
         .running
-        .as_ref()
-        .filter(|r| r.job.fingerprint == fingerprint)
+        .iter()
+        .find(|r| r.job.fingerprint == fingerprint)
     {
         return Status::translating(running.progress, running.stage.clone());
     }
@@ -1123,7 +626,7 @@ fn status(state: &TranslatorState, target: &Path, fingerprint: &str, failures: u
     }
     match queued {
         Some(index) => Status {
-            ahead: Some(index + usize::from(inner.running.is_some())),
+            ahead: Some(index + inner.running.len()),
             ..Status::new("waiting", 0.0)
         },
         None if failures >= ATTEMPTS => Status::failed(),
@@ -1156,6 +659,7 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use super::worker::{estimate_pdf_page_count, exceeds_background_auto_limit};
     use super::*;
 
     fn model(provider: &str, endpoint: &str) -> Model {
@@ -1286,11 +790,13 @@ mod tests {
             fingerprint: name.into(),
             source: dir.path().join(format!("{name}.src.pdf")),
             target: dir.path().join(format!("{name}.pdf")),
+            ignore_cache: false,
+            target_lang: "zh-CN".into(),
         };
         let state = TranslatorState::default();
         {
             let mut inner = state.inner.lock().unwrap();
-            inner.running = Some(RunningJob {
+            inner.running.push(RunningJob {
                 job: job("a"),
                 progress: 40.0,
                 stage: None,
@@ -1417,6 +923,8 @@ mod tests {
             fingerprint: "f".repeat(64),
             source: PathBuf::from(var("CAPSIO_TRANSLATE_PDF")),
             target: target.clone(),
+            ignore_cache: false,
+            target_lang: "zh-CN".into(),
         };
         let model = Model {
             provider: "openai".into(),
@@ -1432,6 +940,7 @@ mod tests {
             &base,
             &job,
             &model,
+            1,
             &AtomicBool::new(false),
             |value, stage| println!("progress {value:.0} {:?}", stage),
         )
@@ -1497,27 +1006,37 @@ mod tests {
     }
 
     #[test]
-    fn prioritizing_wanted_paper_promotes_it_and_preempts_background_job() {
+    fn prioritizing_wanted_paper_promotes_it_and_preempts_lowest_progress_background_job() {
         let mut inner = Inner::default();
         let make = |fp: &str| Job {
             project: "p".into(),
             fingerprint: fp.into(),
             source: PathBuf::from(format!("{fp}.pdf")),
             target: PathBuf::from(format!("{fp}.out.pdf")),
+            ignore_cache: false,
+            target_lang: "zh-CN".into(),
         };
-        let bg_stop = Arc::new(AtomicBool::new(false));
-        inner.running = Some(RunningJob {
-            job: make("bg"),
-            progress: 25.0,
+        let bg_high = Arc::new(AtomicBool::new(false));
+        let bg_low = Arc::new(AtomicBool::new(false));
+        inner.running.push(RunningJob {
+            job: make("bg-high"),
+            progress: 75.0,
             stage: None,
-            stop: bg_stop.clone(),
+            stop: bg_high.clone(),
+        });
+        inner.running.push(RunningJob {
+            job: make("bg-low"),
+            progress: 12.0,
+            stage: None,
+            stop: bg_low.clone(),
         });
         inner.queue.push_back(make("a"));
         inner.queue.push_back(make("b"));
         inner.queue.push_back(make("c"));
-        assert!(inner.prioritize_wanted("c".into()));
-        assert!(bg_stop.load(Ordering::SeqCst));
-        assert!(inner.preempted.contains("bg"));
+        assert!(inner.prioritize_wanted_with_job("c".into(), None));
+        assert!(bg_low.load(Ordering::SeqCst));
+        assert!(!bg_high.load(Ordering::SeqCst));
+        assert!(inner.preempted.contains("bg-low"));
         assert_eq!(inner.wanted, vec!["c".to_string()]);
         assert_eq!(
             inner
@@ -1530,7 +1049,33 @@ mod tests {
         // Direct job insertion puts an unqueued wanted paper straight at queue front.
         assert!(inner.prioritize_wanted_with_job("urgent".into(), Some(make("urgent"))));
         assert_eq!(inner.queue.front().unwrap().fingerprint, "urgent");
-        assert!(!inner.prioritize_wanted("urgent".into()));
+        assert!(!inner.prioritize_wanted_with_job("urgent".into(), None));
+    }
+
+    #[test]
+    fn target_language_auto_mode_and_concurrency_budget_respect_policy() {
+        let zh_default = serde_json::json!({ "settings": {} });
+        assert_eq!(resolve_target_lang(&zh_default), "zh-CN");
+        assert_eq!(resolve_auto_mode(&zh_default, "zh-CN"), "new");
+
+        let en_ui = serde_json::json!({ "settings": { "uiLanguage": "en" } });
+        assert_eq!(resolve_auto_mode(&en_ui, "zh-CN"), "open");
+
+        let en_target = serde_json::json!({ "settings": { "translationTargetLang": "en" } });
+        assert_eq!(resolve_target_lang(&en_target), "en");
+        assert_eq!(resolve_auto_mode(&en_target, "en"), "open");
+
+        let explicit_all = serde_json::json!({
+            "settings": { "translationTargetLang": "ja", "translationAutoMode": "all" }
+        });
+        assert_eq!(resolve_target_lang(&explicit_all), "ja");
+        assert_eq!(resolve_auto_mode(&explicit_all, "ja"), "all");
+        assert!(prompt_for_language("ja").contains("ja"));
+
+        assert_eq!(concurrency_budget(true, 1), 8);
+        assert_eq!(concurrency_budget(true, 2), 4);
+        assert_eq!(concurrency_budget(false, 1), 16);
+        assert_eq!(concurrency_budget(false, 2), 8);
     }
 
     #[test]

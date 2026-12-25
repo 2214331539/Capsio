@@ -185,7 +185,7 @@ export function AssistantTranscript({
     const pane = messagesRef.current;
     if (!pane || !pinnedToBottom.current) return;
     const target = Math.max(0, pane.scrollHeight - pane.clientHeight);
-    if (Math.abs(pane.scrollTop - target) <= 1) return;
+    if (target <= 0 || Math.abs(pane.scrollTop - target) <= 1) return;
     pane.dataset.autoScrolling = 'true';
     pane.scrollTop = target;
     window.clearTimeout(autoScrollTimer.current);

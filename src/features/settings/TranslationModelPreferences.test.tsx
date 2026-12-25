@@ -123,4 +123,9 @@ it('defaults auto-translation to new papers, shows BYOK cost tip, and saves poli
 
   await user.selectOptions(mode, 'all');
   await waitFor(() => expect(store.getState().data?.settings.translationAutoMode).toBe('all'));
+
+  const targetLang = screen.getByRole('combobox', { name: '目标翻译语言' }) as HTMLSelectElement;
+  expect(targetLang.value).toBe('zh-CN');
+  await user.selectOptions(targetLang, 'ja');
+  await waitFor(() => expect(store.getState().data?.settings.translationTargetLang).toBe('ja'));
 });

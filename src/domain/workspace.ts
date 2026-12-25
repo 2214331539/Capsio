@@ -121,6 +121,8 @@ export type Workspace = {
     pinnedModels?: string[];
     translationModel?: ModelSettings;
     translationAutoMode?: TranslationAutoMode;
+    translationTargetLang?: string;
+    uiLanguage?: 'zh-CN' | 'en';
     model: {
       endpoint: string;
       model: string;

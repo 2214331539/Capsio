@@ -42,6 +42,16 @@ pub async fn translation_status<R: tauri::Runtime>(
     Ok(status_of(&app, &target, &fingerprint))
 }
 
+fn target_lang_of<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
+    app.state::<AppState>()
+        .storage
+        .load()
+        .ok()
+        .flatten()
+        .map(|data| resolve_target_lang(&data))
+        .unwrap_or_else(|| "zh-CN".to_string())
+}
+
 /// Someone opened the paper in translation: translate it next unless it is done or
 /// another device is translating it.
 #[tauri::command]
@@ -67,6 +77,8 @@ pub async fn translation_open<R: tauri::Runtime>(
             fingerprint: fingerprint.clone(),
             source,
             target: target.clone(),
+            ignore_cache: false,
+            target_lang: target_lang_of(&app),
         };
         let fresh = translator
             .inner
@@ -80,14 +92,16 @@ pub async fn translation_open<R: tauri::Runtime>(
     Ok(status_of(&app, &target, &fingerprint))
 }
 
-/// Translate a finished paper again, next, for a translation that left paragraphs in the
-/// original. The old one is set aside and comes back if the paper cannot be translated.
+/// Translate a finished paper again, next. When `ignore_cache` is false (default), local
+/// paragraph cache is reused to fill missing passages cheaply; when true, every paragraph
+/// is translated from scratch. The old PDF is set aside and restored if retranslation fails.
 #[tauri::command]
 pub async fn translation_retranslate<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     view: tauri::Webview<R>,
     project_id: String,
     paper_id: String,
+    ignore_cache: Option<bool>,
 ) -> Result<Status, String> {
     trusted(&view)?;
     crate::collaboration::permissions::require_write(
@@ -109,6 +123,8 @@ pub async fn translation_retranslate<R: tauri::Runtime>(
         fingerprint: fingerprint.clone(),
         source,
         target: target.clone(),
+        ignore_cache: ignore_cache.unwrap_or(false),
+        target_lang: target_lang_of(&app),
     };
     let translator = app.state::<TranslatorState>();
     translator
@@ -153,6 +169,8 @@ pub async fn translation_resume<R: tauri::Runtime>(
         fingerprint: fingerprint.clone(),
         source,
         target: target.clone(),
+        ignore_cache: false,
+        target_lang: target_lang_of(&app),
     };
     if let Ok(mut inner) = app.state::<TranslatorState>().inner.lock() {
         inner.paused_until = None;

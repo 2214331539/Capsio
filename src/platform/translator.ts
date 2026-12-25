@@ -39,9 +39,17 @@ export const translator = {
     command<TranslationStatus>('translation_status', { projectId, paperId }),
   open: (projectId: string, paperId: string) =>
     command<TranslationStatus>('translation_open', { projectId, paperId }),
-  /** Translates a finished paper again, next; the old translation returns if that fails. */
-  retranslate: (projectId: string, paperId: string) =>
-    command<TranslationStatus>('translation_retranslate', { projectId, paperId }),
+  /**
+   * Translates a finished paper again, next; the old translation returns if that fails.
+   * When `options.ignoreCache` is true, bypasses local paragraph cache and retranslates all text.
+   */
+  retranslate: (projectId: string, paperId: string, options?: { ignoreCache?: boolean }) =>
+    command<TranslationStatus>(
+      'translation_retranslate',
+      options?.ignoreCache
+        ? { projectId, paperId, ignoreCache: true }
+        : { projectId, paperId },
+    ),
   pdf: async (projectId: string, paperId: string) =>
     new Uint8Array(await command<ArrayBuffer>('translation_pdf', { projectId, paperId })),
   /** Ends a pause now, after what stopped it was fixed. */

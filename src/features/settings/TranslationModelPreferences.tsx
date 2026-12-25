@@ -3,6 +3,7 @@ import { useStore } from 'zustand';
 import { ArrowLeft } from 'lucide-react';
 import { Button, Dropdown } from '../../components/primitives';
 import { t, translateError } from '../../i18n';
+import { getPreferences } from '../../i18n/preferences';
 import { errorMessage } from '../../domain/errors';
 import type {
   ModelProfile,
@@ -28,6 +29,17 @@ const TRANSLATION_SERVICES = modelServices.map((item) => item.id).filter((id) =>
 
 const DEFAULT_OPTION = '__default__';
 const CUSTOM_OPTION = '__custom__';
+
+const TARGET_LANGUAGES = [
+  { id: 'zh-CN', label: '简体中文' },
+  { id: 'zh-TW', label: '繁體中文' },
+  { id: 'en', label: 'English' },
+  { id: 'ja', label: '日本語' },
+  { id: 'ko', label: '한국어' },
+  { id: 'fr', label: 'Français' },
+  { id: 'de', label: 'Deutsch' },
+  { id: 'es', label: 'Español' },
+] as const;
 
 type Editing = {
   value: AISettings;
@@ -81,7 +93,13 @@ export function TranslationModelPreferences({
       }
     : null;
   const configured = settings?.translationModel;
-  const autoMode: TranslationAutoMode = settings?.translationAutoMode ?? 'new';
+  const uiEnglish = getPreferences().language === 'en';
+  const targetLang =
+    settings?.translationTargetLang ??
+    settings?.translation?.targetLanguage ??
+    (uiEnglish ? 'en' : 'zh-CN');
+  const autoMode: TranslationAutoMode =
+    settings?.translationAutoMode ?? (uiEnglish || targetLang === 'en' ? 'open' : 'new');
   const matchedProfile = configured
     ? profiles.find((profile) => sameModel(profile, configured))
     : undefined;
@@ -103,6 +121,24 @@ export function TranslationModelPreferences({
     try {
       const saved = await store.getState().update((workspace) => {
         workspace.settings.translationAutoMode = next;
+      });
+      if (!saved) throw new Error(store.getState().error ?? t('模型配置保存失败'));
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function applyTargetLang(next: string) {
+    setSaving(true);
+    setError('');
+    try {
+      const saved = await store.getState().update((workspace) => {
+        workspace.settings.translationTargetLang = next;
+        if (workspace.settings.translation) {
+          workspace.settings.translation.targetLanguage = next;
+        }
       });
       if (!saved) throw new Error(store.getState().error ?? t('模型配置保存失败'));
     } catch (reason) {
@@ -303,6 +339,24 @@ export function TranslationModelPreferences({
               ? t('独立配置：{model}', { model: modelSummary(configured) })
               : t('独立配置模型…')}
           </option>
+        </Dropdown>
+      </div>
+      <div className="setting-row">
+        <div>
+          <strong>{t('目标翻译语言')}</strong>
+          <p>{t('全文翻译输出的目标语言；已是目标语言的论文会自动跳过以节省额度。')}</p>
+        </div>
+        <Dropdown
+          aria-label={t('目标翻译语言')}
+          disabled={busy || saving || !data}
+          value={targetLang}
+          onChange={(event) => void applyTargetLang(event.target.value)}
+        >
+          {TARGET_LANGUAGES.map((lang) => (
+            <option key={lang.id} value={lang.id}>
+              {lang.label}
+            </option>
+          ))}
         </Dropdown>
       </div>
       <div className="setting-row">

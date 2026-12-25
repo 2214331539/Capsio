@@ -37,6 +37,56 @@ fn write_script_if_changed(path: &Path, content: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Resolves the target translation language from workspace settings (defaulting to `zh-CN`).
+pub(super) fn resolve_target_lang(data: &serde_json::Value) -> String {
+    let raw = data["settings"]["translationTargetLang"]
+        .as_str()
+        .or_else(|| data["settings"]["translation"]["targetLanguage"].as_str())
+        .unwrap_or("zh-CN")
+        .trim();
+    match raw {
+        "zh-CN" | "zh-TW" | "en" | "ja" | "ko" | "fr" | "de" | "es" => raw.to_string(),
+        _ => "zh-CN".to_string(),
+    }
+}
+
+/// Resolves effective background auto-translation mode (`open` | `new` | `all`).
+/// When the user has not explicitly chosen a mode and targets English (or English UI),
+/// defaults to `open` so English papers are never auto-translated behind the user's back.
+pub(super) fn resolve_auto_mode<'a>(data: &'a serde_json::Value, target_lang: &str) -> &'a str {
+    if let Some(explicit) = data["settings"]["translationAutoMode"].as_str() {
+        return explicit;
+    }
+    let ui_lang = data["settings"]["uiLanguage"].as_str().unwrap_or("");
+    if target_lang.eq_ignore_ascii_case("en") || ui_lang.eq_ignore_ascii_case("en") {
+        "open"
+    } else {
+        "new"
+    }
+}
+
+/// Language-specific academic system prompt. Keeps the battle-tested `PROMPT` verbatim for `zh-CN`.
+pub(super) fn prompt_for_language(lang_out: &str) -> String {
+    match lang_out {
+        "zh-CN" => PROMPT.to_string(),
+        "zh-TW" => "學術文獻英譯繁體中文專家：譯文準確流暢。\
+保留作者/機構/期刊/圖表號/文獻引用(如Smith et al.,2015)、基因蛋白縮寫、拉丁學名、單位及全部公式佔位符標籤不變；術語統一；僅輸出譯文。"
+            .to_string(),
+        other => format!(
+            "Academic paper translator into {other}: produce accurate, natural scholarly prose. \
+Keep authors, affiliations, venues, figure/table numbers, citations (e.g. Smith et al., 2015), \
+gene/protein abbreviations, Latin names, units, and all formula placeholder tags verbatim; keep terminology consistent; output ONLY the translation."
+        ),
+    }
+}
+
+/// Computes per-subprocess concurrency cap so parallel papers stay within gateway limits.
+pub(super) fn concurrency_budget(official: bool, concurrent_jobs: usize) -> usize {
+    let slots = concurrent_jobs.max(1);
+    let total = if official { 8 } else { 16 };
+    (total / slots).max(2)
+}
+
 /// Translates `job.source` into `job.target` with the bundled engine, reporting 0–100 and stage.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run_engine(
@@ -45,6 +95,7 @@ pub(super) fn run_engine(
     base: &Path,
     job: &Job,
     model: &Model,
+    concurrent_jobs: usize,
     stop: &AtomicBool,
     progress: impl Fn(f64, Option<String>),
 ) -> Result<(), RunError> {
@@ -79,13 +130,29 @@ pub(super) fn run_engine(
             .display()
             .to_string()
     };
-    // Official gateway caps concurrency at 8 (600 RPM); BYOK scales up via AIMD (8..16).
-    let (qps, workers) = if model.official {
-        ("20", "8")
+    // Official gateway caps total concurrency at 8 (600 RPM); BYOK scales up via AIMD (8..16).
+    // When 2 papers run in parallel, split the concurrency cap cleanly between them.
+    let budget = concurrency_budget(model.official, concurrent_jobs);
+    let qps = if model.official {
+        if concurrent_jobs > 1 { "10" } else { "20" }
+    } else if concurrent_jobs > 1 {
+        "16"
     } else {
-        ("30", "16")
+        "30"
     };
-    let args: Vec<String> = [
+    let workers = budget.to_string();
+    let target_lang = if job.target_lang.trim().is_empty() {
+        "zh-CN"
+    } else {
+        job.target_lang.as_str()
+    };
+    let source_lang = if target_lang.eq_ignore_ascii_case("en") {
+        "zh"
+    } else {
+        "en"
+    };
+    let prompt = prompt_for_language(target_lang);
+    let mut args: Vec<String> = vec![
         path(&runner),
         path(&source),
         "--openaicompatible".into(),
@@ -94,9 +161,9 @@ pub(super) fn run_engine(
         "--openai-compatible-base-url".into(),
         base_url(model).map_err(RunError::plain)?,
         "--lang-in".into(),
-        "en".into(),
+        source_lang.into(),
         "--lang-out".into(),
-        "zh-CN".into(),
+        target_lang.into(),
         "--output".into(),
         path(&work),
         "--watermark-output-mode".into(),
@@ -106,11 +173,13 @@ pub(super) fn run_engine(
         "--qps".into(),
         qps.into(),
         "--pool-max-workers".into(),
-        workers.into(),
+        workers.clone(),
         "--custom-system-prompt".into(),
-        PROMPT.into(),
-    ]
-    .into();
+        prompt,
+    ];
+    if job.ignore_cache {
+        args.push("--ignore-cache".into());
+    }
     // The installation stays untouched: settings, caches and compiled modules live here.
     let home = path(&base.join("home"));
     let base_dir = path(base);
@@ -134,6 +203,7 @@ pub(super) fn run_engine(
         ("CAPSIO_BABELDOC_ASSETS", assets.as_str()),
         ("CAPSIO_TRANSLATOR_BASE", base_dir.as_str()),
         ("CAPSIO_TRANSLATE_OFFICIAL", official_flag),
+        ("CAPSIO_TRANSLATE_CONCURRENCY", workers.as_str()),
         ("PDF2ZH_OPENAI_COMPATIBLE_API_KEY", key.as_str()),
         ("PYTHONNOUSERSITE", "1"),
         ("PYTHONUTF8", "1"),

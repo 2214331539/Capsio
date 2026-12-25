@@ -565,7 +565,8 @@ mod tests {
         let endpoint = answering("401 Unauthorized", "刷新令牌已失效。");
         let result =
             tauri::async_runtime::block_on(super::fresh_token(&state, &endpoint, "old-access"));
-        assert_eq!(result.unwrap_err(), super::SESSION_ENDED);
+        let err = result.unwrap_err();
+        assert!(err.contains("auth.session_ended") && err.contains(super::SESSION_ENDED));
         assert!(super::read_auth(&state).unwrap().is_none());
     }
 

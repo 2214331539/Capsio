@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { ArrowLeft, Plus } from 'lucide-react';
-import { Button, segmentThumb } from '../../components/primitives';
+import { Button, Dropdown, segmentThumb } from '../../components/primitives';
 import { toastUndo } from '../../components/feedback';
 import { t, translateError } from '../../i18n';
 import { errorMessage } from '../../domain/errors';
@@ -328,9 +328,103 @@ export function ModelPreferences({
   };
   const official = profiles.filter(isOfficial);
   const others = profiles.filter((profile) => !isOfficial(profile));
+  const translationProfiles = profiles.filter(
+    (profile) => profile.provider !== 'chatgpt' && profile.model.trim(),
+  );
+  const configuredTranslation = settings?.translationModel;
+  const matchedTranslation = configuredTranslation
+    ? translationProfiles.find(
+        (profile) =>
+          profile.provider === configuredTranslation.provider &&
+          profile.endpoint.trim().replace(/\/$/, '') ===
+            configuredTranslation.endpoint.trim().replace(/\/$/, '') &&
+          profile.model === configuredTranslation.model &&
+          (profile.serviceId ?? '') === (configuredTranslation.serviceId ?? ''),
+      )
+    : undefined;
+  const translationChoice = !configuredTranslation
+    ? '__default__'
+    : matchedTranslation
+      ? matchedTranslation.id
+      : '__custom__';
+
+  async function assignTranslationProfile(value: string) {
+    if (value === '__custom__') return;
+    setError('');
+    const next =
+      value === '__default__'
+        ? undefined
+        : translationProfiles.find((profile) => profile.id === value);
+    if (
+      !(await store.getState().update((workspace) => {
+        if (next) workspace.settings.translationModel = connectionSettings(next);
+        else delete workspace.settings.translationModel;
+      }))
+    ) {
+      setError(store.getState().error ?? t('模型配置保存失败'));
+    }
+  }
 
   return (
     <div className="settings-models">
+      {profiles.length > 0 ? (
+        <section className="settings-models-group" aria-label={t('场景默认分配')}>
+          <h3 className="settings-section-heading">{t('场景默认分配')}</h3>
+          <div className="setting-row">
+            <div>
+              <strong>{t('AI 助手与 Agent')}</strong>
+              <p>
+                {defaultProfile
+                  ? `${defaultProfile.name} · ${defaultProfile.model || t('未选择模型')}`
+                  : t('尚未设置默认连接')}
+              </p>
+            </div>
+            <Dropdown
+              aria-label={t('AI 助手与 Agent 默认模型')}
+              disabled={busy || !data}
+              value={defaultProfile?.id ?? ''}
+              onChange={(event) => {
+                const chosen = profiles.find((profile) => profile.id === event.target.value);
+                if (chosen) void makeDefault(chosen);
+              }}
+            >
+              {profiles.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {`${profile.name} · ${profile.model || t('未选择模型')}`}
+                </option>
+              ))}
+            </Dropdown>
+          </div>
+          <div className="setting-row">
+            <div>
+              <strong>{t('全文与划词翻译')}</strong>
+              <p>
+                {configuredTranslation
+                  ? `${t(serviceFor(configuredTranslation).name)} · ${configuredTranslation.model}`
+                  : t('跟随默认 AI 模型')}
+              </p>
+            </div>
+            <Dropdown
+              aria-label={t('全文与划词翻译默认模型')}
+              disabled={busy || !data}
+              value={translationChoice}
+              onChange={(event) => void assignTranslationProfile(event.target.value)}
+            >
+              <option value="__default__">{t('跟随默认 AI 模型')}</option>
+              {translationProfiles.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {`${profile.name} · ${profile.model}`}
+                </option>
+              ))}
+              {translationChoice === '__custom__' && configuredTranslation ? (
+                <option value="__custom__">
+                  {t('独立配置：{model}', { model: configuredTranslation.model })}
+                </option>
+              ) : null}
+            </Dropdown>
+          </div>
+        </section>
+      ) : null}
       <div
         ref={segmentThumb}
         className="sf-segmented settings-models-kinds"

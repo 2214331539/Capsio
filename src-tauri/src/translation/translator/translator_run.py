@@ -165,10 +165,17 @@ class _RunState:
 
 _STATE = _RunState()
 _IS_OFFICIAL = os.environ.get("CAPSIO_TRANSLATE_OFFICIAL") == "1"
+_ENV_CONCURRENCY = int(os.environ.get("CAPSIO_TRANSLATE_CONCURRENCY", "0") or 0)
+_DEFAULT_MAX_CONCURRENCY = 8 if _IS_OFFICIAL else 16
+_EFFECTIVE_MAX_CONCURRENCY = (
+    max(2, min(_DEFAULT_MAX_CONCURRENCY, _ENV_CONCURRENCY))
+    if _ENV_CONCURRENCY > 0
+    else _DEFAULT_MAX_CONCURRENCY
+)
 _CONCURRENCY_GATE = AdaptiveConcurrencyGate(
-    initial_limit=8 if _IS_OFFICIAL else 12,
+    initial_limit=min(_EFFECTIVE_MAX_CONCURRENCY, 8 if _IS_OFFICIAL else 12),
     min_limit=2,
-    max_limit=8 if _IS_OFFICIAL else 16,
+    max_limit=_EFFECTIVE_MAX_CONCURRENCY,
     adaptive=not _IS_OFFICIAL,
     increase_every=2,
 )
@@ -237,8 +244,9 @@ def _record_usage(translator, response):
 
 
 def _is_already_target_pdf(source: Path, lang_out: str) -> bool:
-    """Fast text sample check so already-Chinese PDFs skip ONNX and LLM completely."""
-    if not (lang_out or "").lower().startswith("zh"):
+    """Fast text sample check so already-target-language PDFs skip ONNX and LLM completely."""
+    lang = (lang_out or "").strip().lower()
+    if not (lang.startswith("zh") or lang.startswith("en")):
         return False
     try:
         import pymupdf

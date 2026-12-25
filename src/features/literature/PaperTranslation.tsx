@@ -1,7 +1,16 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Clock, Download, FolderOpen, Link2, PauseCircle } from 'lucide-react';
+import {
+  AlertCircle,
+  ChevronDown,
+  Clock,
+  Download,
+  FolderOpen,
+  Link2,
+  PauseCircle,
+} from 'lucide-react';
 import { confirmAction } from '../../components/prompts';
 import { Button } from '../../components/primitives';
+import { Menu, type MenuAnchor } from '../../components/primitives/Menu';
 import { toast } from '../../components/feedback';
 import type { WorkContext } from '../../domain/context';
 import { errorMessage } from '../../domain/errors';
@@ -56,6 +65,7 @@ export function PaperTranslation({
   const [status, setStatus] = useState<TranslationStatus | null>(null);
   const [problem, setProblem] = useState('');
   const [scrollSync, setScrollSync] = useState<boolean>(() => isPdfScrollSyncEnabled());
+  const [retranslateAnchor, setRetranslateAnchor] = useState<MenuAnchor | null>(null);
   const done = status?.state === 'done';
   useEffect(() => listenPdfScrollSyncToggle(setScrollSync), []);
   useEffect(() => {
@@ -98,18 +108,23 @@ export function PaperTranslation({
       setProblem(errorMessage(reason));
     }
   }
-  // For a translation that came out incomplete: translated paragraphs come from this
-  // device's cache, so mostly the missing ones are paid for again.
-  async function retranslate() {
-    if (
-      !(await confirmAction(
-        t(
-          '重新翻译这篇论文？同一模型下已译段落会复用本地缓存，仅补译遗漏部分；若需换风格或重译全文，可先在「设置 → 翻译」切换翻译模型。',
-        ),
-      ))
-    )
-      return;
-    await run(async () => setStatus(await engine.retranslate(projectId, paperId)));
+  async function retranslate(ignoreCache = false) {
+    setRetranslateAnchor(null);
+    const promptText = ignoreCache
+      ? t(
+          '清空本地段落缓存并重新翻译全文？这会重新调用模型翻译所有段落并消耗相应点数/额度。',
+        )
+      : t(
+          '补译这篇论文的遗漏段落？同一模型下已译段落会直接复用本地缓存，仅重新翻译未覆盖部分。',
+        );
+    if (!(await confirmAction(promptText))) return;
+    await run(async () =>
+      setStatus(
+        ignoreCache
+          ? await engine.retranslate(projectId, paperId, { ignoreCache: true })
+          : await engine.retranslate(projectId, paperId),
+      ),
+    );
   }
   const name = t('{title}（译文）', { title });
   const counterpart = useMemo(
@@ -163,9 +178,36 @@ export function PaperTranslation({
             >
               <FolderOpen size={14} />
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => void retranslate()}>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-haspopup="menu"
+              aria-expanded={!!retranslateAnchor}
+              onClick={(event) => {
+                const rect = event.currentTarget.getBoundingClientRect();
+                setRetranslateAnchor({
+                  x: rect.left,
+                  y: rect.bottom + 4,
+                  placement: 'bottom',
+                  trigger: event.currentTarget,
+                });
+              }}
+            >
               {t('重新翻译')}
+              <ChevronDown size={13} aria-hidden="true" />
             </Button>
+            <Menu
+              anchor={retranslateAnchor}
+              label={t('重新翻译选项')}
+              onClose={() => setRetranslateAnchor(null)}
+            >
+              <Button role="menuitem" variant="ghost" onClick={() => void retranslate(false)}>
+                {t('补译遗漏段落（复用缓存）')}
+              </Button>
+              <Button role="menuitem" variant="ghost" onClick={() => void retranslate(true)}>
+                {t('清空缓存重新翻译')}
+              </Button>
+            </Menu>
           </div>
           <Suspense fallback={<p className="muted">{t('正在打开阅读器…')}</p>}>
             <PdfReader

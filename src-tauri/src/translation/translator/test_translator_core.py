@@ -47,6 +47,13 @@ class FilterTests(unittest.TestCase):
         self.assertFalse(core.is_document_already_target_language(bilingual_doc, "zh-CN"))
         self.assertFalse(core.is_document_already_target_language(["短文本"], "zh-CN"))
         self.assertFalse(core.is_document_already_target_language(zh_doc, "en"))
+        en_long = [
+            "We propose a proactive multimodal agent framework for long streaming videos "
+            "that addresses high latency and context growth across benchmarks with our dataset "
+            "and shows strong results in evaluation during online inference without extra overhead. " * 4
+        ]
+        self.assertTrue(core.is_document_already_target_language(en_long, "en"))
+        self.assertFalse(core.is_document_already_target_language(bilingual_doc, "en"))
 
     def test_reference_and_citation_filters(self):
         self.assertTrue(core.is_reference_heading("References"))
