@@ -1,5 +1,6 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { emit } from './events';
+import { parseStructuredError } from '../i18n';
 
 export type CollaborationState = {
   clientId: string;
@@ -149,6 +150,11 @@ export function officialModelProblem(
   message: string | undefined | null,
 ): OfficialModelProblem | null {
   if (!message) return null;
+  const structured = parseStructuredError(message);
+  if (structured?.code.startsWith('ai.gateway.')) {
+    const suffix = structured.code.slice('ai.gateway.'.length) as OfficialModelProblem;
+    if (suffix in officialModelProblems) return suffix;
+  }
   for (const code of Object.keys(officialModelProblems) as OfficialModelProblem[])
     if (message.includes(code)) return code;
   return null;
@@ -185,11 +191,21 @@ export function isSyncedProject(project: object | undefined): boolean {
  */
 export const sessionEnded = '登录已失效，请重新登录。';
 
+export function isSessionEndedError(reason: unknown): boolean {
+  const structured = parseStructuredError(reason);
+  if (structured?.code === 'auth.session_ended') return true;
+  const text = reason instanceof Error ? reason.message : String(reason);
+  return (
+    text.includes(sessionEnded) ||
+    text.includes('Your session has expired. Please sign in again.')
+  );
+}
+
 function desktop<T>(message: string, command: string, args?: Record<string, unknown>): Promise<T> {
   if (!isTauri()) return Promise.reject(new Error(message));
   return invoke<T>(command, args).catch((reason: unknown) => {
     // Every page that shows the account picks up the sign-out at once.
-    if (String(reason).includes(sessionEnded) && typeof window !== 'undefined')
+    if (isSessionEndedError(reason) && typeof window !== 'undefined')
       emit('capsio-collaboration-state-changed');
     throw reason;
   });

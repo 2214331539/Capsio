@@ -186,20 +186,43 @@ pub(crate) async fn sync(
     remote: &Remote<'_>,
     project: &str,
 ) -> Result<Outcome, String> {
-    let data = device.storage.load()?.ok_or("工作区尚未载入。")?;
+    let data = device.storage.load()?.ok_or_else(|| {
+        String::from(crate::error::AppError::coded(
+            crate::error::ErrorKind::Failed,
+            "sync.workspace_not_loaded",
+            "工作区尚未载入。",
+        ))
+    })?;
     let info = data["projects"]
         .as_array()
         .and_then(|projects| projects.iter().find(|item| item["id"] == project))
         .cloned()
-        .ok_or("项目不存在。")?;
+        .ok_or_else(|| {
+            String::from(crate::error::AppError::coded(
+                crate::error::ErrorKind::NotFound,
+                "sync.project_not_found",
+                "项目不存在。",
+            ))
+        })?;
     let role = info["collaborationRole"]
         .as_str()
-        .ok_or("该项目没有开启云同步。")?
+        .ok_or_else(|| {
+            String::from(crate::error::AppError::coded(
+                crate::error::ErrorKind::Failed,
+                "sync.not_enabled",
+                "该项目没有开启云同步。",
+            ))
+        })?
         .to_string();
     let can_push = |domain: Domain| super::permissions::can_write(Some(&role), domain.name());
     let mut state = load_state(device.data(), project)?;
     if state.paused {
-        return Err("此设备上的项目同步已关闭。".into());
+        return Err(crate::error::AppError::coded(
+            crate::error::ErrorKind::Failed,
+            "sync.paused_on_device",
+            "此设备上的项目同步已关闭。",
+        )
+        .into());
     }
     let mut outcome = Outcome::default();
 
@@ -253,7 +276,12 @@ pub(crate) async fn sync(
             remote_items.insert(key(domain, path), entity);
         }
         if page.next_since <= cursor && page.has_more {
-            return Err("同步服务器返回的进度无效。".into());
+            return Err(crate::error::AppError::coded(
+                crate::error::ErrorKind::Failed,
+                "sync.invalid_cursor",
+                "同步服务器返回的进度无效。",
+            )
+            .into());
         }
         cursor = cursor.max(page.next_since);
         if !page.has_more {
@@ -277,7 +305,16 @@ pub(crate) async fn sync(
         Ok((found, skipped))
     })
     .await
-    .map_err(|error| format!("本地同步扫描任务异常：{error}"))??;
+    .map_err(|error| {
+        String::from(
+            crate::error::AppError::coded(
+                crate::error::ErrorKind::Failed,
+                "sync.scan_failed",
+                format!("本地同步扫描任务异常：{error}"),
+            )
+            .with_param("detail", error),
+        )
+    })??;
     outcome.skipped += skipped;
     for (item_key, item) in scanned {
         local.insert(item_key, item);

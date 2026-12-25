@@ -6,7 +6,7 @@ import { translateError } from '../i18n';
 import {
   collaboration,
   isSyncedProject,
-  sessionEnded,
+  isSessionEndedError,
   type CollaborationMember,
   type CollaborationProject,
   type CollaborationState,
@@ -131,7 +131,7 @@ export function refreshCloud(local: Project[]): Promise<void> {
       writeStorageJson(storageKeys.cloudCache, { projects, members, fetchedAt });
     } catch (reason) {
       // A session ended on the server is a sign-out here, not being offline.
-      if (String(reason).includes(sessionEnded)) {
+      if (isSessionEndedError(reason)) {
         const signedOut = await collaboration.status().catch(() => null);
         cloudStore.setState({
           state: signedOut,

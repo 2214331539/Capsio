@@ -15,6 +15,49 @@ for (const entry of Object.values(catalog)) {
   messages[entry[0]] ??= entry;
   messages[entry[1]] ??= entry;
 }
+
+/** Wire prefix emitted by Rust `AppError::to_ipc_string` for coded IPC errors. */
+export const STRUCTURED_ERROR_PREFIX = 'CAPSIO_ERR:';
+
+export type StructuredError = {
+  code: string;
+  params?: Record<string, string | number>;
+  message?: string;
+};
+
+/** Parses a `CAPSIO_ERR:{...}` wire string or structured error object, if present. */
+export function parseStructuredError(input: unknown): StructuredError | null {
+  if (!input) return null;
+  if (typeof input === 'object' && 'code' in input && typeof (input as StructuredError).code === 'string') {
+    const obj = input as StructuredError;
+    return { code: obj.code, params: obj.params, message: obj.message };
+  }
+  if (typeof input !== 'string') return null;
+  const idx = input.indexOf(STRUCTURED_ERROR_PREFIX);
+  if (idx < 0) return null;
+  const raw = input.slice(idx + STRUCTURED_ERROR_PREFIX.length).trim();
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      'code' in parsed &&
+      typeof (parsed as StructuredError).code === 'string'
+    ) {
+      const obj = parsed as StructuredError;
+      return {
+        code: obj.code,
+        params:
+          obj.params && typeof obj.params === 'object' ? obj.params : undefined,
+        message: typeof obj.message === 'string' ? obj.message : undefined,
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 /** Only call for product-owned text, never for research content or file names. */
 export function t(key: string, values: Record<string, string | number> = {}): string {
   const english = getPreferences().language === 'en';
@@ -38,14 +81,27 @@ const errorPatterns = Object.entries(catalog)
       });
     return { key, names, pattern: new RegExp(`^${escaped}$`, 's') };
   });
-/** Localizes owned error messages while retaining technical details from external services. */
-export function translateError(message: string | null | undefined) {
-  if (!message) return '';
-  if (messages[message]) return t(message);
+
+/** Localizes structured error codes and owned error messages while retaining external technical details. */
+export function translateError(input: string | StructuredError | null | undefined): string {
+  if (!input) return '';
+  const structured = parseStructuredError(input);
+  if (structured) {
+    const catalogKey = `err.${structured.code}`;
+    if (messages[catalogKey]) {
+      return t(catalogKey, structured.params);
+    }
+    if (structured.message) {
+      return translateError(structured.message);
+    }
+    return structured.code;
+  }
+  if (typeof input !== 'string') return '';
+  if (messages[input]) return t(input);
   for (const { key, names, pattern } of errorPatterns) {
-    const match = message.match(pattern);
+    const match = input.match(pattern);
     if (match)
       return t(key, Object.fromEntries(names.map((name, index) => [name, match[index + 1]])));
   }
-  return message;
+  return input;
 }

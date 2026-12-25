@@ -105,7 +105,12 @@ pub async fn agent_start_thread(
             .and_then(|r| r.experiment_id.as_ref())
             .is_some_and(|id| Some(id) != experiment_id.as_ref())
         {
-            return Err("该会话绑定的实验已移除或更换，请新建会话。".into());
+            return Err(crate::error::AppError::coded(
+                crate::error::ErrorKind::Failed,
+                "agent.experiment_changed",
+                "该会话绑定的实验已移除或更换，请新建会话。",
+            )
+            .into());
         }
         let connection = connection.as_connection();
         config::prepare(&connection)?;
@@ -113,16 +118,31 @@ pub async fn agent_start_thread(
         let fp = fingerprint(&connection) ^ mcp_fingerprint(&mcp_servers(&app));
         if let Some(entry) = guard.as_mut() {
             if entry.owner != owner && entry.active_turn.is_some() {
-                return Err("此会话正在另一个窗口运行。".into());
+                return Err(crate::error::AppError::coded(
+                    crate::error::ErrorKind::Failed,
+                    "agent.running_other_window",
+                    "此会话正在另一个窗口运行。",
+                )
+                .into());
             }
             entry.owner = owner.clone();
             if entry.handle.domain != domain || std::path::Path::new(&entry.handle.cwd) != root {
-                return Err("该会话绑定的工作区已变化，请新建会话。".into());
+                return Err(crate::error::AppError::coded(
+                    crate::error::ErrorKind::Failed,
+                    "agent.workspace_changed",
+                    "该会话绑定的工作区已变化，请新建会话。",
+                )
+                .into());
             }
             if entry.session.ensure_alive().is_ok() {
                 if entry.fingerprint == fp {
                     if entry.active_turn.is_some() && entry.permission != permission {
-                        return Err("请等待当前任务结束后再切换权限。".into());
+                        return Err(crate::error::AppError::coded(
+                            crate::error::ErrorKind::Failed,
+                            "agent.busy_switch_permission",
+                            "请等待当前任务结束后再切换权限。",
+                        )
+                        .into());
                     }
                     if entry.active_turn.is_none() {
                         if permission != PermissionMode::Full {
@@ -170,7 +190,12 @@ pub async fn agent_start_thread(
                     return Ok(handle);
                 }
                 if entry.active_turn.is_some() {
-                    return Err("请等待此会话的当前任务结束后再切换模型。".into());
+                    return Err(crate::error::AppError::coded(
+                        crate::error::ErrorKind::Failed,
+                        "agent.busy_switch_model",
+                        "请等待此会话的当前任务结束后再切换模型。",
+                    )
+                    .into());
                 }
             }
         }

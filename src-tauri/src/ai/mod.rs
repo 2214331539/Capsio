@@ -259,7 +259,15 @@ const SERVICE_ERROR: &str = "模型服务返回 HTTP";
 
 /// A model call that never got an answer: a timeout or no connection, both of which may pass.
 fn unanswered(timed_out: bool) -> AppError {
-    AppError::transient(if timed_out { TIMED_OUT } else { UNREACHABLE })
+    if timed_out {
+        AppError::coded(crate::error::ErrorKind::Transient, "ai.timeout", TIMED_OUT)
+    } else {
+        AppError::coded(
+            crate::error::ErrorKind::Transient,
+            "ai.unreachable",
+            UNREACHABLE,
+        )
+    }
 }
 
 /// A refused call, by its status. A rate limit and the service's own errors may pass; a key
@@ -267,25 +275,53 @@ fn unanswered(timed_out: bool) -> AppError {
 fn status_error(status: u16) -> AppError {
     // Remote error bodies/URLs can echo credentials. Never send them to the UI or logs.
     match status {
-        401 | 403 => {
-            AppError::refused("服务拒绝访问（401/403），请检查 API 密钥、服务区域及模型权限。")
-        }
-        404 | 405 => AppError::from(
+        401 | 403 => AppError::coded(
+            crate::error::ErrorKind::Refused,
+            "ai.refused",
+            "服务拒绝访问（401/403），请检查 API 密钥、服务区域及模型权限。",
+        ),
+        404 | 405 => AppError::coded(
+            crate::error::ErrorKind::Failed,
+            "ai.endpoint_unavailable",
             "接口不可用（404/405），请检查服务地址及接口协议；服务需要支持模型列表和聊天接口。",
         ),
-        429 => AppError::transient(LIMITED),
-        500..=599 => AppError::transient(format!("{SERVICE_ERROR} {status}，请检查服务状态。")),
-        status => AppError::from(format!("{SERVICE_ERROR} {status}，请检查服务状态。")),
+        429 => AppError::coded(
+            crate::error::ErrorKind::Transient,
+            "ai.rate_limited",
+            LIMITED,
+        ),
+        500..=599 => AppError::coded(
+            crate::error::ErrorKind::Transient,
+            "ai.http_error",
+            format!("{SERVICE_ERROR} {status}，请检查服务状态。"),
+        )
+        .with_param("status", status),
+        status => AppError::coded(
+            crate::error::ErrorKind::Failed,
+            "ai.http_error",
+            format!("{SERVICE_ERROR} {status}，请检查服务状态。"),
+        )
+        .with_param("status", status),
     }
 }
 
 /// The official gateway's refusal: only its rate limit passes by itself.
 fn refusal_error(refusal: Refusal) -> AppError {
-    if refusal.code == "rate_limited" {
-        AppError::transient(refusal.message)
+    let kind = if refusal.code == "rate_limited" {
+        crate::error::ErrorKind::Transient
     } else {
-        AppError::from(refusal.message)
-    }
+        crate::error::ErrorKind::Failed
+    };
+    let code = match refusal.code {
+        "rate_limited" => "ai.gateway.rate_limited",
+        "daily_limit" => "ai.gateway.daily_limit",
+        "quota_exhausted" => "ai.gateway.quota_exhausted",
+        "model_not_in_plan" => "ai.gateway.model_not_in_plan",
+        "model_token_invalid" => "ai.gateway.model_token_invalid",
+        "account_disabled" => "ai.gateway.account_disabled",
+        _ => return AppError::new(kind, refusal.message),
+    };
+    AppError::coded(kind, code, refusal.message)
 }
 
 /// The refusals of Capsio's official model gateway (server/src/billing), with our words for
@@ -347,20 +383,36 @@ async fn response(call: RequestBuilder, limit: usize) -> Result<Value, AppError>
         .content_length()
         .is_some_and(|size| size > limit as u64)
     {
-        return Err("服务响应超过大小限制。".into());
+        return Err(AppError::coded(
+            crate::error::ErrorKind::Failed,
+            "ai.response_too_large",
+            "服务响应超过大小限制。",
+        ));
     }
     let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_| "读取服务响应失败或超时，请稍后重试。")?
-    {
+    while let Some(chunk) = response.chunk().await.map_err(|_| {
+        AppError::coded(
+            crate::error::ErrorKind::Transient,
+            "ai.response_read_failed",
+            "读取服务响应失败或超时，请稍后重试。",
+        )
+    })? {
         if bytes.len() + chunk.len() > limit {
-            return Err("服务响应超过大小限制。".into());
+            return Err(AppError::coded(
+                crate::error::ErrorKind::Failed,
+                "ai.response_too_large",
+                "服务响应超过大小限制。",
+            ));
         }
         bytes.extend_from_slice(&chunk);
     }
-    serde_json::from_slice(&bytes).map_err(|_| "模型服务返回了无法解析的 JSON。".into())
+    serde_json::from_slice(&bytes).map_err(|_| {
+        AppError::coded(
+            crate::error::ErrorKind::Failed,
+            "ai.invalid_json",
+            "模型服务返回了无法解析的 JSON。",
+        )
+    })
 }
 
 #[tauri::command]

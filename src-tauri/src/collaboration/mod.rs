@@ -268,7 +268,14 @@ pub async fn collaboration_sign_in<R: tauri::Runtime>(
             "/auth/reset-password",
             json!({"phone": phone, "code": code, "password": password}),
         ),
-        _ => return Err("登录方式无效。".into()),
+        _ => {
+            return Err(crate::error::AppError::coded(
+                crate::error::ErrorKind::Failed,
+                "auth.invalid_mode",
+                "登录方式无效。",
+            )
+            .into())
+        }
     };
     let result = request_json(&endpoint, path, reqwest::Method::POST, None, Some(body)).await?;
     let current = signed_in(&state, endpoint, &result)?;

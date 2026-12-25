@@ -2,6 +2,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { SHORTCUT_COMMANDS } from '../platform/shortcuts';
+import { errorMessage } from '../domain/errors';
+import { parseStructuredError, STRUCTURED_ERROR_PREFIX, translateError } from './index';
+import { setPreferences } from './preferences';
 import catalog from './messages.json';
 
 // `t()` looks a message up by its key or by either translation.
@@ -32,4 +35,32 @@ it('has an English translation for every entry', () => {
     .filter(([, pair]) => /\p{Script=Han}/u.test(pair[1]))
     .map(([key]) => key);
   expect(untranslated).toEqual([]);
+});
+
+it('decodes structured Rust CAPSIO_ERR envelopes across Chinese and English', () => {
+  const wire = `${STRUCTURED_ERROR_PREFIX}${JSON.stringify({
+    code: 'ai.http_error',
+    params: { status: '503' },
+    message: '模型服务返回 HTTP 503，请检查服务状态。',
+  })}`;
+  expect(parseStructuredError(wire)).toEqual({
+    code: 'ai.http_error',
+    params: { status: '503' },
+    message: '模型服务返回 HTTP 503，请检查服务状态。',
+  });
+  setPreferences({ language: 'zh-CN' });
+  expect(translateError(wire)).toBe('模型服务返回 HTTP 503，请检查服务状态。');
+  expect(errorMessage(wire)).toBe('模型服务返回 HTTP 503，请检查服务状态。');
+  setPreferences({ language: 'en' });
+  expect(translateError(wire)).toBe('Model service returned HTTP 503. Check the service status.');
+  expect(errorMessage(new Error(wire))).toBe(
+    'Model service returned HTTP 503. Check the service status.',
+  );
+  // Unknown structured codes fall back gracefully to their fallback message.
+  const unknown = `${STRUCTURED_ERROR_PREFIX}${JSON.stringify({
+    code: 'future.unknown_code',
+    message: '服务响应超过大小限制。',
+  })}`;
+  expect(translateError(unknown)).toBe('Service response exceeds the size limit.');
+  setPreferences({ language: 'zh-CN' });
 });

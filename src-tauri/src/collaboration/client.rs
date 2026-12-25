@@ -58,7 +58,13 @@ pub(super) fn normalize_endpoint(value: &str) -> Result<String, String> {
     if endpoint.len() > 2048 {
         return Err("协作服务器地址过长。".into());
     }
-    let parsed = tauri::Url::parse(endpoint).map_err(|_| "协作服务器地址格式无效。")?;
+    let parsed = tauri::Url::parse(endpoint).map_err(|_| {
+        String::from(crate::error::AppError::coded(
+            crate::error::ErrorKind::Failed,
+            "collab.invalid_endpoint",
+            "协作服务器地址格式无效。",
+        ))
+    })?;
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host().is_none() {
         return Err("协作服务器地址必须使用 http 或 https。".into());
     }
@@ -123,7 +129,12 @@ pub(super) async fn request_json(
         request = request.json(&payload);
     }
     let response = request.send().await.map_err(|error| {
-        crate::error::AppError::transient(format!("协作服务器连接失败：{error}"))
+        crate::error::AppError::coded(
+            crate::error::ErrorKind::Transient,
+            "collab.connect_failed",
+            format!("协作服务器连接失败：{error}"),
+        )
+        .with_param("detail", error)
     })?;
     let status = response.status();
     let text = response
@@ -132,15 +143,27 @@ pub(super) async fn request_json(
         .map_err(|error| crate::error::AppError::from(error.to_string()))?;
     let value: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!({"error": text}));
     if !status.is_success() {
-        let message = value["error"]
-            .as_str()
-            .map(|message| format!("协作服务器请求失败（HTTP {status}）：{message}"))
-            .unwrap_or_else(|| format!("协作服务器请求失败（HTTP {status}）。"));
-        return Err(match status.as_u16() {
-            401 => crate::error::AppError::refused(message),
-            429 | 500..=599 => crate::error::AppError::transient(message),
-            _ => crate::error::AppError::from(message),
-        });
+        let kind = match status.as_u16() {
+            401 => crate::error::ErrorKind::Refused,
+            429 | 500..=599 => crate::error::ErrorKind::Transient,
+            _ => crate::error::ErrorKind::Failed,
+        };
+        let err = match value["error"].as_str() {
+            Some(detail) => crate::error::AppError::coded(
+                kind,
+                "collab.http_error",
+                format!("协作服务器请求失败（HTTP {status}）：{detail}"),
+            )
+            .with_param("status", status)
+            .with_param("detail", detail),
+            None => crate::error::AppError::coded(
+                kind,
+                "collab.http_status",
+                format!("协作服务器请求失败（HTTP {status}）。"),
+            )
+            .with_param("status", status),
+        };
+        return Err(err);
     }
     Ok(value)
 }
@@ -199,7 +222,13 @@ pub(super) async fn fresh_token(
     stale: &str,
 ) -> Result<String, String> {
     let _turn = refresh_gate().lock().await;
-    let current = read_auth(state)?.ok_or("请先登录协作服务器。")?;
+    let current = read_auth(state)?.ok_or_else(|| {
+        String::from(crate::error::AppError::coded(
+            crate::error::ErrorKind::Refused,
+            "auth.sign_in_required",
+            "请先登录协作服务器。",
+        ))
+    })?;
     if current.access_token != stale {
         return Ok(current.access_token);
     }
@@ -209,7 +238,12 @@ pub(super) async fn fresh_token(
         // Projects and their files stay; only the stale tokens go.
         Err(error) if error.kind() == crate::error::ErrorKind::Refused => {
             clear_auth(state)?;
-            Err(SESSION_ENDED.into())
+            Err(crate::error::AppError::coded(
+                crate::error::ErrorKind::Refused,
+                "auth.session_ended",
+                SESSION_ENDED,
+            )
+            .into())
         }
         Err(error) => Err(error.into()),
     }
@@ -222,7 +256,13 @@ pub(super) async fn auth_request(
     method: reqwest::Method,
     payload: Option<Value>,
 ) -> Result<Value, String> {
-    let auth = read_auth(state)?.ok_or("请先登录协作服务器。")?;
+    let auth = read_auth(state)?.ok_or_else(|| {
+        String::from(crate::error::AppError::coded(
+            crate::error::ErrorKind::Refused,
+            "auth.sign_in_required",
+            "请先登录协作服务器。",
+        ))
+    })?;
     match request_json(
         endpoint,
         path,
@@ -262,13 +302,33 @@ pub(super) async fn download_blob(
         .get(url)
         .send()
         .await
-        .map_err(|error| format!("OSS 下载失败：{error}"))?;
+        .map_err(|error| {
+            String::from(
+                crate::error::AppError::coded(
+                    crate::error::ErrorKind::Transient,
+                    "sync.oss_download_failed",
+                    format!("OSS 下载失败：{error}"),
+                )
+                .with_param("detail", error),
+            )
+        })?;
     if !response.status().is_success() {
-        return Err(format!("OSS 下载失败（HTTP {}）。", response.status()));
+        return Err(crate::error::AppError::coded(
+            crate::error::ErrorKind::Transient,
+            "sync.oss_download_status",
+            format!("OSS 下载失败（HTTP {}）。", response.status()),
+        )
+        .with_param("status", response.status())
+        .into());
     }
     let bytes = response.bytes().await.map_err(|error| error.to_string())?;
     if bytes.len() as u64 > sync::MAX_FILE_BYTES {
-        return Err("协作文件超过 200 MiB 限制。".into());
+        return Err(crate::error::AppError::coded(
+            crate::error::ErrorKind::Failed,
+            "sync.file_too_large",
+            "协作文件超过 200 MiB 限制。",
+        )
+        .into());
     }
     Ok(bytes.to_vec())
 }
