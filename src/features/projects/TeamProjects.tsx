@@ -8,10 +8,12 @@ import {
   CloudCheck,
   CloudDownload,
   CloudOff,
+  CloudUpload,
   FolderOpen,
   Lock,
   MoreHorizontal,
   Plus,
+  RefreshCw,
   Search,
   Star,
   TriangleAlert,
@@ -51,6 +53,7 @@ import {
 } from './ProjectDialogs';
 import { CenterEmpty, CenterHeader, MiniCover } from './ProjectCover';
 import { colorForId, coverColor } from './model';
+import { describeSyncProblem } from './sync-messages';
 import { relativeTime } from '../../i18n/format';
 import { useWorkspaceStore } from '../../stores/context';
 
@@ -59,13 +62,20 @@ type Filter = 'all' | 'own' | 'shared';
 function statusOf(entry: CloudEntry, reachable: boolean) {
   if (!entry.local) return { tone: 'muted', icon: <CloudDownload />, label: t('等待同步') };
   if (!reachable) return { tone: 'muted', icon: <CloudOff />, label: t('离线') };
+  if (entry.sync?.syncing)
+    return { tone: 'muted', icon: <RefreshCw className="sync-spinning" />, label: t('文件传输中…') };
   if (entry.sync?.conflicts.length)
     return {
       tone: 'warn',
       icon: <TriangleAlert />,
       label: t('{count} 处冲突', { count: entry.sync.conflicts.length }),
     };
-  if (entry.sync?.lastError) return { tone: 'bad', icon: <CircleX />, label: t('同步失败') };
+  if (entry.sync?.lastError) {
+    const problem = describeSyncProblem(entry.sync.lastError);
+    return problem.kind === 'transfer'
+      ? { tone: 'muted', icon: <CloudUpload />, label: problem.statusLabel }
+      : { tone: 'bad', icon: <CircleX />, label: problem.statusLabel };
+  }
   return { tone: 'ok', icon: <CloudCheck />, label: t('已同步') };
 }
 
@@ -573,11 +583,23 @@ export function TeamProjects({
                       t('无')
                     )}
                   </dd>
-                  {selected.sync?.lastError ? (
+                  {selected.sync?.syncing ? (
                     <>
-                      <dt>{t('错误')}</dt>
-                      <dd className="error-text">{translateError(selected.sync.lastError)}</dd>
+                      <dt>{t('传输状态')}</dt>
+                      <dd className="muted">{t('正在传输文件…')}</dd>
                     </>
+                  ) : selected.sync?.lastError ? (
+                    (() => {
+                      const problem = describeSyncProblem(selected.sync.lastError);
+                      return (
+                        <>
+                          <dt>{problem.kind === 'transfer' ? t('传输状态') : t('同步提示')}</dt>
+                          <dd className={problem.kind === 'transfer' ? 'muted' : 'error-text'}>
+                            {problem.detail}
+                          </dd>
+                        </>
+                      );
+                    })()
                   ) : null}
                 </dl>
               ) : (

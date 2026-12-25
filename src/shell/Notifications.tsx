@@ -5,6 +5,7 @@ import {
   Bot,
   CircleArrowUp,
   CircleX,
+  CloudUpload,
   FileText,
   FlaskConical,
   Newspaper,
@@ -19,6 +20,7 @@ import { isSyncedProject, type CollaborationProject } from '../platform/collabor
 import { memberName } from '../domain/account';
 import { classifyCloud, isNewCloudProject, markCloudSeen, useCloud } from '../stores/cloud';
 import { relativeTime } from '../i18n/format';
+import { describeSyncProblem } from '../features/projects';
 import {
   dismissUpdate,
   downloadUpdate,
@@ -192,16 +194,18 @@ export function Notifications({
         detail: t('本机版本已另存为冲突副本'),
         actions: [{ label: t('查看'), run: () => (close(), onSyncSettings(project.id)) }],
       });
-    else if (sync.lastError && !sync.syncing)
+    else if (sync.lastError && !sync.syncing) {
+      const problem = describeSyncProblem(sync.lastError);
       items.push({
         key: `sync-error:${project.id}`,
-        tone: 'bad',
-        icon: <CircleX />,
-        title: t('「{name}」同步失败', { name: project.name }),
-        detail: sync.lastError,
+        tone: problem.kind === 'transfer' ? 'info' : 'bad',
+        icon: problem.kind === 'transfer' ? <CloudUpload /> : <CircleX />,
+        title: problem.notificationTitle(project.name),
+        detail: problem.detail,
         network: true,
         actions: [{ label: t('查看'), run: () => (close(), onSyncSettings(project.id)) }],
       });
+    }
   }
   const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString();
   for (const run of data.runs) {
@@ -303,6 +307,7 @@ export function Notifications({
     });
   }
   const offline = !!cloud.state?.authenticated && !cloud.reachable;
+  const hasUrgent = items.some((item) => item.tone === 'bad');
   return (
     <>
       <Button
@@ -320,7 +325,11 @@ export function Notifications({
         <Bell />
         {/* Keyed on the count so a new notification pops the dot again. */}
         {items.length ? (
-          <span key={items.length} className="sf-bell-dot" aria-hidden="true" />
+          <span
+            key={items.length}
+            className={`sf-bell-dot${hasUrgent ? '' : ' is-calm'}`}
+            aria-hidden="true"
+          />
         ) : null}
       </Button>
       <Popover anchor={anchor} label={t('通知')} width={340} align="end" onClose={close}>

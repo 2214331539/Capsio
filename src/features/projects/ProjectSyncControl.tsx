@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
-import { Cloud, CloudOff, RefreshCw, AlertCircle, UsersRound } from 'lucide-react';
+import { Cloud, CloudOff, CloudUpload, RefreshCw, AlertCircle, UsersRound } from 'lucide-react';
 import { Modal } from '../../components/Modal';
 import { Button } from '../../components/primitives';
 import { Popover } from '../../components/primitives/Popover';
@@ -19,6 +19,7 @@ import {
 } from '../../platform/collaboration';
 import { useProjectSync } from './useProjectSync';
 import { SharePanel } from './SharePanel';
+import { describeSyncProblem } from './sync-messages';
 import './project-sync.css';
 import { useWorkspaceStore } from '../../stores/context';
 
@@ -76,13 +77,14 @@ export function ProjectSyncControl({
   const tasks = useStore(store, (state) => state.agentTasks);
   const blocked = dirty || Object.values(tasks).includes(project.id);
   const info = sync.info;
+  const rawProblem = sync.syncing ? '' : error || sync.error || info?.lastError || '';
+  const problem = rawProblem ? describeSyncProblem(rawProblem) : null;
   const status = (() => {
     if (!sync.online) return t('离线');
-    if (sync.error) return t('同步失败');
+    if (sync.syncing) return info?.pending || info?.lastError ? t('文件传输中…') : t('正在同步…');
+    if (problem) return problem.statusLabel;
     if (!sync.account) return t('正在检查同步…');
     if (!sync.account.authenticated) return t('需要登录');
-    if (sync.syncing) return t('正在同步…');
-    if (info?.lastError) return t('同步失败');
     if (info?.conflicts.length) return t('有冲突');
     if (info?.pending || info?.deferred) return t('等待同步');
     if (info?.skipped) return t('部分内容未同步');
@@ -140,7 +142,7 @@ export function ProjectSyncControl({
       state={info}
       syncing={sync.syncing}
       online={sync.online}
-      error={error || sync.error || translateError(info?.lastError ?? '')}
+      error={rawProblem}
       busy={busy}
       onMembers={setMembers}
       onCompare={(conflict) =>
@@ -182,7 +184,9 @@ export function ProjectSyncControl({
               <RefreshCw className="sync-spinning" size={15} />
             ) : !sync.online || info?.paused ? (
               <CloudOff size={15} />
-            ) : sync.error || info?.lastError || info?.conflicts.length ? (
+            ) : problem?.kind === 'transfer' ? (
+              <CloudUpload size={15} />
+            ) : problem || info?.conflicts.length ? (
               <AlertCircle size={15} />
             ) : (
               <Cloud size={15} />

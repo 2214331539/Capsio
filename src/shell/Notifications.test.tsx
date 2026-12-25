@@ -93,6 +93,9 @@ it('passes the target projectId when clicking 查看 on a sync error or conflict
     </WorkspaceStoreProvider>,
   );
   fireEvent.click(screen.getByRole('button', { name: '通知（2）' }));
+  expect(screen.getByText('「Agent Memory」部分文件待续传')).toBeTruthy();
+  expect(screen.getByText('部分文件正在等待继续传输，网络恢复后会自动完成。')).toBeTruthy();
+  expect(screen.queryByText(/HTTP 403/)).toBeNull();
   const buttons = screen.getAllByRole('button', { name: '查看' });
   expect(buttons).toHaveLength(2);
   fireEvent.click(buttons[0]);

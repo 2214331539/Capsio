@@ -1,14 +1,21 @@
 import { useEffect, useRef } from 'react';
 import { useStore } from 'zustand';
-import { t, translateError } from '../../i18n';
+import { t } from '../../i18n';
 import { maskPhone, memberName } from '../../domain/account';
 import { isSyncedProject, type ProjectSyncState } from '../../platform/collaboration';
 import { classifyCloud, refreshCloud, useCloud } from '../../stores/cloud';
-import { ProjectSyncControl, roleName } from '../projects';
+import { describeSyncProblem, ProjectSyncControl, roleName } from '../projects';
 import { useWorkspaceStore } from '../../stores/context';
 
 function SyncProblemCallout({ sync }: { sync: ProjectSyncState | undefined }) {
   if (!sync) return null;
+  if (sync.syncing) {
+    return (
+      <p className="settings-team-notice is-info" role="status">
+        {t('正在传输文件，完成后会自动更新同步状态。')}
+      </p>
+    );
+  }
   if (sync.conflicts.length) {
     return (
       <p className="settings-team-notice is-warn" role="status">
@@ -19,9 +26,13 @@ function SyncProblemCallout({ sync }: { sync: ProjectSyncState | undefined }) {
     );
   }
   if (sync.lastError) {
+    const problem = describeSyncProblem(sync.lastError);
     return (
-      <p className="settings-team-notice is-error" role="alert">
-        {translateError(sync.lastError)}
+      <p
+        className={`settings-team-notice ${problem.kind === 'transfer' ? 'is-info' : 'is-error'}`}
+        role={problem.kind === 'transfer' ? 'status' : 'alert'}
+      >
+        {problem.detail}
       </p>
     );
   }

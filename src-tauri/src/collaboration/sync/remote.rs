@@ -32,10 +32,41 @@ pub(crate) fn transfer_client() -> Result<reqwest::Client, String> {
     crate::platform::network::transfer_client()
 }
 
+/// Whether a direct OSS upload error looks transient (network blip, timeout, rate limit,
+/// server 5xx, or expired/rejected presigned URL that a fresh presign can heal).
+pub(super) fn is_transient_transfer_error(error: &str) -> bool {
+    let lower = error.to_ascii_lowercase();
+    [
+        "403",
+        "408",
+        "429",
+        "500",
+        "502",
+        "503",
+        "504",
+        "timed out",
+        "timeout",
+        "connection",
+        "reset",
+        "broken pipe",
+        "eof",
+        "dns",
+        "network",
+        "temporar",
+        "sync.oss_upload_failed",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
 /// Puts file content at a presigned OSS address. OSS refuses an upload without Content-Length
 /// (HTTP 411), and an empty body goes out without one unless it is set: empty files such as a
 /// new train.py.
-pub(super) async fn put_blob(url: &str, bytes: Vec<u8>, content_type: &str) -> Result<(), String> {
+pub(super) async fn put_blob(
+    url: &str,
+    bytes: bytes::Bytes,
+    content_type: &str,
+) -> Result<(), String> {
     let response = transfer_client()?
         .put(url)
         .header("content-type", content_type)
@@ -43,9 +74,24 @@ pub(super) async fn put_blob(url: &str, bytes: Vec<u8>, content_type: &str) -> R
         .body(bytes)
         .send()
         .await
-        .map_err(|error| format!("OSS 上传失败：{error}"))?;
+        .map_err(|error| {
+            String::from(
+                crate::error::AppError::coded(
+                    crate::error::ErrorKind::Transient,
+                    "sync.oss_upload_failed",
+                    format!("OSS 上传失败：{error}"),
+                )
+                .with_param("detail", error),
+            )
+        })?;
     if !response.status().is_success() {
-        return Err(format!("OSS 上传失败（HTTP {}）。", response.status()));
+        return Err(crate::error::AppError::coded(
+            crate::error::ErrorKind::Transient,
+            "sync.oss_upload_status",
+            format!("OSS 上传失败（HTTP {}）。", response.status()),
+        )
+        .with_param("status", response.status())
+        .into());
     }
     Ok(())
 }
@@ -150,6 +196,7 @@ impl Remote<'_> {
     }
 
     /// Store file content and return its blob id; identical content is stored once.
+    /// Retries once with a fresh presigned URL on transient OSS transfer failures.
     pub(super) async fn upload(
         &self,
         project: &str,
@@ -159,36 +206,48 @@ impl Remote<'_> {
     ) -> Result<String, String> {
         match self {
             Remote::Http { state, endpoint } => {
-                let presign = crate::collaboration::auth_request(
-                    state,
-                    endpoint,
-                    &format!("/projects/{project}/blobs/presign-upload"),
-                    reqwest::Method::POST,
-                    Some(
-                        json!({"sha256": sha256, "size": bytes.len(), "contentType": content_type}),
-                    ),
-                )
-                .await?;
-                let id = presign["blob"]["id"]
-                    .as_str()
-                    .ok_or("服务器没有返回文件标识。")?
-                    .to_string();
-                if presign["existing"] == true {
+                let payload = bytes::Bytes::from(bytes);
+                for attempt in 0..2 {
+                    let presign = crate::collaboration::auth_request(
+                        state,
+                        endpoint,
+                        &format!("/projects/{project}/blobs/presign-upload"),
+                        reqwest::Method::POST,
+                        Some(json!({
+                            "sha256": sha256,
+                            "size": payload.len(),
+                            "contentType": content_type
+                        })),
+                    )
+                    .await?;
+                    let id = presign["blob"]["id"]
+                        .as_str()
+                        .ok_or("服务器没有返回文件标识。")?
+                        .to_string();
+                    if presign["existing"] == true {
+                        return Ok(id);
+                    }
+                    let url = presign["uploadUrl"]
+                        .as_str()
+                        .ok_or("服务器没有返回 OSS 上传地址。")?;
+                    if let Err(error) = put_blob(url, payload.clone(), content_type).await {
+                        if attempt == 0 && is_transient_transfer_error(&error) {
+                            tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+                            continue;
+                        }
+                        return Err(error);
+                    }
+                    crate::collaboration::auth_request(
+                        state,
+                        endpoint,
+                        &format!("/blobs/{id}/complete"),
+                        reqwest::Method::POST,
+                        None,
+                    )
+                    .await?;
                     return Ok(id);
                 }
-                let url = presign["uploadUrl"]
-                    .as_str()
-                    .ok_or("服务器没有返回 OSS 上传地址。")?;
-                put_blob(url, bytes, content_type).await?;
-                crate::collaboration::auth_request(
-                    state,
-                    endpoint,
-                    &format!("/blobs/{id}/complete"),
-                    reqwest::Method::POST,
-                    None,
-                )
-                .await?;
-                Ok(id)
+                unreachable!("upload loop always returns within two attempts")
             }
             #[cfg(test)]
             Remote::Memory(server) => {

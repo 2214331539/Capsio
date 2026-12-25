@@ -127,9 +127,60 @@ it('shows personal synced projects alongside team projects and auto-opens the fo
   expect(screen.getByText('Proactive')).toBeTruthy();
   expect(screen.getByText('Agent Memory')).toBeTruthy();
   expect(screen.getByText('Mamba 复现')).toBeTruthy();
-  expect(screen.getByText('OSS 上传失败（HTTP 403 Forbidden）。')).toBeTruthy();
+  expect(screen.getByText('部分文件正在等待继续传输，网络恢复后会自动完成。')).toBeTruthy();
+  expect(screen.queryByText(/HTTP 403/)).toBeNull();
   // Focusing Mamba 复现 automatically opens its sync details modal with the conflict path and Compare action.
   expect(await screen.findByRole('heading', { name: '共享「Mamba 复现」' })).toBeTruthy();
   expect(await screen.findByText('notes/plan.md')).toBeTruthy();
   expect(screen.getByRole('button', { name: '查看对比' })).toBeTruthy();
+});
+
+it('shows active file transfer status instead of stale errors while syncing', async () => {
+  const store = createWorkspaceStore({} as WorkspaceBackend);
+  const data = emptyWorkspace();
+  data.projects = [
+    {
+      id: 'proj-proactive',
+      name: 'Proactive',
+      question: '',
+      space: 'personal',
+      createdAt: '',
+      collaborationRole: 'owner',
+    },
+  ];
+  store.setState({ data });
+  cloudStore.setState({
+    available: true,
+    state: {
+      authenticated: true,
+      enabled: true,
+      clientId: 'd',
+      endpoint: '',
+      userId: 'u',
+      phone: '13800001234',
+    },
+    projects: [{ id: 'proj-proactive', name: 'Proactive', role: 'owner' }],
+    members: { 'proj-proactive': [{ id: 'u', phone: '13800001234', role: 'owner' }] },
+    sync: {
+      'proj-proactive': {
+        lastSyncAt: null,
+        lastError: 'OSS 上传失败（HTTP 403 Forbidden）。',
+        conflicts: [],
+        tracked: 2,
+        pending: 1,
+        paused: false,
+        syncing: true,
+        libraryRoot: null,
+      },
+    },
+  });
+
+  render(
+    <WorkspaceStoreProvider store={store}>
+      <CollaborationPreferences />
+    </WorkspaceStoreProvider>,
+  );
+
+  expect(screen.getByText('正在传输文件，完成后会自动更新同步状态。')).toBeTruthy();
+  expect(screen.queryByText(/HTTP 403/)).toBeNull();
 });

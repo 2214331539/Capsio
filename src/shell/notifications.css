@@ -12,6 +12,9 @@
   box-shadow: 0 0 0 2px var(--sf-surface-chrome);
   animation: sf-badge-pop var(--sf-motion-pop) var(--sf-ease-spring);
 }
+.sf-bell-dot.is-calm {
+  background: var(--sf-text-muted);
+}
 @keyframes sf-badge-pop {
   from {
     scale: 0;

@@ -1,5 +1,13 @@
 import { useState, type CSSProperties } from 'react';
-import { AlertTriangle, Check, ChevronDown, Cloud, CloudOff, RefreshCw } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  Cloud,
+  CloudOff,
+  CloudUpload,
+  RefreshCw,
+} from 'lucide-react';
 import { Button, Input } from '../../components/primitives';
 import { Menu, type MenuAnchor } from '../../components/primitives/Menu';
 import { confirmAction } from '../../components/prompts';
@@ -19,6 +27,7 @@ import {
   validPhone,
   type InviteRole,
 } from './ProjectDialogs';
+import { describeSyncProblem } from './sync-messages';
 
 const AVATAR_COLORS = ['#3370ff', '#00b96b', '#ff8800', '#7f3bf5', '#f54a45', '#14c0ff'];
 
@@ -104,20 +113,24 @@ export function SharePanel({
       Number(b.role === 'owner') - Number(a.role === 'owner') ||
       Number(!!a.pending) - Number(!!b.pending),
   );
-  const problem = error || (state?.lastError ? state.lastError : '');
+  const rawProblem = syncing ? '' : error || (state?.lastError ? state.lastError : '');
+  const problem = rawProblem ? describeSyncProblem(rawProblem) : null;
+  const hasWarning = problem?.kind === 'action' || !!state?.conflicts.length;
   return (
     <div className="share-panel">
       <header className="share-head">
         <h2>{t('共享「{name}」', { name: project.name })}</h2>
         <span
-          className={`share-status${problem || state?.conflicts.length ? ' is-warning' : ''}`}
+          className={`share-status${hasWarning ? ' is-warning' : ''}`}
           role="status"
         >
           {syncing ? (
             <RefreshCw className="sync-spinning" size={13} />
           ) : !online || state?.paused ? (
             <CloudOff size={13} />
-          ) : problem || state?.conflicts.length ? (
+          ) : problem?.kind === 'transfer' ? (
+            <CloudUpload size={13} />
+          ) : hasWarning ? (
             <AlertTriangle size={13} />
           ) : (
             <Cloud size={13} />
@@ -125,9 +138,16 @@ export function SharePanel({
           {status}
         </span>
       </header>
-      {problem ? (
-        <p role="alert" className="share-alert">
-          {problem}
+      {syncing && (state?.pending || state?.lastError) ? (
+        <p role="status" className="share-notice">
+          {t('正在传输文件，请稍候…')}
+        </p>
+      ) : problem ? (
+        <p
+          role={problem.kind === 'transfer' ? 'status' : 'alert'}
+          className={problem.kind === 'transfer' ? 'share-notice' : 'share-alert'}
+        >
+          {problem.detail}
         </p>
       ) : null}
       {owner ? (

@@ -305,6 +305,10 @@
   background: color-mix(in srgb, var(--sf-status-warning) 12%, transparent);
   color: var(--sf-text-primary);
 }
+.settings-team-notice.is-info {
+  background: var(--sf-surface-sunken);
+  color: var(--sf-text-secondary);
+}
 .settings-team header {
   display: flex;
   align-items: center;

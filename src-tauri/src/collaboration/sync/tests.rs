@@ -35,12 +35,31 @@ async fn empty_files_upload_with_a_content_length() {
     });
     put_blob(
         &format!("http://{address}/blob"),
-        Vec::new(),
+        bytes::Bytes::new(),
         "text/x-python",
     )
     .await
     .unwrap();
     assert!(server.join().unwrap()[0].starts_with("put /blob"));
+}
+
+#[test]
+fn classifies_transient_oss_transfer_errors() {
+    assert!(remote::is_transient_transfer_error(
+        "OSS 上传失败（HTTP 403 Forbidden）。"
+    ));
+    assert!(remote::is_transient_transfer_error(
+        "OSS 上传失败（HTTP 503 Service Unavailable）。"
+    ));
+    assert!(remote::is_transient_transfer_error(
+        "CAPSIO_ERR:{\"code\":\"sync.oss_upload_failed\",\"params\":{\"detail\":\"timed out\"}}"
+    ));
+    assert!(!remote::is_transient_transfer_error(
+        "协作文件超过 200 MiB 限制。"
+    ));
+    assert!(!remote::is_transient_transfer_error(
+        "文件路径不能包含符号链接或目录联接。"
+    ));
 }
 
 /// One simulated device: its own data folder, documents folder and stores.

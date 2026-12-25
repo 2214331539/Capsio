@@ -287,50 +287,79 @@ pub(super) async fn download_blob(
     endpoint: &str,
     blob_id: &str,
 ) -> Result<Vec<u8>, String> {
-    let response = auth_request(
-        state,
-        endpoint,
-        &format!("/blobs/{blob_id}"),
-        reqwest::Method::GET,
-        None,
-    )
-    .await?;
-    let url = response["downloadUrl"]
-        .as_str()
-        .ok_or("服务器没有返回 OSS 下载地址。")?;
-    let response = sync::transfer_client()?
-        .get(url)
-        .send()
-        .await
-        .map_err(|error| {
-            String::from(
-                crate::error::AppError::coded(
-                    crate::error::ErrorKind::Transient,
-                    "sync.oss_download_failed",
-                    format!("OSS 下载失败：{error}"),
-                )
-                .with_param("detail", error),
+    for attempt in 0..2 {
+        let response = auth_request(
+            state,
+            endpoint,
+            &format!("/blobs/{blob_id}"),
+            reqwest::Method::GET,
+            None,
+        )
+        .await?;
+        let url = response["downloadUrl"]
+            .as_str()
+            .ok_or("服务器没有返回 OSS 下载地址。")?;
+        let sent = sync::transfer_client()?.get(url).send().await;
+        let response = match sent {
+            Ok(response) => response,
+            Err(error) => {
+                if attempt == 0 {
+                    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+                    continue;
+                }
+                return Err(String::from(
+                    crate::error::AppError::coded(
+                        crate::error::ErrorKind::Transient,
+                        "sync.oss_download_failed",
+                        format!("OSS 下载失败：{error}"),
+                    )
+                    .with_param("detail", error),
+                ));
+            }
+        };
+        if !response.status().is_success() {
+            let status = response.status();
+            let retryable = matches!(status.as_u16(), 403 | 408 | 429 | 500..=599);
+            if attempt == 0 && retryable {
+                tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+                continue;
+            }
+            return Err(crate::error::AppError::coded(
+                crate::error::ErrorKind::Transient,
+                "sync.oss_download_status",
+                format!("OSS 下载失败（HTTP {status}）。"),
             )
-        })?;
-    if !response.status().is_success() {
-        return Err(crate::error::AppError::coded(
-            crate::error::ErrorKind::Transient,
-            "sync.oss_download_status",
-            format!("OSS 下载失败（HTTP {}）。", response.status()),
-        )
-        .with_param("status", response.status())
-        .into());
+            .with_param("status", status)
+            .into());
+        }
+        let bytes = match response.bytes().await {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                if attempt == 0 {
+                    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+                    continue;
+                }
+                return Err(String::from(
+                    crate::error::AppError::coded(
+                        crate::error::ErrorKind::Transient,
+                        "sync.oss_download_failed",
+                        format!("OSS 下载失败：{error}"),
+                    )
+                    .with_param("detail", error),
+                ));
+            }
+        };
+        if bytes.len() as u64 > sync::MAX_FILE_BYTES {
+            return Err(crate::error::AppError::coded(
+                crate::error::ErrorKind::Failed,
+                "sync.file_too_large",
+                "协作文件超过 200 MiB 限制。",
+            )
+            .into());
+        }
+        return Ok(bytes.to_vec());
     }
-    let bytes = response.bytes().await.map_err(|error| error.to_string())?;
-    if bytes.len() as u64 > sync::MAX_FILE_BYTES {
-        return Err(crate::error::AppError::coded(
-            crate::error::ErrorKind::Failed,
-            "sync.file_too_large",
-            "协作文件超过 200 MiB 限制。",
-        )
-        .into());
-    }
-    Ok(bytes.to_vec())
+    unreachable!("download_blob loop always returns within two attempts")
 }
 
 pub(super) fn content_type_for_path(path: &str) -> &'static str {

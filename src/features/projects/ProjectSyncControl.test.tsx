@@ -97,7 +97,7 @@ it('compares two versions and sends the preview token with the selected resoluti
   );
 });
 
-it('syncs by itself and shows failures and members with no buttons to press', async () => {
+it('syncs by itself and shows friendly transfer retry status and members with no buttons to press', async () => {
   vi.spyOn(collaboration, 'syncProject').mockRejectedValue(new Error('测试连接中断'));
   vi.spyOn(collaboration, 'members').mockResolvedValue({
     members: [{ id: 'u', phone: '18200000000', role: 'owner' }],
@@ -109,8 +109,8 @@ it('syncs by itself and shows failures and members with no buttons to press', as
       <ProjectSyncControl project={project} automatic />
     </WorkspaceStoreProvider>,
   );
-  await user.click(await screen.findByRole('button', { name: '项目同步：同步失败' }));
-  expect(screen.getByRole('alert').textContent).toContain('测试连接中断');
+  await user.click(await screen.findByRole('button', { name: '项目同步：文件待续传' }));
+  expect(screen.getByText('部分文件正在等待继续传输，网络恢复后会自动完成。')).toBeTruthy();
   expect(screen.queryByRole('button', { name: '立即同步' })).toBeNull();
   expect(screen.queryByRole('button', { name: /本机同步/ })).toBeNull();
   expect(await screen.findByText('我')).toBeTruthy();
