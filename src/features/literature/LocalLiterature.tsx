@@ -3,18 +3,14 @@ import { createPortal } from 'react-dom';
 import { useStore } from 'zustand';
 import { X } from 'lucide-react';
 import { useSidebarSlot } from '../../components/layout/SidebarSlot';
-import { toast } from '../../components/feedback';
 import { Button } from '../../components/primitives';
 import { useActiveView } from '../../components/workspace/ViewTransition';
 import { t, translateError } from '../../i18n';
 import type { WorkContext } from '../../domain/context';
 import { errorMessage } from '../../domain/errors';
-import { storageKeys } from '../../domain/storage-keys';
 import type { Project } from '../../domain/workspace';
 import { browserLayout, hideBrowsers } from '../../platform/browser-pane';
 import { canEditProject, requestProjectSync } from '../../platform/collaboration';
-import { on } from '../../platform/events';
-import { writeStorage } from '../../platform/storage';
 import {
   nativeLibrary,
   noteFiles,
@@ -25,9 +21,6 @@ import {
 } from '../../platform/library';
 import type { PdfBackend, ResearchBackend } from '../../platform/research';
 import { beginFileOperation, getFileRuntime } from '../../editor/sessions';
-import { showPdfSpot, type PdfSpot } from '../../reader/pdf-sync';
-import { skipResumeHint } from '../../reader/resume';
-import { sharedRecord } from '../../reader/shared-record';
 import { useWorkspaceStore } from '../../stores/context';
 import { isTranslationTab, paperOfTab, useTranslationStatus } from '../translation';
 import { BatchBar } from './BatchBar';
@@ -57,7 +50,6 @@ import {
   notesPending,
   openLocalPdf,
   openLocalText,
-  paperNote,
   readLocalSession,
   saveLocalSession,
   type LocalTab,
@@ -66,10 +58,14 @@ import { useBrowserTabs } from './useBrowserTabs';
 import { useLibraryMutations } from './useLibraryMutations';
 import { useLibraryPointerDrag } from './useLibraryPointerDrag';
 import { useLibrarySessionActions } from './useLibrarySessionActions';
+import {
+  useElementWidth,
+  usePaperNoteBridge,
+  useWindowFileDropGuard,
+} from './usePaperNoteBridge';
 import '../../components/workspace/files.css';
 import './local-literature.css';
 
-type RecordStore = import('../../reader/PdfReader').RecordStore;
 /** The narrowest the paper may get beside its note (the AI panel leaves 320 to the center). */
 const MIN_NOTE_WIDTH = 240;
 
@@ -185,46 +181,16 @@ export function LocalLiterature({
     generation = useRef(0),
     drag = useRef<string[]>([]);
   const searchTrigger = useRef<HTMLButtonElement>(null);
-  const [hostWidth, setHostWidth] = useState(0);
-  useEffect(() => {
-    const element = host.current;
-    if (!element || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => setHostWidth(element.clientWidth));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+  const hostWidth = useElementWidth(host);
   // The area the paper and its note share, and whether this drag already closed one.
   const splitArea = useRef<HTMLDivElement>(null);
   const splitClosed = useRef(false);
-  const [splitWidth, setSplitWidth] = useState(0);
-  useEffect(() => {
-    const element = splitArea.current;
-    if (!element || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => setSplitWidth(element.clientWidth));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+  const splitWidth = useElementWidth(splitArea);
   const currentSession = useRef(session);
   currentSession.current = session;
   const actionPending = useRef(false);
-  useEffect(() => {
-    if (!viewActive) return;
-    const preventFileNavigation = (event: DragEvent) => {
-      if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
-    };
-    const endPageDrag = () => setPageDrag(false);
-    window.addEventListener('dragover', preventFileNavigation);
-    window.addEventListener('drop', preventFileNavigation);
-    window.addEventListener('drop', endPageDrag);
-    window.addEventListener('dragend', endPageDrag);
-    return () => {
-      window.removeEventListener('dragover', preventFileNavigation);
-      window.removeEventListener('drop', preventFileNavigation);
-      window.removeEventListener('drop', endPageDrag);
-      window.removeEventListener('dragend', endPageDrag);
-      setPageDrag(false);
-    };
-  }, [viewActive]);
+  const clearPageDrag = useCallback(() => setPageDrag(false), []);
+  useWindowFileDropGuard(viewActive, clearPageDrag);
   const changed = useRef(onContext);
   changed.current = viewActive ? onContext : () => {};
   const panelId = useId(),
@@ -246,95 +212,16 @@ export function LocalLiterature({
       }),
   );
   const [selection, setSelection] = useState<WorkContext>();
-  // A paper's highlights live in its record, which follows the PDF. The paper and its
-  // translation share one, so a highlight made in either shows in both.
-  const recordsCache = useRef<{
-    library: LibraryBackend;
-    projectId: string;
-    map: Map<string, RecordStore>;
-  } | null>(null);
-  if (
-    !recordsCache.current ||
-    recordsCache.current.library !== library ||
-    recordsCache.current.projectId !== project.id
-  ) {
-    recordsCache.current = { library, projectId: project.id, map: new Map() };
-  }
-  const records = recordsCache.current.map;
-  function recordFor(id: string | undefined) {
-    if (!id || !library.record || !library.saveRecord) return undefined;
-    let store = records.get(id);
-    if (!store) {
-      store = sharedRecord({
-        load: () => library.record!(project.id, id),
-        save: async (record) => {
-          const saved = await library.saveRecord!(project.id, id, record);
-          requestProjectSync(project.id);
-          return saved;
-        },
-      });
-      records.set(id, store);
-    }
-    return store;
-  }
+  const { recordFor, locateOriginal, quote } = usePaperNoteBridge({
+    projectId: project.id,
+    library,
+    scan,
+    activePaperId: paper?.id,
+    readOnly,
+    setSession,
+    setError,
+  });
   const recordStore = recordFor(paper?.id);
-  /** Shows a place of a paper in its own reader, opening it there if need be. */
-  function locateOriginal(id: string, spot: PdfSpot) {
-    const bound = scan.papers.find((p) => p.id === id);
-    if (!bound) return;
-    skipResumeHint(id);
-    writeStorage(storageKeys.readerPage(id), String(spot.page));
-    setSession((s) => openLocalPdf(s, id, filename(bound.path)));
-    showPdfSpot(id, spot);
-  }
-  /** Adds a passage to the end of the paper's note and shows the note. */
-  async function quote(id: string, text: string, page: number) {
-    try {
-      const note = paperNote(library, project.id, id);
-      if (note.getSnapshot().phase !== 'ready') await note.load();
-      const current = note.getSnapshot().content.trimEnd();
-      const passage = text
-        .split('\n')
-        .map((line) => `> ${line}`)
-        .join('\n');
-      note.edit(
-        `${current}${current ? '\n\n' : ''}${passage}\n>\n> —— ${t('第 {page} 页', { page })}\n`,
-      );
-      setSession((s) => ({
-        ...s,
-        notes: s.notes.includes(id) ? s.notes : [...s.notes, id],
-        activeNote: id,
-        showNotes: true,
-      }));
-    } catch (reason) {
-      setError(errorMessage(reason));
-    }
-  }
-  useEffect(() => {
-    if (readOnly) return;
-    return on('capsio-append-paper-note', (detail) => {
-      if (!detail || detail.projectId !== project.id) return;
-      const targetId = detail.paperId || paper?.id;
-      if (!targetId) return;
-      void (async () => {
-        try {
-          const note = paperNote(library, project.id, targetId);
-          if (note.getSnapshot().phase !== 'ready') await note.load();
-          const current = note.getSnapshot().content.trimEnd();
-          note.edit(`${current}${current ? '\n\n' : ''}${detail.markdown.trim()}\n`);
-          setSession((s) => ({
-            ...s,
-            notes: s.notes.includes(targetId) ? s.notes : [...s.notes, targetId],
-            activeNote: targetId,
-            showNotes: true,
-          }));
-          toast(t('已存入论文笔记'));
-        } catch (reason) {
-          setError(errorMessage(reason));
-        }
-      })();
-    });
-  }, [library, paper?.id, project.id, readOnly]);
   const requestedPath = scan.papers.find((p) => p.id === requestedPaper)?.path;
   const openPathRef = useRef<(path: string) => Promise<void>>(async () => {});
   useEffect(() => {

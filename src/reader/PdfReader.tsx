@@ -1,18 +1,12 @@
 import { t, translateError } from '../i18n';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import {
-  getDocument,
-  GlobalWorkerOptions,
-  type PDFDocumentProxy,
-} from 'pdfjs-dist/legacy/build/pdf.mjs';
-import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
+import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import 'pdfjs-dist/web/pdf_viewer.css';
 import type { PdfBackend } from '../platform/research';
 import type { WorkContext } from '../domain/context';
-import { PdfPageSurface, type PageSelection } from './PdfPageSurface';
+import { PdfPageSurface } from './PdfPageSurface';
 import type { PaperAnnotation, PaperRecord } from '../platform/library';
-import { newAnnotation } from './annotations';
-import { AnnotationList, AnnotationPopover, SelectionToolbar } from './ReaderAnnotations';
+import { AnnotationList } from './ReaderAnnotations';
 import { destinationOffset, ReaderLinkService, type PdfLinkTarget } from './pdf-links';
 import { errorMessage } from '../domain/errors';
 import { dismissToast, toast, toastUndo } from '../components/feedback';
@@ -28,23 +22,19 @@ import {
 import { PdfFindBar } from './PdfFindBar';
 import { PdfCaptureBar, type CapturedShot } from './PdfCaptureBar';
 import { PdfRegionCapture } from './PdfRegionCapture';
-import { QuickTranslatePopover } from './QuickTranslatePopover';
+import { PdfReaderPopovers, type PickedSelection } from './PdfReaderOverlays';
+import { openPdfDocument } from './pdf-runtime';
+import { usePaperAnnotations } from './usePaperAnnotations';
+import { useReaderTint } from './useReaderTint';
 import { useJumpHistory, type JumpSpot } from './useJumpHistory';
 import { usePdfFind } from './usePdfFind';
-import {
-  PdfQuickTools,
-  PdfToolbar,
-  TINT_ORDER,
-  type ReadingMode,
-  type ReadingTint,
-} from './PdfToolbar';
+import { PdfQuickTools, PdfToolbar, type ReadingMode } from './PdfToolbar';
 import './reader.css';
 import { PdfOutlinePanel } from './PdfOutlinePanel';
 import { storageKeys } from '../domain/storage-keys';
 import { emit, on } from '../platform/events';
 import { readStorage, writeStorage } from '../platform/storage';
 
-GlobalWorkerOptions.workerSrc = workerUrl;
 // top is the offset inside the current page, not the whole continuous document.
 type ReadingPosition = { page: number; zoom: number; top: number; left: number; mode: ReadingMode };
 const readingPositions = new WeakMap<PdfBackend, Map<string, ReadingPosition>>();
@@ -129,20 +119,10 @@ export default function PdfReader({
     [selection, setSelection] = useState(''),
     [selectionPage, setSelectionPage] = useState(initial.page);
   const [visible, setVisible] = useState<Set<number>>(new Set([initial.page]));
-  const [annotations, setAnnotations] = useState<PaperAnnotation[]>([]);
-  const annotationsNow = useRef(annotations);
-  annotationsNow.current = annotations;
-  const saved = useRef<PaperRecord>({});
-  const saving = useRef(Promise.resolve());
-  const [picked, setPicked] = useState<
-    ({ page: number; text: string } & PageSelection & { box: DOMRect }) | null
-  >(null);
+  const [picked, setPicked] = useState<PickedSelection | null>(null);
   const [opened, setOpened] = useState<{ id: string; at: DOMRect; edit: boolean } | null>(null);
   const [listOpen, setListOpen] = useState(false);
-  const [tint, setTint] = useState<ReadingTint>(() => {
-    const savedTint = readStorage(storageKeys.readerTint);
-    return savedTint === 'sepia' || savedTint === 'dark' ? savedTint : 'default';
-  });
+  const { tint, cycleTint } = useReaderTint(storageKeys.readerTint);
   const [capturing, setCapturing] = useState(false);
   const [capturedShot, setCapturedShot] = useState<CapturedShot | null>(null);
   const [quickTranslate, setQuickTranslate] = useState<{
@@ -156,60 +136,33 @@ export default function PdfReader({
   const syncFrame = useRef<number | null>(null);
   const readerRoot = useRef<HTMLDivElement>(null);
   const canAnnotate = !!record && !readOnly;
-  useEffect(() => {
-    let live = true;
-    void record
-      ?.load()
-      .then((value) => {
-        if (!live) return;
-        saved.current = value ?? {};
-        setAnnotations(value?.annotations ?? []);
-      })
-      .catch((reason) => live && setError(errorMessage(reason)));
-    // The same record open in another reader: its changes show here too.
-    const stop = record?.subscribe?.((value) => {
-      saved.current = value;
-      annotationsNow.current = value.annotations ?? [];
-      setAnnotations(value.annotations ?? []);
-    });
-    return () => {
-      live = false;
-      stop?.();
-    };
-  }, [record]);
-  /** Shows the change at once and saves in order, the newest list last. */
-  function commit(next: PaperAnnotation[]) {
-    annotationsNow.current = next;
-    setAnnotations(next);
-    if (!record) return;
-    saving.current = saving.current
-      .then(() => record.save({ ...saved.current, version: 1, annotations: next }))
-      .then((value) => {
-        saved.current = value;
-      })
-      .catch((reason) => setError(errorMessage(reason)));
-  }
+  const {
+    annotations,
+    create: createAnnotation,
+    update: updateAnnotation,
+    remove: deleteAnnotation,
+  } = usePaperAnnotations(record, setError);
   function annotate(kind: PaperAnnotation['kind'], color: string, edit = false) {
     if (!picked?.rects.length) return;
     const anchor = version && picked.anchor ? { ...picked.anchor, from: version } : undefined;
-    const made = newAnnotation(kind, picked.page - 1, picked.rects, picked.text, color, anchor);
-    commit([...annotations, made]);
+    const { annotation: made } = createAnnotation(
+      kind,
+      picked.page - 1,
+      picked.rects,
+      picked.text,
+      color,
+      anchor,
+    );
     window.getSelection()?.removeAllRanges();
     setPicked(null);
     if (edit) setOpened({ id: made.id, at: picked.box, edit: true });
   }
   /** Takes a highlight or note off at once, with an offer to put it back where it was. */
   function remove(id: string) {
-    const removed = annotations.find((a) => a.id === id);
-    if (!removed) return;
-    const index = annotations.indexOf(removed);
-    commit(annotations.filter((a) => a !== removed));
+    const outcome = deleteAnnotation(id);
+    if (!outcome) return;
     if (opened?.id === id) setOpened(null);
-    toastUndo(t('已删除批注'), () => {
-      const current = annotationsNow.current;
-      if (current.some((a) => a.id === removed.id)) return;
-      commit([...current.slice(0, index), removed, ...current.slice(index)]);
-    });
+    toastUndo(t('已删除批注'), outcome.restore);
   }
   const [pageText, setPageText] = useState('');
   const texts = useRef(new Map<number, string>());
@@ -459,11 +412,6 @@ export default function PdfReader({
     },
     [],
   );
-  function cycleTint() {
-    const next = TINT_ORDER[(TINT_ORDER.indexOf(tint) + 1) % TINT_ORDER.length];
-    setTint(next);
-    writeStorage(storageKeys.readerTint, next);
-  }
   const widthRef = useRef(width);
   widthRef.current = width;
   // While the panel is being resized the drawn pages are only scaled as one layer on the GPU,
@@ -528,7 +476,7 @@ export default function PdfReader({
   useEffect(() => {
     let stale = false;
     ++navigationTicket.current;
-    let task: ReturnType<typeof getDocument> | undefined;
+    let task: ReturnType<typeof openPdfDocument> | undefined;
     setLoading(true);
     setError('');
     setDocument(null);
@@ -537,16 +485,7 @@ export default function PdfReader({
       .readPdf(assetId)
       .then((bytes) => {
         if (stale) return;
-        const base = import.meta.env.BASE_URL + 'pdfjs/';
-        task = getDocument({
-          data: bytes,
-          useSystemFonts: true,
-          cMapUrl: base + 'cmaps/',
-          cMapPacked: true,
-          standardFontDataUrl: base + 'standard_fonts/',
-          wasmUrl: base + 'wasm/',
-          iccUrl: base + 'iccs/',
-        });
+        task = openPdfDocument(bytes, { useSystemFonts: true });
         return task.promise;
       })
       .then((pdf) => {
@@ -896,73 +835,27 @@ export default function PdfReader({
           />
         ) : null}
       </div>
-      {picked ? (
-        <SelectionToolbar
-          box={picked.box}
-          canAnnotate={canAnnotate}
-          onHighlight={(color) => annotate('highlight', color)}
-          onUnderline={() => annotate('underline', '#ff6666')}
-          onComment={() => annotate('highlight', '#ffd400', true)}
-          onCopy={() => {
-            void navigator.clipboard?.writeText(picked.text);
-            setPicked(null);
-          }}
-          onTranslate={() => {
-            setQuickTranslate({ text: picked.text, page: picked.page, box: picked.box });
-            setPicked(null);
-          }}
-          onAsk={() => askSelection()}
-          onExplain={() => askSelection(t('请通俗清晰地解释这段内容的核心思路与公式含义。'))}
-          onQuote={
-            onQuote && !readOnly
-              ? () => {
-                  onQuote(picked.text, picked.page);
-                  setPicked(null);
-                }
-              : undefined
-          }
-          locate={
-            counterpart && picked.rects.length
-              ? {
-                  label: counterpart.label,
-                  run: () => {
-                    const [x1, y1, x2, y2] = picked.rects[0];
-                    counterpart.locate({
-                      page: picked.page,
-                      point: [Math.min(x1, x2), Math.max(y1, y2)],
-                    });
-                    setPicked(null);
-                  },
-                }
-              : undefined
-          }
-          onClose={() => setPicked(null)}
-        />
-      ) : null}
-      {quickTranslate ? (
-        <QuickTranslatePopover
-          source={quickTranslate.text}
-          page={quickTranslate.page}
-          box={quickTranslate.box}
-          projectId={projectId}
-          paperId={paperId}
-          title={title}
-          readOnly={readOnly}
-          onClose={() => setQuickTranslate(null)}
-        />
-      ) : null}
-      {opened && annotations.some((a) => a.id === opened.id) ? (
-        <AnnotationPopover
-          key={opened.id}
-          annotation={annotations.find((a) => a.id === opened.id)!}
-          at={opened.at}
-          readOnly={!canAnnotate}
-          focusComment={opened.edit}
-          onChange={(next) => commit(annotations.map((a) => (a.id === next.id ? next : a)))}
-          onDelete={() => remove(opened.id)}
-          onClose={() => setOpened(null)}
-        />
-      ) : null}
+      <PdfReaderPopovers
+        projectId={projectId}
+        paperId={paperId}
+        title={title}
+        readOnly={readOnly}
+        canAnnotate={canAnnotate}
+        counterpart={counterpart}
+        annotations={annotations}
+        picked={picked}
+        quickTranslate={quickTranslate}
+        opened={opened}
+        onAnnotate={annotate}
+        onClearPicked={() => setPicked(null)}
+        onOpenQuickTranslate={setQuickTranslate}
+        onCloseQuickTranslate={() => setQuickTranslate(null)}
+        onAskSelection={askSelection}
+        onQuote={onQuote}
+        onChangeAnnotation={(next) => void updateAnnotation(next)}
+        onRemoveAnnotation={remove}
+        onCloseOpened={() => setOpened(null)}
+      />
       {controls}
       <div className="pdf-status">
         {selection

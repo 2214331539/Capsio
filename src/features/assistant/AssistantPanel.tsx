@@ -1,9 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useStore } from 'zustand';
-import { ContextPanel } from '../../components/ai/ContextPanel';
 import { Panel } from '../../components/layout/Panel';
-import { Modal } from '../../components/Modal';
-import { Menu } from '../../components/primitives/Menu';
 import { t } from '../../i18n';
 import type { WorkContext } from '../../domain/context';
 import {
@@ -22,13 +19,12 @@ import type { ResearchBackend } from '../../platform/research';
 import { codeContext } from '../../stores/code-context';
 import { useWorkspaceStore } from '../../stores/context';
 import { PERSONAL_SCOPE } from '../../stores/notes';
-import { ModelSettingsDialog } from '../models';
 import { getAgentRuntime } from './agent-runtime';
 import { hasPendingWork, initialAgentSession } from './agent-session';
 import { AssistantComposer, type ComposerCommand } from './AssistantComposer';
 import { AssistantConversations, type AssistantMenu } from './AssistantConversations';
-import { ChatOptionsMenu, ModelMenu, PermissionMenu } from './AssistantMenus';
 import { AssistantEmptyState, AssistantNotices } from './AssistantNotices';
+import { AssistantOverlays } from './AssistantOverlays';
 import { AssistantTranscript } from './AssistantTranscript';
 import { getChatRuntime } from './chat-runtime';
 import { asConversation, newConversation, type AISettings, type Conversation } from './model';
@@ -636,125 +632,81 @@ export function AssistantPanel({
         onRename={renameConversation}
         onDelete={deleteConversation}
       />
-      <Menu
-        anchor={menu && menu.kind !== 'sessions' ? menu.anchor : null}
-        className={menu?.kind === 'models' ? 'sf-menu-model-picker' : undefined}
-        label={
-          menu?.kind === 'models'
-            ? t('选择模型')
-            : menu?.kind === 'permissions'
-              ? t('执行权限')
-              : t('对话选项')
+      <AssistantOverlays
+        menu={menu}
+        onCloseMenu={() => setMenu(null)}
+        permission={permission}
+        permissionDisabled={permissionDisabled}
+        onChoosePermission={(value) => void choosePermission(value)}
+        verification={verification}
+        sources={sources}
+        listed={listed}
+        currentSource={currentSource}
+        model={settings.model}
+        modelMenuDisabled={settingsBusy || busy}
+        effort={effort}
+        fast={fast}
+        pinnedModels={pinnedModels}
+        onBrowse={setBrowsing}
+        onChooseModel={(source, value) => void chooseModel(source, value)}
+        onEffort={(value) => void chooseEffort(value)}
+        onFast={(value) => void chooseFast(value)}
+        onTogglePin={(sourceId, modelId) => void togglePin(sourceId, modelId)}
+        onOpenSettings={openSettings}
+        agentProject={agentProject}
+        domain={domain}
+        domainLocked={!!conversation.agentDomain || agentPending}
+        onSelectDomain={setNewDomain}
+        showContext={showContext}
+        onShowContext={setShowContext}
+        context={context}
+        projectName={data?.projects.find((project) => project.id === scope)?.name}
+        includeContext={includeContext}
+        conversation={conversation}
+        onIncludeContextChange={setIncludeContext}
+        actionDisabledReason={
+          busy || unsaved || retry
+            ? t('等待当前请求或保存完成')
+            : prompt.length > 0
+              ? t('先发送或清空当前草稿')
+              : undefined
         }
-        onClose={() => setMenu(null)}
-      >
-        {menu?.kind === 'permissions' ? (
-          <PermissionMenu
-            permission={permission}
-            disabled={permissionDisabled}
-            onChoose={(value) => void choosePermission(value)}
-          />
-        ) : menu?.kind === 'models' ? (
-          <ModelMenu
-            verification={verification}
-            sources={sources}
-            listed={listed}
-            currentSource={currentSource}
-            model={settings.model}
-            disabled={settingsBusy || busy}
-            showEffort
-            effort={effort}
-            fast={fast}
-            pinnedModels={pinnedModels}
-            onBrowse={setBrowsing}
-            onChoose={(source, value) => {
-              setMenu(null);
-              void chooseModel(source, value);
-            }}
-            onEffort={(value) => void chooseEffort(value)}
-            onFast={(value) => void chooseFast(value)}
-            onTogglePin={(sourceId, modelId) => void togglePin(sourceId, modelId)}
-            onSettings={openSettings}
-          />
-        ) : (
-          <ChatOptionsMenu
-            domains={!!agentProject && agentProject !== PERSONAL_SCOPE}
-            domain={domain}
-            domainLocked={!!conversation.agentDomain || agentPending}
-            onDomain={(option) => {
-              setNewDomain(option);
-              setMenu(null);
-            }}
-            onShowContext={() => {
-              setMenu(null);
-              setShowContext(true);
-            }}
-            onSettings={openSettings}
-          />
-        )}
-      </Menu>
-      {showContext && (
-        <Modal
-          title={t('当前材料')}
-          className="sf-ai-context-dialog"
-          onClose={() => setShowContext(false)}
-        >
-          <ContextPanel
-            context={context}
-            projectName={data?.projects.find((project) => project.id === scope)?.name}
-            includeContext={includeContext}
-            lastContext={
-              [...conversation.messages].reverse().find((message) => message.context)?.context
-            }
-            onIncludeContextChange={setIncludeContext}
-            actionDisabledReason={
-              busy || unsaved || retry
-                ? t('等待当前请求或保存完成')
-                : prompt.length > 0
-                  ? t('先发送或清空当前草稿')
-                  : undefined
-            }
-            onAction={(value) => {
-              if (prompt.length || busy || unsaved || retry) return;
-              setShowContext(false);
-              setPrompt(value);
-              requestAnimationFrame(() => composerRef.current?.focus());
-            }}
-          />
-        </Modal>
-      )}
-      {showSettings && (
-        <ModelSettingsDialog
-          backend={backend}
-          loadKey={(value) => recallKey(value.provider, value.endpoint, value.serviceId)}
-          value={settingsDraft}
-          profiles={profiles}
-          profileId={editingProfileId}
-          profileName={profileName}
-          onNameChange={setProfileName}
-          onProfileChange={handleProfileChange}
-          onDeleteProfile={deleteProfile}
-          apiKey={draftKey}
-          keyStored={keyStored}
-          error={settingsError}
-          saving={settingsBusy}
-          requestBusy={busy || agentPending || chatPending}
-          onChange={(value) => {
-            setSettingsDraft(value);
-            setSettingsError('');
-          }}
-          onKeyChange={(value) => {
-            profileRecall.current++;
-            setDraftKey(value);
-          }}
-          onSave={saveSettings}
-          onClose={() => {
-            ++profileRecall.current;
-            setShowSettings(false);
-          }}
-          officialEndpoint={officialEndpoint}
-        />
-      )}
+        onContextAction={(value) => {
+          if (prompt.length || busy || unsaved || retry) return;
+          setShowContext(false);
+          setPrompt(value);
+          requestAnimationFrame(() => composerRef.current?.focus());
+        }}
+        showSettings={showSettings}
+        backend={backend}
+        loadKey={(value) => recallKey(value.provider, value.endpoint, value.serviceId)}
+        settingsDraft={settingsDraft}
+        profiles={profiles}
+        editingProfileId={editingProfileId}
+        profileName={profileName}
+        onProfileNameChange={setProfileName}
+        onProfileChange={handleProfileChange}
+        onDeleteProfile={deleteProfile}
+        draftKey={draftKey}
+        keyStored={keyStored}
+        settingsError={settingsError}
+        settingsBusy={settingsBusy}
+        requestBusy={busy || agentPending || chatPending}
+        onSettingsDraftChange={(value) => {
+          setSettingsDraft(value);
+          setSettingsError('');
+        }}
+        onDraftKeyChange={(value) => {
+          profileRecall.current++;
+          setDraftKey(value);
+        }}
+        onSaveSettings={saveSettings}
+        onCloseSettings={() => {
+          ++profileRecall.current;
+          setShowSettings(false);
+        }}
+        officialEndpoint={officialEndpoint}
+      />
       <AssistantTranscript
         scope={scope}
         conversation={conversation}

@@ -22,6 +22,7 @@ pub(crate) mod catalog;
 #[cfg(test)]
 mod development_tests;
 pub(crate) mod python;
+mod python_discovery;
 pub(crate) mod runner;
 pub(crate) mod terminal;
 pub(crate) mod trust;

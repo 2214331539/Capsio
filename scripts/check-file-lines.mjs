@@ -12,19 +12,13 @@ const EXTENSIONS = /\.(?:ts|tsx|rs|mjs|js|py)$/;
 const SKIP_PATH =
   /(?:\.test\.|\.spec\.|__tests__|[\\/]generated[\\/]|[\\/]node_modules[\\/]|[\\/]target[\\/]|[\\/]testing[\\/]|[\\/]tests\.rs$|[\\/]__pycache__[\\/]|(?:^|[\\/])test_[^\\/]+\.py$|_test\.py$)/;
 
-// Remaining legacy files over 1000 lines: ratcheted so they can only shrink.
-// Remove entries here as each file is refactored below MAX_PROD_LINES.
-export const GRANDFATHERED = {
-  'crates/capsio-sync/src/lib.rs': 1644,
-  'crates/capsio-sync/src/store.rs': 1423,
-  'src-tauri/src/agent/tools.rs': 1183,
-  'server/src/autobug/store.mjs': 1167,
-};
+// All production files are now below MAX_PROD_LINES; keep this map empty so no new giant files land.
+export const GRANDFATHERED = {};
 
 export function countProductionLines(relPath, content) {
   const lines = content.split(/\r?\n/);
   if (relPath.endsWith('.rs')) {
-    const testIdx = lines.findIndex((line) => /^\s*#\[cfg\(test\)\]/.test(line));
+    const testIdx = lines.findIndex((line) => /^\s*#\[cfg\((?:test|all\(test\b)/.test(line));
     if (testIdx !== -1) return testIdx;
   }
   return lines.length;
