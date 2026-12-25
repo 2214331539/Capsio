@@ -86,7 +86,14 @@ export function useLibraryPointerDrag({
   };
 
   const cleanupRef = useRef<(() => void) | null>(null);
-  useEffect(() => () => cleanupRef.current?.(), []);
+  const suppressCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      cleanupRef.current?.();
+      suppressCleanupRef.current?.();
+    },
+    [],
+  );
 
   const findScrollContainer = useCallback((): HTMLElement | null => {
     const treeEl = treeRef.current;
@@ -299,9 +306,24 @@ export function useLibraryPointerDrag({
         latest.current.setDropCopy(false);
         setVisual(null);
 
-        // Suppress the trailing click fired right after pointerup so dropping doesn't open a row.
-        window.addEventListener('click', suppressNextClick, true);
-        setTimeout(() => window.removeEventListener('click', suppressNextClick, true), 80);
+        // Suppress only the single trailing click fired right after pointerup on the tree so
+        // dropping does not open a row, and always clean up on unmount.
+        suppressCleanupRef.current?.();
+        let clearSuppress = () => {};
+        const onTrailingClick = (clickEvent: MouseEvent) => {
+          clearSuppress();
+          if (treeRef.current?.contains(clickEvent.target as Node | null)) {
+            suppressNextClick(clickEvent);
+          }
+        };
+        const suppressTimer = setTimeout(() => clearSuppress(), 80);
+        clearSuppress = () => {
+          clearTimeout(suppressTimer);
+          window.removeEventListener('click', onTrailingClick, true);
+          if (suppressCleanupRef.current === clearSuppress) suppressCleanupRef.current = null;
+        };
+        suppressCleanupRef.current = clearSuppress;
+        window.addEventListener('click', onTrailingClick, true);
 
         if (
           commit &&

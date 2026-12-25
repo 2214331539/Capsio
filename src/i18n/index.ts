@@ -28,7 +28,11 @@ export type StructuredError = {
 /** Parses a `CAPSIO_ERR:{...}` wire string or structured error object, if present. */
 export function parseStructuredError(input: unknown): StructuredError | null {
   if (!input) return null;
-  if (typeof input === 'object' && 'code' in input && typeof (input as StructuredError).code === 'string') {
+  if (
+    typeof input === 'object' &&
+    'code' in input &&
+    typeof (input as StructuredError).code === 'string'
+  ) {
     const obj = input as StructuredError;
     return { code: obj.code, params: obj.params, message: obj.message };
   }
@@ -47,8 +51,7 @@ export function parseStructuredError(input: unknown): StructuredError | null {
       const obj = parsed as StructuredError;
       return {
         code: obj.code,
-        params:
-          obj.params && typeof obj.params === 'object' ? obj.params : undefined,
+        params: obj.params && typeof obj.params === 'object' ? obj.params : undefined,
         message: typeof obj.message === 'string' ? obj.message : undefined,
       };
     }

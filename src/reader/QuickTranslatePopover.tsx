@@ -5,8 +5,8 @@ import { toast } from '../components/feedback';
 import { Button } from '../components/primitives';
 import { errorMessage } from '../domain/errors';
 import type { ModelSettings } from '../domain/workspace';
-import { t } from '../i18n';
-import { collaboration } from '../platform/collaboration';
+import { t, translateError } from '../i18n';
+import { collaboration, officialModelProblem } from '../platform/collaboration';
 import { nativeCredentials } from '../platform/credentials';
 import { emit } from '../platform/events';
 import { nativeResearch, type ChatStream } from '../platform/research';
@@ -106,13 +106,21 @@ export function QuickTranslatePopover({
       let endpoint = model.endpoint;
       let apiKey: string | undefined;
       if (isOfficial) {
-        const [token, status] = await Promise.all([
-          collaboration.modelToken(),
-          collaboration.status().catch(() => ({ endpoint: '' })),
-        ]);
-        apiKey = token?.trim() || undefined;
-        if (status.endpoint) endpoint = status.endpoint;
-        if (!apiKey) throw new Error(t('请先登录 Capsio 账号后再使用官方模型划词快译。'));
+        let token = '';
+        let statusEndpoint = '';
+        try {
+          const [loadedToken, status] = await Promise.all([
+            collaboration.modelToken(),
+            collaboration.status().catch(() => ({ endpoint: '' })),
+          ]);
+          token = loadedToken?.trim() || '';
+          statusEndpoint = status.endpoint || '';
+        } catch {
+          throw new Error(t('官方模型暂未开放，请在「设置 → 翻译」切换为自有模型。'));
+        }
+        apiKey = token || undefined;
+        if (statusEndpoint) endpoint = statusEndpoint;
+        if (!apiKey) throw new Error(t('官方模型暂未开放，请在「设置 → 翻译」切换为自有模型。'));
       } else {
         const loaded = await nativeCredentials.load({
           provider: model.provider,
@@ -159,7 +167,14 @@ export function QuickTranslatePopover({
 
     void run()
       .catch((reason) => {
-        if (alive) setError(errorMessage(reason));
+        if (!alive) return;
+        const raw = errorMessage(reason);
+        const translated = translateError(raw);
+        if (officialModelProblem(raw) === 'service_unavailable') {
+          setError(t('官方模型暂未开放，请在「设置 → 翻译」切换为自有模型。'));
+        } else {
+          setError(translated);
+        }
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -203,9 +218,19 @@ export function QuickTranslatePopover({
       <blockquote className="pdf-qt-source">{source}</blockquote>
       <div className="pdf-qt-body">
         {error ? (
-          <p role="alert" className="pdf-qt-error">
-            {error}
-          </p>
+          <div className="pdf-qt-error" role="alert">
+            <p>{error}</p>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                onClose();
+                emit('capsio-open-settings', 'translation');
+              }}
+            >
+              {t('更换翻译模型')}
+            </Button>
+          </div>
         ) : result ? (
           <p className="pdf-qt-result">{result}</p>
         ) : (

@@ -822,6 +822,23 @@
   .sf-ai-permission-prefix {
     display: none;
   }
+  .sf-ai-composer-actions {
+    gap: 2px;
+  }
+  .sf-ai-composer .sf-ai-model-control {
+    min-width: 0;
+    padding-inline: 6px 5px;
+    gap: 3px;
+  }
+  .sf-ai-composer .sf-ai-permission-control {
+    flex-shrink: 1;
+    min-width: 0;
+    padding-inline: 6px 5px;
+    gap: 3px;
+  }
+  .sf-ai-mode {
+    padding: 0 5px;
+  }
 }
 .sf-ai-permission-control[data-permission='full'] {
   color: var(--sf-accent);

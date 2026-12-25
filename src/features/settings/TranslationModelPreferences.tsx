@@ -24,8 +24,12 @@ import {
 } from '../models';
 import { useWorkspaceStore } from '../../stores/context';
 
-/** Every provider that speaks a text HTTP API; ChatGPT sign-in only drives the Agent engine. */
-const TRANSLATION_SERVICES = modelServices.map((item) => item.id).filter((id) => id !== 'chatgpt');
+/** Every provider that speaks a text HTTP API; ChatGPT sign-in only drives the Agent engine.
+ *  Keep BYOK/local services ahead of Capsio hosted models while official models are paused. */
+const TRANSLATION_SERVICES = [
+  ...modelServices.map((item) => item.id).filter((id) => id !== 'chatgpt' && id !== 'capsio'),
+  'capsio',
+];
 
 const DEFAULT_OPTION = '__default__';
 const CUSTOM_OPTION = '__custom__';

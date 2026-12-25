@@ -4,11 +4,7 @@ import { listen } from '../../platform/native';
 import { Button } from '../../components/primitives';
 import { t, translateError } from '../../i18n';
 import { isMacOS } from '../../platform/os';
-import {
-  onRuntimeProgress,
-  syncRuntimes,
-  type RuntimeProgressEvent,
-} from '../../platform/updates';
+import { onRuntimeProgress, syncRuntimes, type RuntimeProgressEvent } from '../../platform/updates';
 import {
   translationService,
   type TranslationAction,
@@ -127,7 +123,9 @@ export function NativeTranslationPanel() {
           <div>
             <strong>{t('全局划词组件尚未下载')}</strong>
             <p>
-              {t('为缩小安装包体积，系统级划词组件改为按需从云端下载（约 110 MB），不影响阅读器内划词快译。')}
+              {t(
+                '为缩小安装包体积，系统级划词组件改为按需从云端下载（约 110 MB），不影响阅读器内划词快译。',
+              )}
             </p>
             {installing && progress ? (
               <div className="sf-runtime-progress-wrap" role="status">
@@ -138,7 +136,11 @@ export function NativeTranslationPanel() {
               </div>
             ) : null}
           </div>
-          <Button variant="primary" disabled={busy || installing} onClick={() => void installAndEnable()}>
+          <Button
+            variant="primary"
+            disabled={busy || installing}
+            onClick={() => void installAndEnable()}
+          >
             {installing ? t('正在下载…') : t('下载并启用划词')}
           </Button>
         </div>
@@ -178,10 +180,7 @@ export function NativeTranslationPanel() {
         <p role="alert">{t('翻译设置无法读取，请在翻译设置中检查原文件。')}</p>
       )}
       <div className="sf-native-translator-actions">
-        <Button
-          disabled={busy || missingComponent}
-          onClick={() => void run({ type: 'settings' })}
-        >
+        <Button disabled={busy || missingComponent} onClick={() => void run({ type: 'settings' })}>
           {t('打开完整翻译设置')}
         </Button>
         <Button

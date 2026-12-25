@@ -428,7 +428,9 @@ export function ModelConnectionForm({
             ) : null}
             {official ? (
               <p className="settings-note">
-                {t('使用登录的 Capsio 账号，不需要密钥，按点数计费。')}
+                {t(
+                  'Capsio 官方模型服务暂未开放，建议选择 DeepSeek、OpenAI、Anthropic、Gemini 等自有密钥或本机 Ollama。',
+                )}
               </p>
             ) : null}
             {!account && !official && service.endpoints.length > 1 && (
@@ -541,9 +543,11 @@ export function ModelConnectionForm({
           ) : null}
           <p className="settings-note">
             {account
-              ? t('请求从这台电脑发出，用你的订阅额度。翻译和推荐用 Capsio 官方模型。')
+              ? t(
+                  '请求从这台电脑发出，使用你的 ChatGPT 账号额度；翻译和推荐请在设置中配置其他可用模型。',
+                )
               : official
-                ? t('标有“专业版可用”的模型需要个人专业版，选择时会显示开通方式。')
+                ? t('官方模型服务暂未开放，开放后即可直接使用账号额度。')
                 : value.provider === 'anthropic' || value.provider === 'gemini'
                   ? t(
                       '支持对话、翻译与内置 Agent（通过本地安全协议桥直连官方接口）。密钥只存在这台电脑上，不随项目同步。',

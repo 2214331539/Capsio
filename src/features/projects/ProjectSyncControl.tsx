@@ -110,7 +110,9 @@ export function ProjectSyncControl({
     void collaboration
       .members(project.id)
       .then((result) => alive && setMembers(result.members))
-      .catch(() => {});
+      .catch(() => {
+        if (alive) setMembers((prev) => prev ?? []);
+      });
     return () => {
       alive = false;
     };

@@ -14,7 +14,7 @@ import { Menu, type MenuAnchor } from '../../components/primitives/Menu';
 import { toast } from '../../components/feedback';
 import type { WorkContext } from '../../domain/context';
 import { errorMessage } from '../../domain/errors';
-import { t } from '../../i18n';
+import { t, translateError } from '../../i18n';
 import type { LibraryPaper } from '../../platform/library';
 import { translator, type TranslationStatus, type Translator } from '../../platform/translator';
 import { isMacOS } from '../../platform/os';
@@ -75,7 +75,13 @@ export function PaperTranslation({
     void engine
       .open(projectId, paperId)
       .then(show)
-      .catch(() => show({ state: 'waiting', progress: 0 }));
+      .catch((reason) =>
+        show({
+          state: 'failed',
+          progress: 0,
+          reason: translateError(errorMessage(reason)),
+        }),
+      );
     const stop = engine.events((event) => {
       if (event.projectId === projectId && event.fingerprint === fingerprint) show(event.status);
     });
@@ -111,12 +117,8 @@ export function PaperTranslation({
   async function retranslate(ignoreCache = false) {
     setRetranslateAnchor(null);
     const promptText = ignoreCache
-      ? t(
-          '清空本地段落缓存并重新翻译全文？这会重新调用模型翻译所有段落并消耗相应点数/额度。',
-        )
-      : t(
-          '补译这篇论文的遗漏段落？同一模型下已译段落会直接复用本地缓存，仅重新翻译未覆盖部分。',
-        );
+      ? t('清空本地段落缓存并重新翻译全文？这会重新调用模型翻译所有段落并消耗相应点数/额度。')
+      : t('补译这篇论文的遗漏段落？同一模型下已译段落会直接复用本地缓存，仅重新翻译未覆盖部分。');
     if (!(await confirmAction(promptText))) return;
     await run(async () =>
       setStatus(
@@ -315,7 +317,9 @@ function TranslationWait({
         <PauseCircle size={22} aria-hidden="true" />
         <p role="status">
           <strong>
-            {t('翻译暂停：{reason}', { reason: status.reason ?? t('模型暂时不可用') })}
+            {t('翻译暂停：{reason}', {
+              reason: status.reason ? translateError(status.reason) : t('模型暂时不可用'),
+            })}
           </strong>
         </p>
         <p>
@@ -358,10 +362,19 @@ function TranslationWait({
         <p role="status">
           <strong>{t('这篇论文没能翻译出来')}</strong>
         </p>
-        {status.reason ? <p>{status.reason}</p> : null}
-        <Button size="sm" onClick={onRetry}>
-          {t('重新翻译')}
-        </Button>
+        {status.reason ? <p>{translateError(status.reason)}</p> : null}
+        <div className="paper-translation-actions">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => emit('capsio-open-settings', 'translation')}
+          >
+            {t('更换翻译模型')}
+          </Button>
+          <Button size="sm" onClick={onRetry}>
+            {t('重新翻译')}
+          </Button>
+        </div>
       </>
     );
   const translating = status?.state === 'translating';

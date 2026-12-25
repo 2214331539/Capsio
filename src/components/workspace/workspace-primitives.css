@@ -263,7 +263,6 @@
 }
 .sf-state[data-status='running']::before {
   background: var(--sf-status-info);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sf-status-info) 18%, transparent);
 }
 .sf-state[data-status='completed']::before {
   background: var(--sf-status-success);

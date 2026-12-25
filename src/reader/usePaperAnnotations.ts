@@ -10,7 +10,9 @@ export type AnnotationRecordAdapter = {
   subscribe?(listener: (record: PaperRecord) => void): () => void;
 };
 
-function extractAnnotations(record: PaperRecord | Record<string, unknown> | null): PaperAnnotation[] {
+function extractAnnotations(
+  record: PaperRecord | Record<string, unknown> | null,
+): PaperAnnotation[] {
   if (!record || typeof record !== 'object') return [];
   const raw = (record as { annotations?: unknown }).annotations;
   return Array.isArray(raw) ? (raw as PaperAnnotation[]) : [];

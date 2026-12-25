@@ -14,7 +14,8 @@ import {
 } from 'lucide-react';
 import { Button } from '../components/primitives';
 import { Popover } from '../components/primitives/Popover';
-import { t } from '../i18n';
+import { t, translateError } from '../i18n';
+import { errorMessage } from '../domain/errors';
 import type { WorkContext } from '../domain/context';
 import { isSyncedProject, type CollaborationProject } from '../platform/collaboration';
 import { memberName } from '../domain/account';
@@ -170,9 +171,7 @@ export function Notifications({
             markCloudSeen(entry.remote.id);
             void onOpenRemote(entry.remote, true)
               .then(close)
-              .catch((reason) =>
-                setError(String(reason instanceof Error ? reason.message : reason)),
-              );
+              .catch((reason) => setError(translateError(errorMessage(reason))));
           },
         },
         { label: t('知道了'), run: () => markCloudSeen(entry.remote.id) },

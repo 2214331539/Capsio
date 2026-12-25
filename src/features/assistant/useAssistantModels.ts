@@ -6,11 +6,7 @@ import type { ReasoningEffort } from '../../platform/agent';
 import { collaboration } from '../../platform/collaboration';
 import { credentialSlot, type CredentialBackend } from '../../platform/credentials';
 import type { ResearchBackend } from '../../platform/research';
-import {
-  buildModelSources,
-  resolveFallbackProfile,
-  togglePinnedModel,
-} from '../../stores/models';
+import { buildModelSources, resolveFallbackProfile, togglePinnedModel } from '../../stores/models';
 import type { WorkspaceStore } from '../../stores/workspace';
 import {
   applyConnection,
@@ -229,11 +225,9 @@ export function useAssistantModels({
     setSettingsDraft(nextSettings);
     setDraftKey('');
     setSettingsError('');
-    const recalled = await recallKey(
-      profile.provider,
-      profile.endpoint,
-      profile.serviceId,
-    ).catch(() => '');
+    const recalled = await recallKey(profile.provider, profile.endpoint, profile.serviceId).catch(
+      () => '',
+    );
     if (ticket === profileRecall.current) setDraftKey(recalled);
   }
 
@@ -395,7 +389,9 @@ export function useAssistantModels({
 
   /** Toggles Fast mode (suppress/minimize thinking) while preserving the user's effort slider level. */
   async function chooseFast(value: boolean) {
-    await persistSelection(({ fast: _previous, ...base }) => (value ? { ...base, fast: true } : base));
+    await persistSelection(({ fast: _previous, ...base }) =>
+      value ? { ...base, fast: true } : base,
+    );
   }
 
   async function togglePin(sourceId: string, modelId: string) {

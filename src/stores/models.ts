@@ -87,10 +87,7 @@ export function metadataFromModels(
 }
 
 /** Parses server-formatted official names (`Model Name · 2.7× · 专业版可用`) into clean parts. */
-export function resolveModelOption(
-  id: string,
-  meta?: ModelCatalogMeta,
-): ModelOption {
+export function resolveModelOption(id: string, meta?: ModelCatalogMeta): ModelOption {
   const rawName = meta?.name?.trim();
   let label = id;
   let multiplier = meta?.multiplier;

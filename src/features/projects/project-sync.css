@@ -123,15 +123,15 @@ dialog.sync-compare-dialog {
   font-size: var(--sf-font-size-sm);
 }
 .share-status.is-warning {
-  background: color-mix(in srgb, #ff8800 12%, transparent);
-  color: #b25e00;
+  background: color-mix(in srgb, var(--sf-status-warning) 12%, transparent);
+  color: var(--sf-status-warning);
 }
 .share-alert {
   margin: 0 18px 8px;
   padding: 8px 10px;
   border-radius: var(--sf-radius);
-  background: color-mix(in srgb, #f54a45 9%, transparent);
-  color: #c4302b;
+  background: color-mix(in srgb, var(--sf-status-danger) 10%, transparent);
+  color: var(--sf-status-danger);
   font-size: var(--sf-font-size-sm);
   overflow-wrap: anywhere;
 }
@@ -269,7 +269,7 @@ dialog.sync-compare-dialog {
   border-top: 1px solid var(--sf-border-subtle);
 }
 .share-conflicts h3 {
-  color: #b25e00;
+  color: var(--sf-status-warning);
 }
 .share-foot {
   display: flex;

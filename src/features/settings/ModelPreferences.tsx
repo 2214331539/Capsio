@@ -21,7 +21,6 @@ import {
   storeConnectionKey,
 } from '../models';
 import { fallbackCandidates } from '../../stores/models';
-import { openUpgrade } from '../../stores/upgrade';
 import { useWorkspaceStore } from '../../stores/context';
 
 type Editing = {
@@ -105,9 +104,9 @@ export function ModelPreferences({
         ];
   const defaultId = settings?.defaultModelProfileId ?? (saved.length ? undefined : 'legacy');
   const defaultProfile = profiles.find((profile) => profile.id === defaultId);
-  // Open on the side the default connection is on; a new user starts with the official models.
+  // Default to BYOK/other models while official hosted models are paused, unless an official profile is already active.
   const [kind, setKind] = useState<'official' | 'other'>(() =>
-    defaultProfile && !isOfficial(defaultProfile) ? 'other' : 'official',
+    defaultProfile && isOfficial(defaultProfile) ? 'official' : 'other',
   );
 
   useEffect(() => {
@@ -253,13 +252,7 @@ export function ModelPreferences({
       profile.verification?.model === profile.model ? profile.verification : undefined;
     const isChatGPT = profile.provider === 'chatgpt';
     const chatTone = isChatGPT ? 'none' : verified ? (verified.chat ? 'ok' : 'bad') : 'none';
-    const agentTone = isChatGPT
-      ? 'ok'
-      : verified
-        ? verified.agent
-          ? 'ok'
-          : 'bad'
-        : 'none';
+    const agentTone = isChatGPT ? 'ok' : verified ? (verified.agent ? 'ok' : 'bad') : 'none';
     const chatTitle = isChatGPT
       ? t('ChatGPT 订阅通过内置 Agent 使用')
       : verified
@@ -449,30 +442,19 @@ export function ModelPreferences({
               <h3 className="settings-section-heading">{t('Capsio 官方模型')}</h3>
               <p className="settings-note">
                 {t(
-                  '用 Capsio 账号直接使用，不需要密钥，按点数计费。免费版开放部分模型，个人专业版开放全部模型。',
+                  '官方托管模型服务目前暂未对外开放。现在可以直接在「其他模型」中接入自己的 API 密钥（如 DeepSeek、OpenAI、Anthropic、Gemini 等）或本机 Ollama。',
                 )}
               </p>
             </div>
-            <Button type="button" disabled={busy} onClick={() => void edit(null, OFFICIAL)}>
-              <Plus size={14} />
-              {t('添加')}
+            <Button type="button" variant="primary" onClick={() => setKind('other')}>
+              {t('配置其他模型')}
             </Button>
           </div>
           {official.length ? (
             <ul className="settings-models-list">
               {official.map((profile) => row(profile, OFFICIAL))}
             </ul>
-          ) : (
-            <p className="settings-note">{t('还没有添加官方模型。')}</p>
-          )}
-          <Button
-            type="button"
-            variant="ghost"
-            className="settings-models-upgrade"
-            onClick={() => openUpgrade()}
-          >
-            {t('升级到专业版')}
-          </Button>
+          ) : null}
         </section>
       ) : (
         otherGroups.map((group) => {

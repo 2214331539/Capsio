@@ -92,7 +92,7 @@ export function FeedbackModal({ onClose }: { onClose(): void }) {
           <div className="feedback-done">
             <h4>{t('已收到你的反馈')}</h4>
             <p>
-              {t('该问题已自动录入 Capsio Bug 中心并进入每日审批修复队列。')}
+              {t('已收到你的反馈，我们会尽快查看并跟进。')}
               {submittedId !== 'ok' ? `（编号：${submittedId}）` : ''}
             </p>
             <div className="feedback-actions">

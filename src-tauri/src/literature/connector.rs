@@ -678,12 +678,10 @@ fn write_json_response<T: Serialize>(
     stream.flush()
 }
 
-
 pub(crate) use super::connector_util::{
     build_reference, download_pdf, normalize_folder, sanitize_pdf_filename, validate_pdf_bytes,
     validate_remote_pdf_url,
 };
-
 
 #[cfg(test)]
 mod tests {

@@ -254,8 +254,7 @@ fn real_codex_git_tool_waits_for_inline_approval_and_keeps_rejected_changes_unst
             .unwrap();
             for event in events {
                 if event["method"] == "item/tool/call" {
-                    let automatic =
-                        queue_git(app.handle(), "p1", "code", "chat1", &event).unwrap();
+                    let automatic = queue_git(app.handle(), "p1", "code", "chat1", &event).unwrap();
                     assert_eq!(
                         crate::research::git_status(&root).unwrap()[0].status,
                         "??",
@@ -271,11 +270,10 @@ fn real_codex_git_tool_waits_for_inline_approval_and_keeps_rejected_changes_unst
                         .unwrap();
                         pending
                     } else {
-                        let approval =
-                            with_entry(app.handle(), "p1", "code", "chat1", |entry| {
-                                Ok(entry.host_events.pop().unwrap())
-                            })
-                            .unwrap();
+                        let approval = with_entry(app.handle(), "p1", "code", "chat1", |entry| {
+                            Ok(entry.host_events.pop().unwrap())
+                        })
+                        .unwrap();
                         assert_eq!(approval["method"], "capsio/git/requestApproval");
                         with_entry(app.handle(), "p1", "code", "chat1", |entry| {
                             Ok(entry
@@ -341,8 +339,8 @@ fn real_codex_calls_native_tools_and_receives_sandboxed_logs_and_results() {
         ))
         .build(crate::app_context())
         .unwrap();
-    let executable = std::env::var("SystemRoot").unwrap()
-        + "/System32/WindowsPowerShell/v1.0/powershell.exe";
+    let executable =
+        std::env::var("SystemRoot").unwrap() + "/System32/WindowsPowerShell/v1.0/powershell.exe";
     let start_args = json!({"name":"AI fixture","executable":executable,"args":["-NoProfile","-NonInteractive","-Command","$ErrorActionPreference='Stop'; Write-Output 'begin'; Start-Sleep -Milliseconds 1200; Set-Content -LiteralPath (Join-Path $env:CAPSIO_RUN_DIR 'metrics.json') -Value '{\"accuracy\":0.9}' -Encoding Ascii; Write-Output 'finished'"],"cwd":"."});
     let mut provider = Provider(
         Command::new("node")

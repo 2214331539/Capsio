@@ -577,17 +577,17 @@ fn create_engine(
     root: &std::path::Path,
     connection: &config::Connection<'_>,
 ) -> Result<(EngineSession, Option<bridge::BridgeHandle>), String> {
-    let bridge_handle = if let Some(provider) = bridge::BridgeProvider::from_str(connection.provider)
-    {
-        let endpoint = config::prepare(connection)?;
-        Some(bridge::BridgeHandle::start(bridge::UpstreamConfig {
-            provider,
-            endpoint,
-            api_key: connection.api_key.map(str::to_string),
-        })?)
-    } else {
-        None
-    };
+    let bridge_handle =
+        if let Some(provider) = bridge::BridgeProvider::from_str(connection.provider) {
+            let endpoint = config::prepare(connection)?;
+            Some(bridge::BridgeHandle::start(bridge::UpstreamConfig {
+                provider,
+                endpoint,
+                api_key: connection.api_key.map(str::to_string),
+            })?)
+        } else {
+            None
+        };
     let effective = match bridge_handle.as_ref() {
         Some(handle) => config::Connection {
             endpoint: handle.base_url(),

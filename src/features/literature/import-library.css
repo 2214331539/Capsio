@@ -258,7 +258,7 @@ dialog.import-library {
 .import-done-title svg {
   width: 18px;
   height: 18px;
-  color: #16a34a;
+  color: var(--sf-status-success);
 }
 .import-summary {
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));

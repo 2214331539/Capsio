@@ -185,19 +185,28 @@ fn thinking_rules() -> &'static ThinkingRules {
     })
 }
 
-fn match_openai_rule<'a>(rules: &'a ThinkingRules, name: &str, leaf: &str) -> Option<&'a OpenAiRule> {
-    rules.openai.iter().find(|rule| match rule.matcher.as_str() {
-        "leafPrefix" => rule.values.iter().any(|prefix| leaf.starts_with(prefix)),
-        "leafContainsAll" => !rule.values.is_empty() && rule.values.iter().all(|part| leaf.contains(part)),
-        "nameContains" => rule.values.iter().any(|part| name.contains(part)),
-        "nameContainsNot" => {
-            !rule.contains.is_empty()
-                && name.contains(&rule.contains)
-                && (rule.not_contains.is_empty() || !name.contains(&rule.not_contains))
-        }
-        "namePrefix" => rule.values.iter().any(|prefix| name.starts_with(prefix)),
-        _ => false,
-    })
+fn match_openai_rule<'a>(
+    rules: &'a ThinkingRules,
+    name: &str,
+    leaf: &str,
+) -> Option<&'a OpenAiRule> {
+    rules
+        .openai
+        .iter()
+        .find(|rule| match rule.matcher.as_str() {
+            "leafPrefix" => rule.values.iter().any(|prefix| leaf.starts_with(prefix)),
+            "leafContainsAll" => {
+                !rule.values.is_empty() && rule.values.iter().all(|part| leaf.contains(part))
+            }
+            "nameContains" => rule.values.iter().any(|part| name.contains(part)),
+            "nameContainsNot" => {
+                !rule.contains.is_empty()
+                    && name.contains(&rule.contains)
+                    && (rule.not_contains.is_empty() || !name.contains(&rule.not_contains))
+            }
+            "namePrefix" => rule.values.iter().any(|prefix| name.starts_with(prefix)),
+            _ => false,
+        })
 }
 
 fn with_fallback(patches: impl IntoIterator<Item = Value>) -> Vec<Option<Value>> {
@@ -221,14 +230,24 @@ pub(super) fn thinking_suppression_tiers(provider: Provider, model: &str) -> Vec
             None => with_fallback(rules.openai_fallback_suppress.iter().cloned()),
         },
         Provider::Gemini => {
-            if rules.gemini.name_prefixes.iter().any(|p| name.starts_with(p)) {
+            if rules
+                .gemini
+                .name_prefixes
+                .iter()
+                .any(|p| name.starts_with(p))
+            {
                 with_fallback(rules.gemini.suppress.iter().cloned())
             } else {
                 vec![None]
             }
         }
         Provider::Ollama => {
-            if rules.ollama.name_prefixes.iter().any(|p| name.starts_with(p)) {
+            if rules
+                .ollama
+                .name_prefixes
+                .iter()
+                .any(|p| name.starts_with(p))
+            {
                 with_fallback(rules.ollama.suppress.iter().cloned())
             } else {
                 vec![None]
@@ -267,23 +286,25 @@ pub(super) fn request_effort_tiers(
     let leaf = name.rsplit('/').next().unwrap_or(&name);
     let rules = thinking_rules();
     match provider {
-        Provider::Openai => match match_openai_rule(rules, &name, leaf).map(|r| r.effort_style.as_str()) {
-            Some("openaiReasoning") => {
-                if level == "xhigh" {
-                    with_fallback([
-                        json!({"reasoning_effort": "xhigh"}),
-                        json!({"reasoning_effort": "high"}),
-                    ])
-                } else {
-                    with_fallback([json!({"reasoning_effort": level})])
+        Provider::Openai => {
+            match match_openai_rule(rules, &name, leaf).map(|r| r.effort_style.as_str()) {
+                Some("openaiReasoning") => {
+                    if level == "xhigh" {
+                        with_fallback([
+                            json!({"reasoning_effort": "xhigh"}),
+                            json!({"reasoning_effort": "high"}),
+                        ])
+                    } else {
+                        with_fallback([json!({"reasoning_effort": level})])
+                    }
                 }
+                Some("qwenThinking") => with_fallback([json!({"enable_thinking": true})]),
+                Some("toggleThinking") if matches!(level, "high" | "xhigh") => {
+                    with_fallback([json!({"thinking": {"type": "enabled"}})])
+                }
+                _ => vec![None],
             }
-            Some("qwenThinking") => with_fallback([json!({"enable_thinking": true})]),
-            Some("toggleThinking") if matches!(level, "high" | "xhigh") => {
-                with_fallback([json!({"thinking": {"type": "enabled"}})])
-            }
-            _ => vec![None],
-        },
+        }
         Provider::Anthropic => match rules.anthropic.budgets.get(level).copied() {
             Some(budget) => with_fallback([json!({
                 "thinking": { "type": "enabled", "budget_tokens": budget }
@@ -291,7 +312,12 @@ pub(super) fn request_effort_tiers(
             None => vec![None],
         },
         Provider::Gemini => {
-            if rules.gemini.name_prefixes.iter().any(|p| name.starts_with(p)) {
+            if rules
+                .gemini
+                .name_prefixes
+                .iter()
+                .any(|p| name.starts_with(p))
+            {
                 match rules.gemini.budgets.get(level).copied() {
                     Some(budget) => with_fallback([json!({
                         "generationConfig": { "thinkingConfig": { "thinkingBudget": budget } }
@@ -303,7 +329,12 @@ pub(super) fn request_effort_tiers(
             }
         }
         Provider::Ollama => {
-            if rules.ollama.name_prefixes.iter().any(|p| name.starts_with(p)) {
+            if rules
+                .ollama
+                .name_prefixes
+                .iter()
+                .any(|p| name.starts_with(p))
+            {
                 with_fallback(rules.ollama.enable.iter().cloned())
             } else {
                 vec![None]
@@ -346,15 +377,26 @@ mod tests {
         let claude = thinking_suppression_tiers(Provider::Openai, "claude-3-7-sonnet");
         assert_eq!(claude, vec![None]);
 
-        let gemini_high = request_effort_tiers(Provider::Gemini, "gemini-2.5-pro", false, false, Some("high"));
+        let gemini_high = request_effort_tiers(
+            Provider::Gemini,
+            "gemini-2.5-pro",
+            false,
+            false,
+            Some("high"),
+        );
         assert_eq!(
             gemini_high[0],
             Some(json!({"generationConfig": {"thinkingConfig": {"thinkingBudget": 12288}}}))
         );
         assert_eq!(gemini_high[1], None);
 
-        let anthropic_med =
-            request_effort_tiers(Provider::Anthropic, "claude-sonnet-4", false, false, Some("medium"));
+        let anthropic_med = request_effort_tiers(
+            Provider::Anthropic,
+            "claude-sonnet-4",
+            false,
+            false,
+            Some("medium"),
+        );
         assert_eq!(
             anthropic_med[0],
             Some(json!({"thinking": {"type": "enabled", "budget_tokens": 6144}}))

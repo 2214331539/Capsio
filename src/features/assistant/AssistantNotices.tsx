@@ -28,14 +28,12 @@ export function AssistantEmptyState({
   onPickStarter(text: string): void;
 }) {
   if (needsModel) {
+    void onStartWithAccount;
     return (
       <div className="sf-ai-start">
-        <span>{t('选一个模型就能开始。')}</span>
-        <Button variant="primary" size="sm" onClick={onStartWithAccount}>
-          {t('用 Capsio 账号开始')}
-        </Button>
-        <Button variant="ghost" size="sm" onClick={onOpenSettings}>
-          {t('用自己的模型')}
+        <span>{t('配置一个模型即可开始，官方模型服务暂未开放。')}</span>
+        <Button variant="primary" size="sm" onClick={onOpenSettings}>
+          {t('配置自己的模型')}
         </Button>
       </div>
     );

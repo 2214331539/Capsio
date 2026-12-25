@@ -152,10 +152,10 @@ export function ImportLibrary({
           <div className="import-connector-card">
             <Globe />
             <div>
-              <strong>{t('浏览器插件（网页一键采集）')}</strong>
+              <strong>{t('浏览器采集扩展')}</strong>
               <p>
                 {t(
-                  '在 Chrome / Edge 浏览 arXiv、Google Scholar、OpenReview、IEEE 时，一键将论文 PDF 与元数据推送到当前文献库。',
+                  '在 Chrome / Edge 浏览 arXiv、Google Scholar、OpenReview、IEEE 时，直接将论文 PDF 与元数据导入当前文献库。',
                 )}
               </p>
             </div>

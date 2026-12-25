@@ -120,8 +120,8 @@ createRoot(document.getElementById('root')).render(React.createElement(Workspace
   check(!(await permissions.isDisabled()), 'Permission unlocks after stop and result persistence');
   await page.getByRole('button', { name: '新建 AI 对话', exact: true }).click();
   check(
-    (await permissions.getAttribute('data-permission')) === 'ask',
-    'New chat does not inherit full access',
+    (await permissions.getAttribute('data-permission')) === 'full',
+    'New chat remembers the user chosen default permission',
   );
   await page.evaluate((width) => {
     document.getElementById('root').style.width = `${width}px`;

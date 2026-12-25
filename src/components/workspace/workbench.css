@@ -304,8 +304,7 @@
 }
 .sf-run-panel .sf-status-dot[data-status='running'] {
   background: var(--sf-status-info);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sf-status-info) 18%, transparent);
-  animation: sf-pulse 1.1s var(--sf-ease-standard) infinite;
+  animation: sf-pulse 1.6s var(--sf-ease-standard) infinite;
 }
 .sf-run-panel .sf-status-dot[data-status='completed'] {
   background: var(--sf-status-success);

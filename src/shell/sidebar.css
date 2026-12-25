@@ -191,7 +191,6 @@
 }
 .sf-side-item .sf-status-dot[data-status='running'] {
   background: var(--sf-status-info);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sf-status-info) 18%, transparent);
 }
 .sf-side-item .sf-status-dot[data-status='completed'] {
   background: var(--sf-status-success);

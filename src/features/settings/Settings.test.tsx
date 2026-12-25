@@ -166,10 +166,10 @@ it('sets a proxy for every connection, and only a plain http address', async () 
 
 it('shows the browser extension setup guide on demand in General settings', async () => {
   const { user } = await fixture();
-  expect(screen.getByText('浏览器插件（论文采集助手）')).toBeTruthy();
-  expect(screen.queryByText(/extensions\/browser-connector/)).toBeNull();
+  expect(screen.getByText('浏览器采集扩展')).toBeTruthy();
+  expect(screen.queryByText(/本机连接服务会自动就绪/)).toBeNull();
   await user.click(screen.getByRole('button', { name: '安装说明' }));
-  expect(screen.getByText(/extensions\/browser-connector/)).toBeTruthy();
+  expect(screen.getByText(/本机连接服务会自动就绪/)).toBeTruthy();
   await user.click(screen.getByRole('button', { name: '收起' }));
-  expect(screen.queryByText(/extensions\/browser-connector/)).toBeNull();
+  expect(screen.queryByText(/本机连接服务会自动就绪/)).toBeNull();
 });

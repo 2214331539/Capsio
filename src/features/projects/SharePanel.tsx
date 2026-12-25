@@ -27,9 +27,16 @@ import {
   validPhone,
   type InviteRole,
 } from './ProjectDialogs';
-import { describeSyncProblem } from './sync-messages';
+import { describeSyncProblem, humanizeSyncPath } from './sync-messages';
 
-const AVATAR_COLORS = ['#3370ff', '#00b96b', '#ff8800', '#7f3bf5', '#f54a45', '#14c0ff'];
+const AVATAR_COLORS = ['#4f6272', '#527063', '#8c6d46', '#745c7a', '#8c534c', '#586978'];
+
+function displayConflictPath(path: string): string {
+  if (/^(?:\.scientify|\.capsio)\/|^(?:notes?\/)?note-[0-9a-f-]{12,}\.json$/i.test(path.trim())) {
+    return humanizeSyncPath(path);
+  }
+  return path;
+}
 
 /** A round initial in a color that stays the same for the same person. */
 function Avatar({ seed, label }: { seed: string; label: string }) {
@@ -120,10 +127,7 @@ export function SharePanel({
     <div className="share-panel">
       <header className="share-head">
         <h2>{t('共享「{name}」', { name: project.name })}</h2>
-        <span
-          className={`share-status${hasWarning ? ' is-warning' : ''}`}
-          role="status"
-        >
+        <span className={`share-status${hasWarning ? ' is-warning' : ''}`} role="status">
           {syncing ? (
             <RefreshCw className="sync-spinning" size={13} />
           ) : !online || state?.paused ? (
@@ -242,7 +246,7 @@ export function SharePanel({
             {state.conflicts.map((conflict) => (
               <li key={`${conflict.domain}:${conflict.path}:${conflict.at}`}>
                 <span className="share-person">
-                  <strong>{conflict.path}</strong>
+                  <strong title={conflict.path}>{displayConflictPath(conflict.path)}</strong>
                   <small>{when(conflict.at)}</small>
                 </span>
                 <Button disabled={busy || syncing} onClick={() => onCompare(conflict)}>

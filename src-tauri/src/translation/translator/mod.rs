@@ -202,7 +202,9 @@ impl Inner {
     }
 
     fn is_running_fingerprint(&self, fingerprint: &str) -> bool {
-        self.running.iter().any(|r| r.job.fingerprint == fingerprint)
+        self.running
+            .iter()
+            .any(|r| r.job.fingerprint == fingerprint)
     }
 
     /// Promotes `fingerprint` to the front of wanted papers and the pending queue.
@@ -592,7 +594,6 @@ pub fn stop_active<R: tauri::Runtime>(app: &tauri::AppHandle<R>, hold_for: Durat
         std::thread::sleep(Duration::from_millis(50));
     }
 }
-
 
 /// `failures`: how often this device failed on the paper (see `Local`).
 fn status(state: &TranslatorState, target: &Path, fingerprint: &str, failures: u32) -> Status {

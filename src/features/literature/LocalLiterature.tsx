@@ -58,11 +58,7 @@ import { useBrowserTabs } from './useBrowserTabs';
 import { useLibraryMutations } from './useLibraryMutations';
 import { useLibraryPointerDrag } from './useLibraryPointerDrag';
 import { useLibrarySessionActions } from './useLibrarySessionActions';
-import {
-  useElementWidth,
-  usePaperNoteBridge,
-  useWindowFileDropGuard,
-} from './usePaperNoteBridge';
+import { useElementWidth, usePaperNoteBridge, useWindowFileDropGuard } from './usePaperNoteBridge';
 import '../../components/workspace/files.css';
 import './local-literature.css';
 

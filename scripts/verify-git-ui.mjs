@@ -78,6 +78,11 @@ try {
   await page.getByRole('button', { name: '实验', exact: true }).waitFor();
   const sidebarResizeHandle = page.locator('.sf-sidebar-resize > .resize-handle');
   await sidebarResizeHandle.hover();
+  await page.waitForFunction(() => {
+    const handle = document.querySelector('.sf-sidebar-resize > .resize-handle');
+    if (!handle) return false;
+    return getComputedStyle(handle, '::after').backgroundColor !== 'rgba(0, 0, 0, 0)';
+  });
   check(
     await sidebarResizeHandle.evaluate((handle) => {
       const box = getComputedStyle(handle);

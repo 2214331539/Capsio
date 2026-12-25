@@ -124,6 +124,7 @@ export function SubscriptionPreferences() {
       </div>
 
       <h4>{t('官方模型额度')}</h4>
+      <p className="muted">{t('官方模型服务暂未开放，开放后将自动启用账号额度。')}</p>
       <div className="settings-balance">
         <strong>{points(summary.balance)}</strong> <span className="muted">{t('点可用')}</span>
         <span className="muted settings-balance-reset">
@@ -200,7 +201,7 @@ export function SubscriptionPreferences() {
       >
         <Input
           aria-label={t('兑换码')}
-          placeholder="SFY-XXXX-XXXX-XXXX"
+          placeholder="CAPSIO-XXXX-XXXX"
           maxLength={64}
           value={code}
           onChange={(event) => setCode(event.target.value)}

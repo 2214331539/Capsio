@@ -3,16 +3,16 @@ import { ImagePlus, Trash2 } from 'lucide-react';
 import { Menu, type MenuAnchor } from '../../components/primitives/Menu';
 import { t } from '../../i18n';
 
-/** Preset covers: light gradients that sit well on a white page. */
+/** Preset covers: muted warm-stone and editorial washes that stay calm across light, paper, and dark themes. */
 const COVERS = [
-  'linear-gradient(120deg, #a1c4fd, #c2e9fb)',
-  'linear-gradient(120deg, #fbc2eb, #a6c1ee)',
-  'linear-gradient(120deg, #d4fc79, #96e6a1)',
-  'linear-gradient(120deg, #ffecd2, #fcb69f)',
-  'linear-gradient(120deg, #e0c3fc, #8ec5fc)',
-  'linear-gradient(120deg, #84fab0, #8fd3f4)',
-  'linear-gradient(120deg, #f6d365, #fda085)',
-  'linear-gradient(120deg, #fdfbfb, #ebedee)',
+  'linear-gradient(125deg, #f3f1ec, #e6e2d8)',
+  'linear-gradient(125deg, #ebeae6, #dcd9d0)',
+  'linear-gradient(125deg, #f2ebe3, #e3d6c8)',
+  'linear-gradient(125deg, #eaeeec, #d8e0dc)',
+  'linear-gradient(125deg, #eceef2, #dae0e8)',
+  'linear-gradient(125deg, #f1eceb, #e2d7d5)',
+  'linear-gradient(125deg, #e7e5e0, #d4d1c9)',
+  'linear-gradient(125deg, #f6f5f2, #eae8e2)',
 ];
 
 /** What "添加封面" puts on: one of the presets, at random. */

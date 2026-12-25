@@ -63,7 +63,11 @@ function statusOf(entry: CloudEntry, reachable: boolean) {
   if (!entry.local) return { tone: 'muted', icon: <CloudDownload />, label: t('等待同步') };
   if (!reachable) return { tone: 'muted', icon: <CloudOff />, label: t('离线') };
   if (entry.sync?.syncing)
-    return { tone: 'muted', icon: <RefreshCw className="sync-spinning" />, label: t('文件传输中…') };
+    return {
+      tone: 'muted',
+      icon: <RefreshCw className="sync-spinning" />,
+      label: t('文件传输中…'),
+    };
   if (entry.sync?.conflicts.length)
     return {
       tone: 'warn',

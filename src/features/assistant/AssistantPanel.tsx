@@ -844,6 +844,7 @@ export function AssistantPanel({
           needsReconnect
         }
         isBusy={busy || agentPending || chatPending}
+        modelSwitchDisabled={settingsBusy || busy || agentPending || chatPending}
         canInterrupt={
           (agentPending && !!agentState.turnId && agentState.phase !== 'stopping') ||
           (chatPending && !!backend.streamAI && !chatTask.stopping)

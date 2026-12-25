@@ -137,6 +137,7 @@ export type ModelDevice = {
 
 /** Error codes the official model gateway answers with, found in an error message. */
 const officialModelProblems = {
+  service_unavailable: '官方模型暂未开放',
   quota_exhausted: '官方模型额度已用完',
   daily_limit: '今天的用量已到单日上限',
   model_not_in_plan: '当前套餐不包含这个模型',
@@ -152,11 +153,20 @@ export function officialModelProblem(
   if (!message) return null;
   const structured = parseStructuredError(message);
   if (structured?.code.startsWith('ai.gateway.')) {
-    const suffix = structured.code.slice('ai.gateway.'.length) as OfficialModelProblem;
-    if (suffix in officialModelProblems) return suffix;
+    const suffix = structured.code.slice('ai.gateway.'.length);
+    if (suffix === 'model_not_found' || suffix === 'official_models_closed')
+      return 'service_unavailable';
+    if (suffix in officialModelProblems) return suffix as OfficialModelProblem;
   }
   for (const code of Object.keys(officialModelProblems) as OfficialModelProblem[])
     if (message.includes(code)) return code;
+  if (
+    /model_not_found|official_models_closed|还没有可用的官方模型|官方模型.*(?:不存在|已下架|暂未开放)|HTTP\s*503|Service Unavailable/i.test(
+      message,
+    )
+  ) {
+    return 'service_unavailable';
+  }
   return null;
 }
 
@@ -196,8 +206,7 @@ export function isSessionEndedError(reason: unknown): boolean {
   if (structured?.code === 'auth.session_ended') return true;
   const text = reason instanceof Error ? reason.message : String(reason);
   return (
-    text.includes(sessionEnded) ||
-    text.includes('Your session has expired. Please sign in again.')
+    text.includes(sessionEnded) || text.includes('Your session has expired. Please sign in again.')
   );
 }
 

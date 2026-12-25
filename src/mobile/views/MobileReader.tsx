@@ -18,7 +18,10 @@ import type { MobilePaper } from '../../platform/mobile';
 import { toPdfRects, type PdfRect } from '../../reader/annotations';
 import { openPdfDocument } from '../../reader/pdf-runtime';
 import { anchorFor, type TextAnchor } from '../../reader/text-anchor';
-import { usePaperAnnotations, type AnnotationRecordAdapter } from '../../reader/usePaperAnnotations';
+import {
+  usePaperAnnotations,
+  type AnnotationRecordAdapter,
+} from '../../reader/usePaperAnnotations';
 import { useReaderTint } from '../../reader/useReaderTint';
 import type { ViewportMode } from '../hooks/useViewportMode';
 import { useMobileApp } from '../state/MobileContext';

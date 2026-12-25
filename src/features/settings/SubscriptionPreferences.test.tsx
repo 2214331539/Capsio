@@ -121,6 +121,11 @@ it('reads the gateway codes out of an error and offers a way forward', async () 
       'unexpected status 402: {"error":"官方模型额度已用完。","code":"quota_exhausted"}',
     ),
   ).toBe('quota_exhausted');
+  expect(
+    officialModelProblem(
+      'unexpected status 404: {"error":"还没有可用的官方模型。","code":"model_not_found"}',
+    ),
+  ).toBe('service_unavailable');
   expect(officialModelProblem('网络错误')).toBeNull();
   const user = userEvent.setup();
   const opened = vi.fn();

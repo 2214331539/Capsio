@@ -292,9 +292,7 @@ export function ModelPicker({
             role="radiogroup"
             aria-label={t('思考深度')}
           >
-            <span className="sf-model-effort-label">
-              {fast ? t('极速') : effortLabel(effort)}
-            </span>
+            <span className="sf-model-effort-label">{fast ? t('极速') : effortLabel(effort)}</span>
             <div className="sf-model-slider-track">
               <span
                 className="sf-model-slider-thumb"
@@ -336,7 +334,7 @@ export function ModelPicker({
               onClick={() => onFast(!fast)}
             >
               <Zap size={12} aria-hidden="true" />
-              <span>Fast</span>
+              <span>{t('极速')}</span>
             </button>
           ) : null}
         </div>

@@ -173,7 +173,11 @@ pub(crate) fn responses_to_anthropic(req: &Value) -> Value {
                     }
                     continue;
                 }
-                let mapped_role = if role == "assistant" { "assistant" } else { "user" };
+                let mapped_role = if role == "assistant" {
+                    "assistant"
+                } else {
+                    "user"
+                };
                 if let Some(text) = item["content"].as_str() {
                     if !text.is_empty() {
                         push_anthropic_block(
@@ -348,7 +352,10 @@ fn push_gemini_part(contents: &mut Vec<Value>, role: &str, part: Value) {
 
 /// Converts an OpenAI Responses API request body into a Gemini `streamGenerateContent` request body.
 pub(crate) fn responses_to_gemini(req: &Value) -> Value {
-    let model = req["model"].as_str().unwrap_or_default().to_ascii_lowercase();
+    let model = req["model"]
+        .as_str()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     let mut system_parts: Vec<String> = Vec::new();
     if let Some(inst) = req["instructions"]
         .as_str()
@@ -487,10 +494,7 @@ pub(crate) fn responses_to_gemini(req: &Value) -> Value {
     if model.starts_with("gemini-2.5") || model.starts_with("gemini-3") {
         if let Some(effort) = req["reasoning"]["effort"].as_str() {
             if let Some(budget) = gemini_thinking_budget(&effort.to_ascii_lowercase()) {
-                gen_config.insert(
-                    "thinkingConfig".into(),
-                    json!({ "thinkingBudget": budget }),
-                );
+                gen_config.insert("thinkingConfig".into(), json!({ "thinkingBudget": budget }));
             }
         }
     }

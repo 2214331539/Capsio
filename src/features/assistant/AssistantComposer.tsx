@@ -81,6 +81,8 @@ interface Props {
   onInterrupt: () => void;
   onModelMenu: (event: MouseEvent<HTMLButtonElement>) => void;
   modelMenuOpen: boolean;
+  /** Independent disable flag for the model switcher so broken credentials never trap the user. */
+  modelSwitchDisabled?: boolean;
   attachments?: ChatAttachment[];
   onAttach?: (files: File[]) => void;
   onRemoveAttachment?: (index: number) => void;
@@ -123,6 +125,7 @@ export function AssistantComposer({
   onInterrupt,
   onModelMenu,
   modelMenuOpen,
+  modelSwitchDisabled,
   attachments = [],
   onAttach,
   onRemoveAttachment,
@@ -473,7 +476,7 @@ export function AssistantComposer({
           aria-label={t('选择模型')}
           aria-haspopup="menu"
           aria-expanded={modelMenuOpen}
-          disabled={disabled || isBusy}
+          disabled={modelSwitchDisabled ?? (disabled || isBusy)}
           onClick={onModelMenu}
         >
           {model && serviceId ? (
@@ -487,7 +490,7 @@ export function AssistantComposer({
                 {fast ? (
                   <span className="sf-ai-model-trigger-effort">
                     <Zap size={10} aria-hidden="true" />
-                    Fast
+                    {t('极速')}
                   </span>
                 ) : effort ? (
                   <span className="sf-ai-model-trigger-effort">{effortLabel(effort)}</span>

@@ -7,6 +7,10 @@ import { emit } from '../../platform/events';
 export const openAccountSettings = () => emit('capsio-open-settings', 'account');
 
 const TEXT: Record<OfficialModelProblem, { title: string; detail: string }> = {
+  service_unavailable: {
+    title: '官方模型暂未开放',
+    detail: '官方模型服务目前尚未对外开放，请先切换为自己的 API 密钥或本地模型继续使用。',
+  },
   quota_exhausted: {
     title: '官方模型额度已用完',
     detail: '这条消息没有发出。可以用兑换码补充额度，等下个周期恢复，或改用自己的模型密钥。',
@@ -68,7 +72,11 @@ export function OfficialModelNotice({
         problem !== 'model_token_invalid' &&
         problem !== 'rate_limited' ? (
           <Button variant="ghost" size="sm" onClick={onChooseModel}>
-            {problem === 'model_not_in_plan' ? t('换一个模型') : t('改用自己的密钥')}
+            {problem === 'model_not_in_plan'
+              ? t('换一个模型')
+              : problem === 'service_unavailable'
+                ? t('切换为自有模型')
+                : t('改用自己的密钥')}
           </Button>
         ) : null}
       </div>

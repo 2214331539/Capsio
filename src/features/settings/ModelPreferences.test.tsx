@@ -116,3 +116,12 @@ it('verifies and saves an edited connection as the default', async () => {
   expect(store.getState().data?.settings.defaultModelProfileId).toBe('deepseek');
   expect(store.getState().data?.settings.modelProfiles?.[0].name).toBe('DeepSeek 主力');
 });
+
+it('informs users calmly that official models are temporarily paused and routes them to BYOK models', async () => {
+  const { user } = await fixture();
+  await user.click(screen.getByRole('button', { name: 'Capsio 官方模型' }));
+  expect(screen.getByText(/官方托管模型服务目前暂未对外开放/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '升级到专业版' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: '配置其他模型' }));
+  expect(screen.getByText('DeepSeek')).toBeTruthy();
+});

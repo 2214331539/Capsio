@@ -89,8 +89,7 @@ it('offers the Capsio account when no model is chosen yet', async () => {
       <AssistantPanel backend={{} as ResearchBackend} scope="p1" context={context} />
     </WorkspaceStoreProvider>,
   );
-  expect(screen.getByRole('button', { name: '用 Capsio 账号开始' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: '用自己的模型' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '配置自己的模型' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: '总结这篇论文' })).toBeNull();
 });
 

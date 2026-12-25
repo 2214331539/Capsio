@@ -134,7 +134,11 @@ pub(super) fn run_engine(
     // When 2 papers run in parallel, split the concurrency cap cleanly between them.
     let budget = concurrency_budget(model.official, concurrent_jobs);
     let qps = if model.official {
-        if concurrent_jobs > 1 { "10" } else { "20" }
+        if concurrent_jobs > 1 {
+            "10"
+        } else {
+            "20"
+        }
     } else if concurrent_jobs > 1 {
         "16"
     } else {

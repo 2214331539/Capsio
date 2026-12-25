@@ -205,8 +205,7 @@ export function useAssistantActions({
     // What Capsio knows of the user and the project; the chat works the same without it.
     const background = await radar.context(scope).catch(() => '');
     let fallback:
-      | { endpoint: string; provider: AIProtocol; model: string; apiKey?: string }
-      | undefined;
+      { endpoint: string; provider: AIProtocol; model: string; apiKey?: string } | undefined;
     if (fallbackProfile) {
       const backupKey = recallKey
         ? await recallKey(

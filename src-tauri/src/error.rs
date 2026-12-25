@@ -41,11 +41,7 @@ impl AppError {
         }
     }
 
-    pub(crate) fn coded(
-        kind: ErrorKind,
-        code: &'static str,
-        message: impl Into<String>,
-    ) -> Self {
+    pub(crate) fn coded(kind: ErrorKind, code: &'static str, message: impl Into<String>) -> Self {
         Self {
             kind,
             message: message.into(),
@@ -166,11 +162,13 @@ mod tests {
         .with_param("status", 503);
         assert_eq!(error.to_string(), "模型服务返回 HTTP 503，请检查服务状态。");
         assert_eq!(error.code(), Some("ai.http_error"));
-        assert_eq!(error.params().get("status").map(String::as_str), Some("503"));
+        assert_eq!(
+            error.params().get("status").map(String::as_str),
+            Some("503")
+        );
         let wire = String::from(error);
         assert!(wire.starts_with(WIRE_PREFIX));
-        let parsed: serde_json::Value =
-            serde_json::from_str(&wire[WIRE_PREFIX.len()..]).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&wire[WIRE_PREFIX.len()..]).unwrap();
         assert_eq!(parsed["code"], "ai.http_error");
         assert_eq!(parsed["params"]["status"], "503");
         assert_eq!(parsed["message"], "模型服务返回 HTTP 503，请检查服务状态。");

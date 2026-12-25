@@ -135,7 +135,9 @@ it('renders Orca-style search, provider rail, pinned models, 5-level effort slid
   expect(radios[0].textContent).toContain('gpt-4.1');
   expect(radios[1].textContent).toContain('GPT-5.2');
   expect(radios[1].textContent).toContain('2.0×');
-  expect(search.compareDocumentPosition(sourcesGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(
+    search.compareDocumentPosition(sourcesGroup) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   expect(radios[0].compareDocumentPosition(effort) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
   // Cross-provider search finds models across all configured sources.

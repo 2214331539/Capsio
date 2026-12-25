@@ -14,7 +14,6 @@ use std::{
 };
 use tauri::{Manager, State};
 
-
 pub use super::python_discovery::Interpreter;
 pub(crate) use super::python_discovery::{
     bound, environment, execution_interpreter, find_program, inspect, same_environment,

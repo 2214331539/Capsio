@@ -336,7 +336,10 @@ fn regular_folder_under_ancestor_link_canonicalizes_and_still_blocks_inner_links
         .project_root("p-alias", Some(via_alias.to_str().unwrap()))
         .unwrap();
     assert_eq!(resolved_project, expected);
-    assert_eq!(files.read(&resolved_project, "notes.txt").unwrap().content, "ok");
+    assert_eq!(
+        files.read(&resolved_project, "notes.txt").unwrap().content,
+        "ok"
+    );
 
     library.mount("p-alias", &via_alias).unwrap();
     assert_eq!(library.root("p-alias").unwrap().unwrap(), expected);

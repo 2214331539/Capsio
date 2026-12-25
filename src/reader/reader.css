@@ -521,18 +521,26 @@
     gap: 3px;
   }
 }
-@container (max-width: 340px) {
+@container (max-width: 380px) {
   .pdf-reader-compact > .toolbar {
+    max-width: calc(100% - 12px);
+    padding: 2px 4px;
     gap: 1px;
+  }
+  .pdf-reader-compact > .toolbar .muted {
+    display: none;
   }
   .pdf-reader-compact > .toolbar .sf-button-icon,
   .pdf-reader-compact .pdf-mode-toggle {
-    width: 24px;
-    height: 24px;
-    min-height: 24px;
+    width: 22px;
+    height: 22px;
+    min-height: 22px;
+  }
+  .pdf-reader-compact .pdf-page-input {
+    gap: 2px;
   }
   .pdf-reader-compact .pdf-page-input input {
-    width: 36px;
+    width: 32px;
   }
 }
 .pdf-reader-compact .pdf-scroll {

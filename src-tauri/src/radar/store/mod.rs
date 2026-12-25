@@ -723,7 +723,6 @@ impl Store {
             .map(drop)
             .map_err(err)
     }
-
 }
 
 mod account;

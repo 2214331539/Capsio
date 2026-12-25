@@ -33,9 +33,10 @@
   justify-content: center;
   width: 44px;
   height: 44px;
+  border: 1px solid var(--sf-border-subtle);
   border-radius: var(--sf-radius-dialog);
-  background: color-mix(in srgb, #3370ff 12%, transparent);
-  color: #3370ff;
+  background: var(--sf-surface-sunken);
+  color: var(--sf-text-primary);
 }
 .remote-connect-card h2 {
   margin: 4px 0 0;
@@ -159,8 +160,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #22c55e;
-  box-shadow: 0 0 0 2px color-mix(in srgb, #22c55e 25%, transparent);
+  background: var(--sf-status-success);
 }
 
 /* The editor. */
@@ -282,12 +282,10 @@ dialog.remote-folder-dialog {
 }
 .remote-dot[data-state='connecting'] {
   background: var(--sf-status-warning);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sf-status-warning) 25%, transparent);
-  animation: sf-pulse 1.1s var(--sf-ease-standard) infinite;
+  animation: sf-pulse 1.4s var(--sf-ease-standard) infinite;
 }
 .remote-dot[data-state='lost'] {
   background: var(--sf-status-danger);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sf-status-danger) 25%, transparent);
 }
 .remote-host .remote-dot {
   margin: 4px;

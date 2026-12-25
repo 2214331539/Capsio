@@ -71,7 +71,7 @@ export function FeedbackSheet({
     <BottomSheet
       open={open}
       title={t('反馈问题与建议')}
-      subtitle={t('将进入 Capsio Bug 中心每日审批与自动修复队列')}
+      subtitle={t('提交问题或建议，我们会尽快查看并跟进')}
       onClose={resetAndClose}
     >
       <div className="cm-feedback-sheet">
@@ -80,7 +80,7 @@ export function FeedbackSheet({
             <CheckCircle2 size={28} aria-hidden="true" />
             <strong>{t('已提交，感谢反馈')}</strong>
             <p className="cm-muted-line">
-              {t('我们会在每日审批队列中查看并跟进修复。')}
+              {t('我们会尽快查看并跟进处理。')}
               {submittedId !== 'ok' ? `（编号：${submittedId}）` : ''}
             </p>
             <button type="button" className="cm-btn-primary cm-btn-full" onClick={resetAndClose}>

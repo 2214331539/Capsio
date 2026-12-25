@@ -108,7 +108,9 @@ struct HttpRequest {
     body: Vec<u8>,
 }
 
-async fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest, (&'static str, &'static str)> {
+async fn read_http_request(
+    stream: &mut TcpStream,
+) -> Result<HttpRequest, (&'static str, &'static str)> {
     let mut buf = Vec::with_capacity(4096);
     let mut chunk = [0u8; 4096];
     let header_end = loop {
@@ -116,7 +118,10 @@ async fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest, (&'sta
             break pos;
         }
         if buf.len() >= MAX_HEADER_BYTES {
-            return Err(("431 Request Header Fields Too Large", "Request headers too large"));
+            return Err((
+                "431 Request Header Fields Too Large",
+                "Request headers too large",
+            ));
         }
         let n = stream
             .read(&mut chunk)
@@ -131,7 +136,9 @@ async fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest, (&'sta
     let head = std::str::from_utf8(&buf[..header_end])
         .map_err(|_| ("400 Bad Request", "Invalid header encoding"))?;
     let mut lines = head.split("\r\n");
-    let req_line = lines.next().ok_or(("400 Bad Request", "Missing request line"))?;
+    let req_line = lines
+        .next()
+        .ok_or(("400 Bad Request", "Missing request line"))?;
     let mut parts = req_line.split_whitespace();
     let method = parts.next().unwrap_or("").to_string();
     let path = parts.next().unwrap_or("").to_string();
@@ -312,7 +319,11 @@ async fn handle_connection(
     };
 
     let upstream = &ctx.0;
-    let model = body["model"].as_str().unwrap_or_default().trim().to_string();
+    let model = body["model"]
+        .as_str()
+        .unwrap_or_default()
+        .trim()
+        .to_string();
     let http = match build_upstream_client(&upstream.endpoint) {
         Ok(c) => c,
         Err(e) => {
@@ -368,7 +379,10 @@ async fn handle_connection(
             write_json_error(
                 &mut stream,
                 "502 Bad Gateway",
-                &redact_secret(&format!("Upstream request failed: {err}"), upstream.api_key.as_deref()),
+                &redact_secret(
+                    &format!("Upstream request failed: {err}"),
+                    upstream.api_key.as_deref(),
+                ),
             )
             .await;
             return Ok(());
@@ -377,7 +391,11 @@ async fn handle_connection(
 
     if !response.status().is_success() {
         let status = response.status();
-        let status_line = format!("{} {}", status.as_u16(), status.canonical_reason().unwrap_or("Error"));
+        let status_line = format!(
+            "{} {}",
+            status.as_u16(),
+            status.canonical_reason().unwrap_or("Error")
+        );
         let err_bytes = response.bytes().await.unwrap_or_default();
         let raw_msg = serde_json::from_slice::<Value>(&err_bytes)
             .ok()
@@ -401,7 +419,9 @@ async fn handle_connection(
 
     let mut events = response.bytes_stream().eventsource();
     while let Some(event) = events.next().await {
-        let Ok(ev) = event else { break; };
+        let Ok(ev) = event else {
+            break;
+        };
         let data = ev.data.trim();
         if data.is_empty() || data == "[DONE]" {
             continue;
@@ -598,8 +618,10 @@ mod tests {
             "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"lookup\",\"args\":{\"q\":\"capsio\"}}}]}}],\"usageMetadata\":{\"promptTokenCount\":10,\"candidatesTokenCount\":5}}\n\n",
             "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Done.\"}]}}]}\n\n"
         );
-        let (endpoint, server) =
-            spawn_mock_upstream("POST /v1/models/gemini-2.5-flash:streamGenerateContent?alt=sse", sse);
+        let (endpoint, server) = spawn_mock_upstream(
+            "POST /v1/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+            sse,
+        );
         tauri::async_runtime::block_on(async move {
             let bridge = BridgeHandle::start(UpstreamConfig {
                 provider: BridgeProvider::Gemini,

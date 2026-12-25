@@ -46,9 +46,7 @@ export const translator = {
   retranslate: (projectId: string, paperId: string, options?: { ignoreCache?: boolean }) =>
     command<TranslationStatus>(
       'translation_retranslate',
-      options?.ignoreCache
-        ? { projectId, paperId, ignoreCache: true }
-        : { projectId, paperId },
+      options?.ignoreCache ? { projectId, paperId, ignoreCache: true } : { projectId, paperId },
     ),
   pdf: async (projectId: string, paperId: string) =>
     new Uint8Array(await command<ArrayBuffer>('translation_pdf', { projectId, paperId })),

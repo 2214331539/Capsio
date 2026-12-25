@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from 'react';
 import { toast } from '../../components/feedback';
 import { t } from '../../i18n';
 import { errorMessage } from '../../domain/errors';
@@ -29,10 +36,7 @@ export function useElementWidth(ref: RefObject<HTMLElement | null>) {
 }
 
 /** Prevents browser file-drop navigation while the literature view is active. */
-export function useWindowFileDropGuard(
-  viewActive: boolean,
-  onClearDrag: () => void,
-) {
+export function useWindowFileDropGuard(viewActive: boolean, onClearDrag: () => void) {
   useEffect(() => {
     if (!viewActive) return;
     const preventFileNavigation = (event: DragEvent) => {
