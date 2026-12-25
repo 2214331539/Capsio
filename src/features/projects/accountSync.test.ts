@@ -241,3 +241,30 @@ it('syncs every synced project except the open one, resuming any paused one', as
   const later = snapshot({ projects: [{ id: 'a', name: 'a', role: 'owner', changeSeq: 5 }] });
   expect(changedProjects(later, local)).toEqual(['a']);
 });
+
+it('backs off a failing project so it does not trigger a tight refresh loop', async () => {
+  const { store } = await setup([project('broken-sync', { collaborationRole: 'owner' })]);
+  vi.spyOn(collaboration, 'syncState').mockResolvedValue({
+    lastSyncAt: null,
+    lastError: null,
+    conflicts: [],
+    tracked: 0,
+    libraryRoot: null,
+    paused: false,
+  });
+  vi.spyOn(collaboration, 'syncProject').mockRejectedValue(new Error('boom'));
+  const cloud = snapshot({
+    projects: [{ id: 'broken-sync', name: 'Broken', role: 'owner', changeSeq: 15 }],
+  });
+  const local = store.getState().data!.projects;
+  expect(changedProjects(cloud, local)).toEqual(['broken-sync']);
+  await syncAccount(store, { only: ['broken-sync'], snapshot: cloud });
+  // Immediately after a failure at the same changeSeq, changedProjects stays quiet during cooldown.
+  expect(changedProjects(cloud, local)).toEqual([]);
+  // Once a newer server change arrives or cooldown expires, it retries again.
+  const newer = snapshot({
+    projects: [{ id: 'broken-sync', name: 'Broken', role: 'owner', changeSeq: 16 }],
+  });
+  expect(changedProjects(newer, local)).toEqual(['broken-sync']);
+  expect(changedProjects(cloud, local, Date.now() + 6 * 60_000)).toEqual(['broken-sync']);
+});

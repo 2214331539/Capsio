@@ -108,17 +108,23 @@ export async function reconcileAccount(
 
 // The cloud's change number for each project when this computer last synced it.
 const seen = new Map<string, number>();
+// Failed background sync attempts are cooled down so a broken project never triggers a tight
+// `syncAccount -> emit -> refreshCloud -> syncAccount` request storm.
+const FAILED_COOLDOWN_MS = 5 * 60_000;
+const failed = new Map<string, { changeSeq: number | undefined; retryAfter: number }>();
 
 /** Synced projects whose cloud copy changed since this computer last synced them. */
-export function changedProjects(snapshot: CloudSnapshot, local: Project[]) {
+export function changedProjects(snapshot: CloudSnapshot, local: Project[], now = Date.now()) {
   const synced = new Set(local.filter(isSyncedProject).map((project) => project.id));
   return snapshot.projects
-    .filter(
-      (remote) =>
-        synced.has(remote.id) &&
-        remote.changeSeq !== undefined &&
-        seen.get(remote.id) !== remote.changeSeq,
-    )
+    .filter((remote) => {
+      if (!synced.has(remote.id) || remote.changeSeq === undefined) return false;
+      if (seen.get(remote.id) === remote.changeSeq) return false;
+      const backoff = failed.get(remote.id);
+      if (backoff && backoff.changeSeq === remote.changeSeq && now < backoff.retryAfter)
+        return false;
+      return true;
+    })
     .map((remote) => remote.id);
 }
 
@@ -145,25 +151,33 @@ export function syncAccount(
       )
       .map((project) => project.id);
     let reload = false;
+    let notify = false;
     for (const id of ids) {
+      const changeSeq = snapshot?.projects.find((remote) => remote.id === id)?.changeSeq;
       try {
         const state = await collaboration.syncState(id);
         if (state.syncing) continue;
         // Older versions could turn syncing off on one computer; it is always on now.
         if (state.paused) await collaboration.setProjectSync(id, true);
-        const changeSeq = snapshot?.projects.find((remote) => remote.id === id)?.changeSeq;
         const outcome = await collaboration.syncProject(id);
+        failed.delete(id);
         if (changeSeq !== undefined) seen.set(id, changeSeq);
+        notify = true;
         if (
           outcome.changed.some((kind) => ['project', 'record', 'experiment', 'run'].includes(kind))
         )
           reload = true;
       } catch {
-        /* Offline or signed out: the next round tries again. */
+        // Cool down failed background syncs; only notify once per `(id, changeSeq)` so the UI
+        // picks up `lastError` without re-triggering `refreshCloud` in a loop.
+        const previous = failed.get(id);
+        const firstFailure = !previous || previous.changeSeq !== changeSeq;
+        failed.set(id, { changeSeq, retryAfter: Date.now() + FAILED_COOLDOWN_MS });
+        if (firstFailure) notify = true;
       }
     }
     if (reload) await store.getState().refreshSaved();
-    if (ids.length) emit('capsio-collaboration-state-changed');
+    if (notify) emit('capsio-collaboration-state-changed');
   })().finally(() => {
     syncing = null;
   });

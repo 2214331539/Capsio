@@ -2,7 +2,7 @@
 mod ops;
 mod records;
 use crate::paths::portable_segment;
-use crate::research::{reject_links, FileContent};
+use crate::research::{is_link, reject_links, FileContent};
 use crate::workspace::valid_id;
 use atomicwrites::{AllowOverwrite, AtomicFile, DisallowOverwrite};
 use serde::{Deserialize, Serialize};
@@ -282,8 +282,14 @@ impl LocalLibrary {
         if !root.is_absolute() {
             return Err("文献根目录必须为绝对路径。".into());
         }
-        reject_links(root)?;
+        // Reject when the chosen folder itself is a symlink/junction, while allowing
+        // regular folders beneath a disk-level mount or junction (e.g. D:\Data -> G:\Data)
+        // by resolving to their canonical physical path first.
+        if is_link(root)? {
+            return Err("文件路径不能包含符号链接或目录联接。".into());
+        }
         let real = root.canonicalize().map_err(err)?;
+        reject_links(&real)?;
         if !real.is_dir() {
             return Err("文献根目录不是文件夹。".into());
         }

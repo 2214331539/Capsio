@@ -43,22 +43,26 @@ fn io_error(error: impl std::fmt::Display) -> String {
     format!("文件操作失败：{error}")
 }
 
+pub fn is_link(path: &Path) -> Result<bool, String> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => {
+            let linked = meta.file_type().is_symlink();
+            #[cfg(windows)]
+            let linked = {
+                use std::os::windows::fs::MetadataExt;
+                linked || meta.file_attributes() & 0x400 != 0
+            };
+            Ok(linked)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(io_error(e)),
+    }
+}
+
 pub fn reject_links(path: &Path) -> Result<(), String> {
     for ancestor in path.ancestors().filter(|p| !p.as_os_str().is_empty()) {
-        match fs::symlink_metadata(ancestor) {
-            Ok(meta) => {
-                let linked = meta.file_type().is_symlink();
-                #[cfg(windows)]
-                let linked = {
-                    use std::os::windows::fs::MetadataExt;
-                    linked || meta.file_attributes() & 0x400 != 0
-                };
-                if linked {
-                    return Err("文件路径不能包含符号链接或目录联接。".into());
-                }
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-            Err(e) => return Err(io_error(e)),
+        if is_link(ancestor)? {
+            return Err("文件路径不能包含符号链接或目录联接。".into());
         }
     }
     Ok(())
@@ -144,14 +148,17 @@ impl ResearchFiles {
         if !root.is_absolute() {
             return Err("项目目录必须是绝对路径，请在项目设置中重新选择。".into());
         }
-        reject_links(&root)?;
         if configured.is_none() {
+            reject_links(&root)?;
             fs::create_dir_all(&root).map_err(io_error)?;
+        } else if is_link(&root)? {
+            return Err("文件路径不能包含符号链接或目录联接。".into());
         }
         if !root.is_dir() {
             return Err("项目目录不存在或不可访问，请检查项目路径。".into());
         }
         let root = root.canonicalize().map_err(io_error)?;
+        reject_links(&root)?;
         if configured.is_some()
             && self
                 .data_directory

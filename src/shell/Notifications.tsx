@@ -192,7 +192,7 @@ export function Notifications({
         detail: t('本机版本已另存为冲突副本'),
         actions: [{ label: t('查看'), run: () => (close(), onSyncSettings(project.id)) }],
       });
-    else if (sync.lastError)
+    else if (sync.lastError && !sync.syncing)
       items.push({
         key: `sync-error:${project.id}`,
         tone: 'bad',

@@ -303,3 +303,47 @@ fn linked_directories_cannot_escape_root() {
     #[cfg(windows)]
     fs::remove_dir(link).unwrap();
 }
+
+#[test]
+fn regular_folder_under_ancestor_link_canonicalizes_and_still_blocks_inner_links() {
+    let temp = tempdir().unwrap();
+    let data = temp.path().join("data");
+    let files = ResearchFiles::new(data.clone());
+    let library = capsio_core::library::LocalLibrary::new(data);
+    let real_parent = temp.path().join("real-drive");
+    let nested = real_parent.join("GraphNN");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(nested.join("notes.txt"), "ok").unwrap();
+    let alias_parent = temp.path().join("alias-drive");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let status = std::process::Command::new("cmd")
+            .args(["/d", "/c", "mklink", "/J"])
+            .arg(&alias_parent)
+            .arg(&real_parent)
+            .creation_flags(0x08000000)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&real_parent, &alias_parent).unwrap();
+
+    let via_alias = alias_parent.join("GraphNN");
+    let expected = nested.canonicalize().unwrap();
+    let resolved_project = files
+        .project_root("p-alias", Some(via_alias.to_str().unwrap()))
+        .unwrap();
+    assert_eq!(resolved_project, expected);
+    assert_eq!(files.read(&resolved_project, "notes.txt").unwrap().content, "ok");
+
+    library.mount("p-alias", &via_alias).unwrap();
+    assert_eq!(library.root("p-alias").unwrap().unwrap(), expected);
+
+    // Direct link itself is still rejected as a root.
+    assert!(library.mount("p-direct", &alias_parent).is_err());
+
+    #[cfg(windows)]
+    fs::remove_dir(&alias_parent).unwrap();
+}
