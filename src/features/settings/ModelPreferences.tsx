@@ -252,7 +252,6 @@ export function ModelPreferences({
     const verified =
       profile.verification?.model === profile.model ? profile.verification : undefined;
     const isChatGPT = profile.provider === 'chatgpt';
-    const nativeNonAgent = profile.provider === 'anthropic' || profile.provider === 'gemini';
     const chatTone = isChatGPT ? 'none' : verified ? (verified.chat ? 'ok' : 'bad') : 'none';
     const agentTone = isChatGPT
       ? 'ok'
@@ -260,9 +259,7 @@ export function ModelPreferences({
         ? verified.agent
           ? 'ok'
           : 'bad'
-        : nativeNonAgent
-          ? 'bad'
-          : 'none';
+        : 'none';
     const chatTitle = isChatGPT
       ? t('ChatGPT 订阅通过内置 Agent 使用')
       : verified
@@ -278,9 +275,7 @@ export function ModelPreferences({
           : translateError(
               verified.agentError || t('当前接口未通过 Agent 工具调用验证，仍可用于对话与翻译'),
             )
-        : nativeNonAgent
-          ? t('该原始协议仅支持对话与翻译；内置 Agent 需要 OpenAI Responses 兼容接口')
-          : t('尚未验证，点击「编辑」并保存可检测 Agent 兼容性');
+        : t('尚未验证，点击「编辑」并保存可检测 Agent 兼容性');
     return (
       <li key={profile.id} className="settings-models-row">
         <div className="settings-models-name">

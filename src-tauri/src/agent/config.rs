@@ -123,22 +123,16 @@ fn check_model(model: &str) -> Result<(), String> {
 }
 
 /// Check the connection with the same rules as model chat and return the
-/// Responses base URL the engine will use.
+/// upstream base URL the engine (or local bridge for Anthropic/Gemini) will use.
 pub fn prepare(connection: &Connection<'_>) -> Result<reqwest::Url, String> {
     match connection.provider {
-        // Both expose an OpenAI-shaped surface; anything else would need a
-        // translating proxy that this project does not ship.
-        "openai" | "ollama" => {}
+        // OpenAI/Ollama speak Responses directly; Anthropic/Gemini route through Capsio's
+        // per-session loopback Responses bridge (agent/bridge).
+        "openai" | "ollama" | "anthropic" | "gemini" => {}
         CHATGPT => {
             check_model(connection.model)?;
             return reqwest::Url::parse("https://chatgpt.com/backend-api/codex")
                 .map_err(|e| e.to_string());
-        }
-        "anthropic" | "gemini" => {
-            return Err(
-                "内置 Agent 引擎使用 OpenAI Responses 协议，暂不支持该服务商的原始协议。请选择 OpenAI 兼容的服务商。"
-                    .into(),
-            )
         }
         _ => return Err("未知的模型服务协议。".into()),
     }
@@ -256,22 +250,22 @@ mod tests {
     }
 
     #[test]
-    fn only_openai_shaped_protocols_are_accepted() {
+    fn supported_protocols_including_bridged_anthropic_and_gemini_are_accepted() {
         assert!(prepare(&connection("openai", "https://api.openai.com/v1", None)).is_ok());
         assert!(prepare(&connection("ollama", "http://127.0.0.1:11434", None)).is_ok());
-        // A different wire format would fail at request time, so it is refused up front.
         assert!(prepare(&connection(
             "anthropic",
             "https://api.anthropic.com/v1",
             None
         ))
-        .is_err());
+        .is_ok());
         assert!(prepare(&connection(
             "gemini",
             "https://generativelanguage.googleapis.com",
             None
         ))
-        .is_err());
+        .is_ok());
+        assert!(prepare(&connection("unknown", "https://example.com", None)).is_err());
     }
 
     #[test]

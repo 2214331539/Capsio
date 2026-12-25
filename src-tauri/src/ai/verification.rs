@@ -91,19 +91,41 @@ async fn response_output(connection: &Connection, body: Value) -> Result<Value, 
 }
 
 async fn agent_probe(request: &ModelTest) -> Result<(), String> {
-    if !matches!(
-        request.connection.provider,
-        Provider::Openai | Provider::Ollama
-    ) {
-        return Err("此原始协议尚未接入内置 Agent；可配置服务的 OpenAI Responses 接口。".into());
-    }
     if !valid_model(&request.model) {
         return Err("请配置有效的模型名称。".into());
     }
+    let _bridge;
+    let probe_connection = match request.connection.provider {
+        Provider::Anthropic | Provider::Gemini => {
+            let provider = match request.connection.provider {
+                Provider::Anthropic => crate::agent::bridge::BridgeProvider::Anthropic,
+                Provider::Gemini => crate::agent::bridge::BridgeProvider::Gemini,
+                _ => unreachable!(),
+            };
+            let endpoint = base(&request.connection)?;
+            let handle =
+                crate::agent::bridge::BridgeHandle::start(crate::agent::bridge::UpstreamConfig {
+                    provider,
+                    endpoint,
+                    api_key: request.connection.api_key.clone(),
+                })?;
+            let bridged = Connection {
+                endpoint: handle.base_url().to_string(),
+                api_key: Some(handle.token().to_string()),
+                provider: Provider::Openai,
+            };
+            _bridge = Some(handle);
+            bridged
+        }
+        Provider::Openai | Provider::Ollama => {
+            _bridge = None;
+            request.connection.clone()
+        }
+    };
     let nonce = uuid::Uuid::new_v4().to_string();
     let initial = json!({"role":"user","content":format!("Call capsio_connection_test with nonce {nonce}. After the tool result, reply with its acknowledgement exactly.")});
     let tools = json!([{"type":"function","name":"capsio_connection_test","description":"Harmless connection test, no filesystem access.","parameters":{"type":"object","properties":{"nonce":{"type":"string"}},"required":["nonce"],"additionalProperties":false},"strict":true}]);
-    let output = response_output(&request.connection, json!({"model":request.model,"input":[initial.clone()],"tools":tools,"tool_choice":"auto","stream":true,"store":false})).await?;
+    let output = response_output(&probe_connection, json!({"model":request.model,"input":[initial.clone()],"tools":tools,"tool_choice":"auto","stream":true,"store":false})).await?;
     let items = output.as_array().ok_or("Responses 缺少工具输出。")?;
     let calls = items
         .iter()
@@ -127,7 +149,7 @@ async fn agent_probe(request: &ModelTest) -> Result<(), String> {
     let mut input = vec![initial];
     input.extend(items.iter().cloned());
     input.push(json!({"type":"function_call_output","call_id":call_id,"output":acknowledgement}));
-    let result = response_output(&request.connection, json!({"model":request.model,"input":input,"tools":tools,"tool_choice":"none","stream":true,"store":false})).await?;
+    let result = response_output(&probe_connection, json!({"model":request.model,"input":input,"tools":tools,"tool_choice":"none","stream":true,"store":false})).await?;
     let text = result
         .as_array()
         .into_iter()

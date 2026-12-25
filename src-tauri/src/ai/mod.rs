@@ -190,13 +190,17 @@ pub(crate) fn responses_base(
     provider: &str,
     api_key: Option<&str>,
 ) -> Result<Url, String> {
-    if !matches!(provider, "openai" | "ollama") {
-        return Err("该协议尚未接入 Agent。".into());
-    }
+    let parsed_provider = match provider {
+        "openai" => Provider::Openai,
+        "ollama" => Provider::Openai,
+        "anthropic" => Provider::Anthropic,
+        "gemini" => Provider::Gemini,
+        _ => return Err("该协议尚未接入 Agent。".into()),
+    };
     let mut root = base(&Connection {
         endpoint: endpoint.into(),
         api_key: api_key.map(str::to_string),
-        provider: Provider::Openai,
+        provider: parsed_provider,
     })?;
     if provider == "ollama" {
         let path = root.path().trim_end_matches('/');

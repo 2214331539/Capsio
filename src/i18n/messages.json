@@ -4879,5 +4879,6 @@
   "立即登录": ["立即登录", "Sign in"],
   "注册账号": ["注册账号", "Sign up"],
   "收起服务器设置": ["收起服务器设置", "Hide server settings"],
-  "同步服务器": ["同步服务器", "Sync server"]
+  "同步服务器": ["同步服务器", "Sync server"],
+  "支持对话、翻译与内置 Agent（通过本地安全协议桥直连官方接口）。密钥只存在这台电脑上，不随项目同步。": ["支持对话、翻译与内置 Agent（通过本地安全协议桥直连官方接口）。密钥只存在这台电脑上，不随项目同步。", "Supports chat, translation, and built-in Agent via a local protocol bridge. Keys stay on this device and never sync."]
 }

@@ -238,6 +238,7 @@ fn real_codex_git_tool_waits_for_inline_approval_and_keeps_rejected_changes_unst
             host_events: vec![],
             scratch: None,
             ended_turns: vec![],
+            _bridge: None,
         });
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
         let mut completed = false;

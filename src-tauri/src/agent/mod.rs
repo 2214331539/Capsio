@@ -2,6 +2,7 @@
 //! Native tasks outlive panels. Slow I/O only runs on Tauri's blocking pool.
 pub(crate) mod account;
 pub(crate) mod attachments;
+pub(crate) mod bridge;
 use attachments::*;
 mod commands;
 pub use commands::*;
@@ -67,6 +68,8 @@ struct SessionEntry {
     scratch: Option<scratch::Scratch>,
     /// The last turns that ended, so a tool call arriving late never revives one.
     ended_turns: Vec<String>,
+    /// Per-session loopback OpenAI Responses bridge when running Anthropic or Gemini.
+    _bridge: Option<bridge::BridgeHandle>,
 }
 impl SessionEntry {
     fn collect(&mut self) -> Result<Vec<Value>, String> {
@@ -573,8 +576,33 @@ fn create_engine(
     conversation: &str,
     root: &std::path::Path,
     connection: &config::Connection<'_>,
-) -> Result<EngineSession, String> {
-    let mut args = config::arguments(connection)?;
+) -> Result<(EngineSession, Option<bridge::BridgeHandle>), String> {
+    let bridge_handle = if let Some(provider) = bridge::BridgeProvider::from_str(connection.provider)
+    {
+        let endpoint = config::prepare(connection)?;
+        Some(bridge::BridgeHandle::start(bridge::UpstreamConfig {
+            provider,
+            endpoint,
+            api_key: connection.api_key.map(str::to_string),
+        })?)
+    } else {
+        None
+    };
+    let effective = match bridge_handle.as_ref() {
+        Some(handle) => config::Connection {
+            endpoint: handle.base_url(),
+            model: connection.model,
+            provider: "openai",
+            api_key: Some(handle.token()),
+        },
+        None => config::Connection {
+            endpoint: connection.endpoint,
+            model: connection.model,
+            provider: connection.provider,
+            api_key: connection.api_key,
+        },
+    };
+    let mut args = config::arguments(&effective)?;
     args.extend(config::mcp_arguments(&mcp_servers(app)));
     if connection.provider == config::CHATGPT {
         account::share(
@@ -605,14 +633,15 @@ fn create_engine(
             json!({"projectId":project,"domain":domain_copy,"conversationId":conversation}),
         );
     });
-    EngineSession::start_with_events(
+    let session = EngineSession::start_with_events(
         &process::engine_path()?,
         &args.iter().map(String::as_str).collect::<Vec<_>>(),
         &codex_home(app, domain)?,
         root,
-        &config::environment(connection),
+        &config::environment(&effective),
         Some(sink),
-    )
+    )?;
+    Ok((session, bridge_handle))
 }
 struct ThreadPlan {
     method: &'static str,

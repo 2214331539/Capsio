@@ -66,7 +66,7 @@ describe('stores/models', () => {
     });
     expect(sources).toHaveLength(2);
     expect(sources[0].agentSupported).toBe(true);
-    expect(sources[1].agentSupported).toBe(false);
+    expect(sources[1].agentSupported).toBe(true);
     expect(modelPinKey('p-openai', 'gpt-5.2')).toBe('p-openai::gpt-5.2');
   });
 

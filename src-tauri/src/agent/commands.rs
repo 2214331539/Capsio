@@ -203,10 +203,10 @@ pub async fn agent_start_thread(
         *guard = None;
         // Shared SQLite/sandbox files must finish first-time initialization before
         // a second process opens this home. Task execution is outside this gate.
-        let mut session = {
+        let (mut session, bridge_handle) = {
             let gate = sandbox_gate(&app, domain)?;
             let _setup = gate.lock().map_err(|e| e.to_string())?;
-            let mut session = create_engine(
+            let (mut session, bridge_handle) = create_engine(
                 &app,
                 &project_id,
                 domain,
@@ -217,7 +217,7 @@ pub async fn agent_start_thread(
             if permission != PermissionMode::Full {
                 execution::prepare(&mut session, &root)?;
             }
-            session
+            (session, bridge_handle)
         };
         let earlier_instructions = record.as_ref().map(|r| r.instructions);
         let mut plan = thread_plan(&root, connection.model, domain, record);
@@ -311,6 +311,7 @@ pub async fn agent_start_thread(
             host_events: Vec::new(),
             scratch: None,
             ended_turns: Vec::new(),
+            _bridge: bridge_handle,
         });
         Ok(handle)
     })
@@ -661,7 +662,7 @@ pub async fn agent_windows_sandbox_setup(
         let root = resolve_root(&app, &app.state::<AppState>(), &project_id, domain)?;
         let gate = sandbox_gate(&app, domain)?;
         let _setup = gate.lock().map_err(|e| e.to_string())?;
-        let mut session = create_engine(
+        let (mut session, _bridge) = create_engine(
             &app,
             &project_id,
             domain,

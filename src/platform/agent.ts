@@ -100,13 +100,18 @@ export interface AgentConnection {
 }
 
 /**
- * Protocols the built-in engine can drive.
+ * Protocols the built-in Agent engine can drive.
  *
- * The engine speaks the OpenAI Responses wire format only, so Anthropic and
- * Gemini need a translating proxy before they can be used here. Exposing the
- * list lets the panel explain that instead of failing at request time.
+ * OpenAI, Ollama, and ChatGPT speak OpenAI Responses directly; Anthropic and
+ * Gemini route transparently through Capsio's per-session loopback bridge.
  */
-const ENGINE_PROTOCOLS: readonly AIProtocol[] = ['openai', 'ollama', 'chatgpt'];
+const ENGINE_PROTOCOLS: readonly AIProtocol[] = [
+  'openai',
+  'ollama',
+  'chatgpt',
+  'anthropic',
+  'gemini',
+];
 
 export const engineSupports = (protocol: AIProtocol) => ENGINE_PROTOCOLS.includes(protocol);
 

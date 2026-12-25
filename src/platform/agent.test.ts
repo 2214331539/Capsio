@@ -81,13 +81,12 @@ describe('agent approval handling', () => {
 });
 
 describe('engine protocol support', () => {
-  it('accepts only the protocols the engine can actually speak', () => {
+  it('accepts direct Responses protocols and locally bridged Anthropic/Gemini protocols', () => {
     expect(engineSupports('openai')).toBe(true);
     expect(engineSupports('ollama')).toBe(true);
-    // These use different wire formats and would fail at request time, so the
-    // panel must be able to refuse them up front.
-    expect(engineSupports('anthropic')).toBe(false);
-    expect(engineSupports('gemini')).toBe(false);
+    expect(engineSupports('chatgpt')).toBe(true);
+    expect(engineSupports('anthropic')).toBe(true);
+    expect(engineSupports('gemini')).toBe(true);
   });
 });
 

@@ -546,7 +546,7 @@ export function ModelConnectionForm({
                 ? t('标有“专业版可用”的模型需要个人专业版，选择时会显示开通方式。')
                 : value.provider === 'anthropic' || value.provider === 'gemini'
                   ? t(
-                      '该原始协议支持对话、划词与全文翻译；内置 Agent 需要 OpenAI Responses 协议（可通过 OpenRouter 或兼容网关接入）。密钥只存在这台电脑上，不随项目同步。',
+                      '支持对话、翻译与内置 Agent（通过本地安全协议桥直连官方接口）。密钥只存在这台电脑上，不随项目同步。',
                     )
                   : t(
                       '支持对话、翻译与文献总结；保存时会自动检测该接口是否支持内置 Agent 工具调用。密钥只存在这台电脑上，不随项目同步。',
