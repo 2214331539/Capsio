@@ -28,6 +28,7 @@ impl ChatState {
 pub enum ChatEvent {
     Ready,
     Delta { text: String },
+    Fallback { model: String },
 }
 #[derive(Serialize)]
 pub struct ChatResult {
@@ -159,36 +160,65 @@ fn delta(value: &Value, provider: Provider) -> Result<(String, bool), String> {
     Ok(result)
 }
 
+fn is_failover_status(status: u16) -> bool {
+    matches!(status, 429 | 500 | 502 | 503 | 504)
+}
+
+async fn open_stream_response(request: &AIRequest) -> Result<reqwest::Response, StreamError> {
+    let tiers = request_effort_tiers(
+        request.connection.provider,
+        &request.model,
+        request.disable_thinking,
+        request.fast,
+        request.reasoning_effort.as_deref(),
+    );
+    if tiers.len() == 1 && tiers[0].is_none() {
+        return send(completion_call(request, false, true)?).await;
+    }
+    let mut chosen = None;
+    for (idx, patch) in tiers.iter().enumerate() {
+        match send(completion_call_with_patch(
+            request,
+            false,
+            true,
+            patch.as_ref(),
+        )?)
+        .await
+        {
+            Ok(resp) => {
+                chosen = Some(resp);
+                break;
+            }
+            Err(err) if err.status == 400 && patch.is_some() && idx + 1 < tiers.len() => {
+                continue;
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    chosen.ok_or_else(|| StreamError::from("模型请求失败。"))
+}
+
 pub(crate) async fn complete_stream(
     request: &AIRequest,
     text: &mut String,
     channel: &Channel<ChatEvent>,
 ) -> Result<(), StreamError> {
-    let response = if request.disable_thinking {
-        let tiers = thinking_suppression_tiers(request.connection.provider, &request.model);
-        let mut chosen = None;
-        for (idx, patch) in tiers.iter().enumerate() {
-            match send(completion_call_with_patch(
-                request,
-                false,
-                true,
-                patch.as_ref(),
-            )?)
-            .await
-            {
-                Ok(resp) => {
-                    chosen = Some(resp);
-                    break;
-                }
-                Err(err) if err.status == 400 && patch.is_some() && idx + 1 < tiers.len() => {
-                    continue;
-                }
-                Err(err) => return Err(err),
+    let (response, active_provider) = match open_stream_response(request).await {
+        Ok(resp) => (resp, request.connection.provider),
+        Err(err) if is_failover_status(err.status) && text.is_empty() => {
+            if let Some(backup) = request.with_fallback() {
+                let _ = channel.send(ChatEvent::Fallback {
+                    model: backup.model.clone(),
+                });
+                (
+                    open_stream_response(&backup).await?,
+                    backup.connection.provider,
+                )
+            } else {
+                return Err(err);
             }
         }
-        chosen.ok_or_else(|| StreamError::from("模型请求失败。"))?
-    } else {
-        send(completion_call(request, false, true)?).await?
+        Err(err) => return Err(err),
     };
     let mut size = 0usize;
     let mut consume = |data: &str| -> Result<bool, String> {
@@ -200,7 +230,7 @@ pub(crate) async fn complete_stream(
             return Ok(true);
         }
         let value: Value = serde_json::from_str(data).map_err(|_| "服务返回无效的流式 JSON。")?;
-        let (chunk, done) = delta(&value, request.connection.provider)?;
+        let (chunk, done) = delta(&value, active_provider)?;
         if text.len() + chunk.len() > 1024 * 1024 {
             return Err("回答超过大小限制。".into());
         }
@@ -212,7 +242,7 @@ pub(crate) async fn complete_stream(
         }
         Ok(done)
     };
-    if matches!(request.connection.provider, Provider::Ollama) {
+    if matches!(active_provider, Provider::Ollama) {
         let bytes = bounded_bytes(response, 4 * 1024 * 1024);
         let reader = tokio_util::io::StreamReader::new(bytes);
         let mut lines = tokio::io::BufReader::new(reader).lines();
@@ -345,7 +375,7 @@ mod tests {
             (Provider::Openai, "text/event-stream", "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\ndata: {\"error\":{\"message\":\"secret\"}}\n\n", "partial", false),
         ] {
             let (endpoint, server) = super::super::tests::server_mime(vec![("200 OK", mime, body)]);
-            let request = AIRequest { max_tokens: None, temperature: None, disable_thinking: false, connection: Connection { endpoint, provider, api_key: Some("test-secret".into()) }, model: "test-model".into(), messages: vec![Message { role: Role::User, content: "test".into() }] };
+            let request = AIRequest { max_tokens: None, temperature: None, disable_thinking: false, reasoning_effort: None, fast: false, fallback: None, connection: Connection { endpoint, provider, api_key: Some("test-secret".into()) }, model: "test-model".into(), messages: vec![Message { role: Role::User, content: "test".into() }] };
             let mut text = String::new();
             let result = tauri::async_runtime::block_on(complete_stream(&request, &mut text, &Channel::new(|_| Ok(()))));
             assert_eq!(text, expected);
@@ -375,6 +405,9 @@ mod tests {
             max_tokens: None,
             temperature: None,
             disable_thinking: false,
+            reasoning_effort: None,
+            fast: false,
+            fallback: None,
             connection: Connection {
                 endpoint: format!("http://{}", listener.local_addr().unwrap()),
                 provider: Provider::Openai,
@@ -425,5 +458,96 @@ mod tests {
             let parsed: Value = serde_json::from_str(&event.data).unwrap();
             assert_eq!(parsed["text"], "中文");
         });
+    }
+
+    #[test]
+    fn stream_fails_over_to_backup_provider_on_503_but_not_on_401() {
+        let (primary_url, primary_srv) = super::super::tests::server_mime(vec![(
+            "503 Service Unavailable",
+            "application/json",
+            r#"{"error":"overloaded"}"#,
+        )]);
+        let (backup_url, backup_srv) = super::super::tests::server_mime(vec![(
+            "200 OK",
+            "text/event-stream",
+            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"from-backup\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n",
+        )]);
+        let request = AIRequest {
+            max_tokens: None,
+            temperature: None,
+            disable_thinking: false,
+            reasoning_effort: Some("high".into()),
+            fast: false,
+            fallback: Some(FallbackTarget {
+                connection: Connection {
+                    endpoint: backup_url,
+                    provider: Provider::Anthropic,
+                    api_key: Some("backup-key".into()),
+                },
+                model: "claude-sonnet-4".into(),
+            }),
+            connection: Connection {
+                endpoint: primary_url,
+                provider: Provider::Openai,
+                api_key: Some("primary-key".into()),
+            },
+            model: "gpt-5.2".into(),
+            messages: vec![Message {
+                role: Role::User,
+                content: "hello".into(),
+            }],
+        };
+        let mut text = String::new();
+        let events = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+        let seen = events.clone();
+        let channel = Channel::new(move |body| {
+            if let tauri::ipc::InvokeResponseBody::Json(raw) = body {
+                seen.lock().unwrap().push(raw);
+            }
+            Ok(())
+        });
+        tauri::async_runtime::block_on(complete_stream(&request, &mut text, &channel)).unwrap();
+        assert_eq!(text, "from-backup");
+        let primary_reqs = primary_srv.join().unwrap();
+        assert!(primary_reqs[0].contains("\"reasoning_effort\":\"high\""));
+        let backup_reqs = backup_srv.join().unwrap();
+        assert!(backup_reqs[0].contains("\"budget_tokens\":12288"));
+        assert!(events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|raw| raw.contains("\"type\":\"fallback\"") && raw.contains("claude-sonnet-4")));
+
+        // 401 authentication failure must NOT silently failover.
+        let (auth_fail_url, auth_srv) = super::super::tests::server_mime(vec![(
+            "401 Unauthorized",
+            "application/json",
+            r#"{"error":"bad key"}"#,
+        )]);
+        let auth_req = AIRequest {
+            connection: Connection {
+                endpoint: auth_fail_url,
+                provider: Provider::Openai,
+                api_key: Some("bad".into()),
+            },
+            fallback: Some(FallbackTarget {
+                connection: Connection {
+                    endpoint: "http://127.0.0.1:1".into(),
+                    provider: Provider::Openai,
+                    api_key: Some("unused".into()),
+                },
+                model: "unused".into(),
+            }),
+            ..request
+        };
+        let mut text2 = String::new();
+        let err = tauri::async_runtime::block_on(complete_stream(
+            &auth_req,
+            &mut text2,
+            &Channel::new(|_| Ok(())),
+        ))
+        .unwrap_err();
+        assert_eq!(err.status, 401);
+        auth_srv.join().unwrap();
     }
 }

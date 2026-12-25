@@ -3,12 +3,20 @@ import type { ShortcutSettings } from './shortcuts';
 export type Entity = { id: string; [key: string]: unknown };
 /** Wire protocols a model service can speak; `chatgpt` is a ChatGPT plan signed in to the Agent engine. */
 export type AIProtocol = 'ollama' | 'openai' | 'anthropic' | 'gemini' | 'chatgpt';
+export type ModelCatalogMeta = {
+  name?: string;
+  available?: boolean;
+  tier?: string;
+  multiplier?: string;
+};
 export type ModelSettings = {
   endpoint: string;
   model: string;
   provider: AIProtocol;
   serviceId?: string;
   modelCatalog?: string[];
+  modelMeta?: Record<string, ModelCatalogMeta>;
+  fallbackProfileId?: string;
   verification?: {
     model: string;
     checkedAt: string;
@@ -110,6 +118,7 @@ export type Workspace = {
     name: string;
     modelProfiles?: ModelProfile[];
     defaultModelProfileId?: string;
+    pinnedModels?: string[];
     translationModel?: ModelSettings;
     translationAutoMode?: TranslationAutoMode;
     model: {
@@ -118,6 +127,8 @@ export type Workspace = {
       provider?: AIProtocol;
       serviceId?: string;
       modelCatalog?: string[];
+      modelMeta?: Record<string, ModelCatalogMeta>;
+      fallbackProfileId?: string;
       recentModels?: string[];
       verification?: ModelSettings['verification'];
     };

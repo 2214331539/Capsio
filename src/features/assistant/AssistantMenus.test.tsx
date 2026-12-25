@@ -74,39 +74,83 @@ it('keeps a verification only with the model it was made for', () => {
   });
 });
 
-it('renders model configuration and thinking depth above the model list', () => {
-  const settings = {
-    endpoint: 'https://api.example.com/v1',
-    model: 'a',
+it('renders Orca-style search, provider rail, pinned models, 5-level effort slider and Fast toggle', () => {
+  const settingsA = {
+    endpoint: 'https://api.openai.com/v1',
+    model: 'gpt-5.2',
     provider: 'openai',
+    serviceId: 'openai',
+    modelMeta: { 'gpt-5.2': { name: 'GPT-5.2 · 2.0×', multiplier: '2.0×' } },
   } as ModelSource['settings'];
-  const source: ModelSource = { id: 'p1', label: 'Official', settings, models: ['a', 'b'] };
-  const other: ModelSource = { id: 'p2', label: 'ChatGPT', settings, models: ['c'] };
+  const settingsB = {
+    endpoint: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
+    provider: 'openai',
+    serviceId: 'deepseek',
+  } as ModelSource['settings'];
+  const source: ModelSource = {
+    id: 'p1',
+    label: 'OpenAI',
+    serviceId: 'openai',
+    settings: settingsA,
+    models: ['gpt-5.2', 'gpt-4.1'],
+  };
+  const other: ModelSource = {
+    id: 'p2',
+    label: 'DeepSeek',
+    serviceId: 'deepseek',
+    settings: settingsB,
+    models: ['deepseek-chat'],
+  };
+  const onEffort = vi.fn();
+  const onFast = vi.fn();
+  const onTogglePin = vi.fn();
+  const onChoose = vi.fn();
   render(
     <ModelMenu
       verification={undefined}
       sources={[source, other]}
       listed={source}
       currentSource="p1"
-      model="a"
+      model="gpt-5.2"
       disabled={false}
       showEffort
       effort="medium"
+      fast={false}
+      pinnedModels={['p1::gpt-4.1']}
       onBrowse={() => {}}
-      onChoose={() => {}}
-      onEffort={() => {}}
+      onChoose={onChoose}
+      onEffort={onEffort}
+      onFast={onFast}
+      onTogglePin={onTogglePin}
       onSettings={() => {}}
     />,
   );
-  const config = screen.getByRole('menuitem', { name: '配置其他模型' });
-  const effort = screen.getByRole('radiogroup', { name: '思考深度' });
+  // Search sits above model list, and effort slider sits at bottom.
+  const search = screen.getByRole('searchbox', { name: '搜索模型' });
   const sourcesGroup = screen.getByRole('radiogroup', { name: '模型来源' });
-  const firstModel = screen.getByRole('menuitemradio', { name: 'a' });
-  expect(config.compareDocumentPosition(effort) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(
-    effort.compareDocumentPosition(sourcesGroup) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-  expect(
-    sourcesGroup.compareDocumentPosition(firstModel) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
+  const effort = screen.getByRole('radiogroup', { name: '思考深度' });
+  const radios = screen.getAllByRole('menuitemradio');
+  // Pinned model ('gpt-4.1') sorts ahead of unpinned 'gpt-5.2'.
+  expect(radios[0].textContent).toContain('gpt-4.1');
+  expect(radios[1].textContent).toContain('GPT-5.2');
+  expect(radios[1].textContent).toContain('2.0×');
+  expect(search.compareDocumentPosition(sourcesGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(radios[0].compareDocumentPosition(effort) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+  // Cross-provider search finds models across all configured sources.
+  fireEvent.change(search, { target: { value: 'deepseek' } });
+  const match = screen.getByRole('menuitemradio', { name: /deepseek-chat/ });
+  fireEvent.click(match);
+  expect(onChoose).toHaveBeenLastCalledWith('p2', {
+    ...settingsB,
+    model: 'deepseek-chat',
+    verification: undefined,
+  });
+
+  // 5-level stepped effort slider exposes xhigh & minimal, plus Fast toggle.
+  fireEvent.click(screen.getByRole('radio', { name: '极高' }));
+  expect(onEffort).toHaveBeenLastCalledWith('xhigh');
+  fireEvent.click(screen.getByRole('button', { name: '极速模式' }));
+  expect(onFast).toHaveBeenLastCalledWith(true);
 });

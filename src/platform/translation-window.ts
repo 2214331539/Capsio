@@ -56,6 +56,7 @@ export type TranslationStatus = {
   enabled: boolean;
   running: boolean;
   hotkeyRunning: boolean;
+  installed?: boolean;
   settingsError: string | null;
 };
 export type TranslationAction =

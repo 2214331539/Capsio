@@ -8,14 +8,22 @@ import {
   Plus,
   Shield,
   Square,
+  Zap,
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type Ref, type MouseEvent } from 'react';
 import { Button, Textarea } from '../../components/primitives';
 import { Collapse, StateLabel } from '../../components/feedback';
 import { motion } from '../../platform/motion';
 import { attachmentNote, type ChatAttachment } from './model';
-import type { AgentSkill, AgentSkillRef, PermissionMode } from '../../platform/agent';
+import type {
+  AgentSkill,
+  AgentSkillRef,
+  PermissionMode,
+  ReasoningEffort,
+} from '../../platform/agent';
+import { effortLabel } from '../../stores/models';
 import { permissionName } from './permissions';
+import { ProviderIcon } from './ProviderIcon';
 import {
   bindingFor,
   eventToShortcut,
@@ -58,8 +66,14 @@ interface Props {
   canSteer?: boolean;
   onSteer?: () => void;
   model: string;
-  /** Where the model comes from (官方, ChatGPT, a service), shown before its name. */
+  /** Service identifier for the monochrome provider glyph beside the model name. */
+  serviceId?: string;
+  /** Where the model comes from (官方, ChatGPT, a service), shown as tooltip / fallback. */
   source?: string;
+  /** Active reasoning effort level shown concisely on the trigger button. */
+  effort?: ReasoningEffort;
+  /** Whether Fast mode (minimal/no thinking) is toggled on. */
+  fast?: boolean;
   endpoint: string;
   inputRef?: Ref<HTMLTextAreaElement>;
   onPromptChange: (value: string) => void;
@@ -98,7 +112,10 @@ export function AssistantComposer({
   canSteer: supportsSteer = false,
   onSteer,
   model,
+  serviceId,
   source,
+  effort,
+  fast = false,
   endpoint,
   inputRef,
   onPromptChange,
@@ -452,18 +469,29 @@ export function AssistantComposer({
           size="sm"
           className="sf-ai-model-control"
           type="button"
-          title={model ? endpoint : t('模型设置')}
+          title={model ? (source ? `${source} · ${endpoint}` : endpoint) : t('模型设置')}
           aria-label={t('选择模型')}
           aria-haspopup="menu"
           aria-expanded={modelMenuOpen}
           disabled={disabled || isBusy}
           onClick={onModelMenu}
         >
-          <span>
+          {model && serviceId ? (
+            <ProviderIcon serviceId={serviceId} size={13} className="sf-ai-model-trigger-icon" />
+          ) : null}
+          <span className="sf-ai-model-trigger-text">
             {model ? (
               <>
                 {source ? <span className="sf-ai-model-source-name">{source} · </span> : null}
                 {model}
+                {fast ? (
+                  <span className="sf-ai-model-trigger-effort">
+                    <Zap size={10} aria-hidden="true" />
+                    Fast
+                  </span>
+                ) : effort ? (
+                  <span className="sf-ai-model-trigger-effort">{effortLabel(effort)}</span>
+                ) : null}
               </>
             ) : (
               t('Select model')

@@ -81,6 +81,8 @@ export function AssistantPanel({
     provider: model?.provider ?? 'ollama',
     serviceId: model?.serviceId,
     modelCatalog: model?.modelCatalog,
+    modelMeta: model?.modelMeta,
+    fallbackProfileId: model?.fallbackProfileId,
     verification: model?.verification,
   };
   const profiles = data?.settings.modelProfiles ?? [];
@@ -223,9 +225,13 @@ export function AssistantPanel({
     settingsBusy,
     setBrowsing,
     currentSource,
+    currentServiceId,
     sources,
     listed,
     effort,
+    fast,
+    pinnedModels,
+    fallbackProfile,
     openSettings,
     startWithAccount,
     handleProfileChange,
@@ -233,6 +239,8 @@ export function AssistantPanel({
     reverifyConnection,
     chooseModel,
     chooseEffort,
+    chooseFast,
+    togglePin,
     deleteProfile,
   } = useAssistantModels({
     store,
@@ -240,31 +248,41 @@ export function AssistantPanel({
     credentials,
     scope,
     data,
-    defaultSettings,
-    defaultSelection,
-    profiles,
-    settings,
-    setSettings,
-    conversation,
-    savedConversation,
-    setConversation,
-    activeConversationId,
-    draftChats,
-    apiKey,
-    credentialsReady,
-    officialEndpoint,
-    recallKey,
-    keyCache,
-    savingKey,
-    setCredential,
-    safeError,
-    busyRef,
-    agentPending,
-    chatPending,
-    activeTask,
-    chatTask,
-    setMenu,
-    setError,
+    defaults: {
+      settings: defaultSettings,
+      selection: defaultSelection,
+      profiles,
+    },
+    session: {
+      settings,
+      setSettings,
+      conversation,
+      savedConversation,
+      setConversation,
+      activeConversationId,
+      draftChats,
+    },
+    auth: {
+      apiKey,
+      credentialsReady,
+      officialEndpoint,
+      recallKey,
+      keyCache,
+      savingKey,
+      setCredential,
+    },
+    runtime: {
+      busyRef,
+      agentPending,
+      chatPending,
+      activeTask,
+      chatTask,
+    },
+    ui: {
+      safeError,
+      setMenu,
+      setError,
+    },
   });
 
   const skillsAvailable =
@@ -378,6 +396,8 @@ export function AssistantPanel({
     settings,
     verification,
     apiKey,
+    fallbackProfile,
+    recallKey,
     credentialsReady,
     settingsBusy,
     agentConnection,
@@ -618,6 +638,7 @@ export function AssistantPanel({
       />
       <Menu
         anchor={menu && menu.kind !== 'sessions' ? menu.anchor : null}
+        className={menu?.kind === 'models' ? 'sf-menu-model-picker' : undefined}
         label={
           menu?.kind === 'models'
             ? t('选择模型')
@@ -641,14 +662,18 @@ export function AssistantPanel({
             currentSource={currentSource}
             model={settings.model}
             disabled={settingsBusy || busy}
-            showEffort={routesToAgent}
+            showEffort
             effort={effort}
+            fast={fast}
+            pinnedModels={pinnedModels}
             onBrowse={setBrowsing}
             onChoose={(source, value) => {
               setMenu(null);
               void chooseModel(source, value);
             }}
             onEffort={(value) => void chooseEffort(value)}
+            onFast={(value) => void chooseFast(value)}
+            onTogglePin={(sourceId, modelId) => void togglePin(sourceId, modelId)}
             onSettings={openSettings}
           />
         ) : (
@@ -876,6 +901,9 @@ export function AssistantPanel({
         }
         onSteer={() => void steerAgent()}
         model={settings.model}
+        serviceId={currentServiceId}
+        effort={effort}
+        fast={fast}
         source={
           sources.length > 1
             ? sources.find((source) => source.id === currentSource)?.label

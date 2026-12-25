@@ -8,9 +8,9 @@ import { fileURLToPath } from 'node:url';
 
 export const MAX_PROD_LINES = 1000;
 const ROOTS = ['src', 'src-tauri/src', 'crates', 'server/src'];
-const EXTENSIONS = /\.(?:ts|tsx|rs|mjs|js)$/;
+const EXTENSIONS = /\.(?:ts|tsx|rs|mjs|js|py)$/;
 const SKIP_PATH =
-  /(?:\.test\.|\.spec\.|__tests__|[\\/]generated[\\/]|[\\/]node_modules[\\/]|[\\/]target[\\/]|[\\/]testing[\\/]|[\\/]tests\.rs$)/;
+  /(?:\.test\.|\.spec\.|__tests__|[\\/]generated[\\/]|[\\/]node_modules[\\/]|[\\/]target[\\/]|[\\/]testing[\\/]|[\\/]tests\.rs$|[\\/]__pycache__[\\/]|(?:^|[\\/])test_[^\\/]+\.py$|_test\.py$)/;
 
 // Remaining legacy files over 1000 lines: ratcheted so they can only shrink.
 // Remove entries here as each file is refactored below MAX_PROD_LINES.

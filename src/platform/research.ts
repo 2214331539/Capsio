@@ -1,5 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { AIProtocol } from '../domain/workspace';
+import type { ReasoningEffort } from './agent';
 
 export interface ResearchFile {
   path: string;
@@ -35,10 +36,19 @@ export interface AIModel {
   name: string;
   /** False for an official model the plan does not include; listed so the user can upgrade. */
   available?: boolean;
+  multiplier?: string;
+  tier?: string;
+}
+export interface AIFallbackTarget extends AIConnection {
+  model: string;
 }
 export interface AIRequest extends AIConnection {
   model: string;
   messages: { role: 'system' | 'user' | 'assistant'; content: AIContent }[];
+  disableThinking?: boolean;
+  reasoningEffort?: ReasoningEffort;
+  fast?: boolean;
+  fallback?: AIFallbackTarget;
 }
 export interface ModelVerification {
   chat: boolean;
@@ -77,7 +87,11 @@ export interface ResearchBackend {
   listModels(request: AIConnection): Promise<AIModel[]>;
   testModel(request: AIConnection & { model: string }): Promise<void>;
   verifyModel?(request: AIConnection & { model: string }): Promise<ModelVerification>;
-  streamAI?(request: AIRequest, onDelta: (text: string) => void): ChatStream;
+  streamAI?(
+    request: AIRequest,
+    onDelta: (text: string) => void,
+    onFallback?: (model: string) => void,
+  ): ChatStream;
 }
 
 export type FileBackend = Pick<ResearchBackend, 'readFile' | 'writeFile'>;
@@ -106,16 +120,19 @@ export const nativeResearch: ResearchBackend = {
   listModels: (request) => invoke('research_list_models', { request }),
   testModel: (request) => invoke('research_test_model', { request }),
   verifyModel: (request) => invoke('research_verify_model', { request }),
-  streamAI: (request, onDelta) => {
+  streamAI: (request, onDelta, onFallback) => {
     const requestId = crypto.randomUUID();
     let registered!: () => void;
     const ready = new Promise<void>((resolve) => {
       registered = resolve;
     });
-    const channel = new Channel<{ type: 'ready' } | { type: 'delta'; text: string }>();
+    const channel = new Channel<
+      { type: 'ready' } | { type: 'delta'; text: string } | { type: 'fallback'; model: string }
+    >();
     channel.onmessage = (event) => {
       if (event.type === 'delta') onDelta(event.text);
-      else registered();
+      else if (event.type === 'fallback') onFallback?.(event.model);
+      else if (event.type === 'ready') registered();
     };
     const result = invoke<ChatResult>('research_chat_stream', { requestId, request, channel });
     return {

@@ -176,11 +176,18 @@ export class ChatRuntime {
         return;
       }
       if (this.backend.streamAI) {
-        task.stream = this.backend.streamAI(request, (text) => {
+        const onDelta = (text: string) => {
           if (!task.pending) return;
           task.text += text;
           this.schedule();
-        });
+        };
+        task.stream = request.fallback
+          ? this.backend.streamAI(request, onDelta, (fallbackModel) => {
+              if (!task.pending || !fallbackModel) return;
+              task.model = fallbackModel;
+              this.emit();
+            })
+          : this.backend.streamAI(request, onDelta);
         if (task.stopping) await task.stream.cancel();
         const result = await task.stream.result;
         task.text = result.text;

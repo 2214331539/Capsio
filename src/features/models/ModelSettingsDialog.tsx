@@ -6,6 +6,7 @@ import { t, translateError } from '../../i18n';
 import type { AIModel, ResearchBackend } from '../../platform/research';
 import type { AIProtocol, ModelProfile, ModelSettings as AISettings } from '../../domain/workspace';
 import { modelServices, serviceFor } from './providers';
+import { fallbackCandidates, metadataFromModels } from '../../stores/models';
 import { openUpgrade } from '../../stores/upgrade';
 import { ChatGPTAccount } from './ChatGPTAccount';
 import { chatgpt as nativeChatGPT, type ChatGPTBackend } from '../../platform/chatgpt';
@@ -79,7 +80,11 @@ export function ModelSettingsDialog({
         </nav>
       }
     >
-      <ModelConnectionForm {...form} note={t('保存后返回对话，聊天草稿会保留。')} />
+      <ModelConnectionForm
+        {...form}
+        fallbackOptions={fallbackCandidates(profiles, form.profileId)}
+        note={t('保存后返回对话，聊天草稿会保留。')}
+      />
     </Modal>
   );
 }
@@ -110,6 +115,8 @@ interface FormProps {
   services?: readonly string[];
   /** Hide the profile name input when configuring a single-purpose model (e.g. translation). */
   hideName?: boolean;
+  /** Other saved connections eligible as an automatic failover target on 429/5xx/timeout. */
+  fallbackOptions?: ModelProfile[];
 }
 
 /** Provider, endpoint, key and model of one connection; saving verifies chat and Agent. */
@@ -135,6 +142,7 @@ export function ModelConnectionForm({
   chatgpt = nativeChatGPT,
   services,
   hideName = false,
+  fallbackOptions = [],
 }: FormProps) {
   const service = serviceFor(value);
   const offered = services
@@ -315,12 +323,14 @@ export function ModelConnectionForm({
       };
       setCapability(verification);
       if (ticket !== generation.current) return;
+      const modelMeta = metadataFromModels(models);
       await onSave(
         {
           ...value,
           model: request.model,
           serviceId: service.id,
           modelCatalog: models.length ? models.map((m) => m.id) : [request.model],
+          ...(modelMeta ? { modelMeta } : {}),
           verification: backend.verifyModel && !account ? verification : undefined,
         },
         apiKey.trim(),
@@ -608,6 +618,27 @@ export function ModelConnectionForm({
                 </Dropdown>
               </label>
             )}
+            {!account && !official && !hideName && fallbackOptions.length > 0 ? (
+              <label className="sf-model-settings-row">
+                <span>{t('故障自动回退（可选）')}</span>
+                <Dropdown
+                  aria-label={t('故障自动回退（可选）')}
+                  value={value.fallbackProfileId ?? ''}
+                  disabled={disabled}
+                  onChange={(event) => {
+                    const fallbackProfileId = event.target.value || undefined;
+                    onChange({ ...value, fallbackProfileId });
+                  }}
+                >
+                  <option value="">{t('不启用自动回退')}</option>
+                  {fallbackOptions.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name} · {item.model}
+                    </option>
+                  ))}
+                </Dropdown>
+              </label>
+            ) : null}
           </div>
           {account ? null : (
             <p className="settings-note">{t('保存时验证聊天和 Agent，只发送测试内容。')}</p>

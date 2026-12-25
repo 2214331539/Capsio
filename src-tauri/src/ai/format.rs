@@ -124,101 +124,191 @@ pub(super) fn ollama_messages(messages: &[Message]) -> Vec<Value> {
         .collect()
 }
 
+/// Shared rule table (also loaded by Python `translator_thinking.py`) so Rust and Python
+/// never drift on thinking-suppression or reasoning-effort parameters across model families.
+pub(crate) const THINKING_RULES_JSON: &str = include_str!("thinking_rules.json");
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ThinkingRules {
+    openai: Vec<OpenAiRule>,
+    openai_fallback_suppress: Vec<Value>,
+    gemini: GeminiRules,
+    anthropic: AnthropicRules,
+    ollama: OllamaRules,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpenAiRule {
+    #[serde(rename = "match")]
+    matcher: String,
+    #[serde(default)]
+    values: Vec<String>,
+    #[serde(default)]
+    contains: String,
+    #[serde(default)]
+    not_contains: String,
+    #[serde(default)]
+    suppress: Vec<Value>,
+    #[serde(default)]
+    effort_style: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GeminiRules {
+    name_prefixes: Vec<String>,
+    suppress: Vec<Value>,
+    budgets: BTreeMap<String, u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AnthropicRules {
+    budgets: BTreeMap<String, u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OllamaRules {
+    name_prefixes: Vec<String>,
+    suppress: Vec<Value>,
+    enable: Vec<Value>,
+}
+
+fn thinking_rules() -> &'static ThinkingRules {
+    static RULES: std::sync::OnceLock<ThinkingRules> = std::sync::OnceLock::new();
+    RULES.get_or_init(|| {
+        serde_json::from_str(THINKING_RULES_JSON)
+            .expect("embedded thinking_rules.json must be valid")
+    })
+}
+
+fn match_openai_rule<'a>(rules: &'a ThinkingRules, name: &str, leaf: &str) -> Option<&'a OpenAiRule> {
+    rules.openai.iter().find(|rule| match rule.matcher.as_str() {
+        "leafPrefix" => rule.values.iter().any(|prefix| leaf.starts_with(prefix)),
+        "leafContainsAll" => !rule.values.is_empty() && rule.values.iter().all(|part| leaf.contains(part)),
+        "nameContains" => rule.values.iter().any(|part| name.contains(part)),
+        "nameContainsNot" => {
+            !rule.contains.is_empty()
+                && name.contains(&rule.contains)
+                && (rule.not_contains.is_empty() || !name.contains(&rule.not_contains))
+        }
+        "namePrefix" => rule.values.iter().any(|prefix| name.starts_with(prefix)),
+        _ => false,
+    })
+}
+
+fn with_fallback(patches: impl IntoIterator<Item = Value>) -> Vec<Option<Value>> {
+    let mut out: Vec<Option<Value>> = patches.into_iter().map(Some).collect();
+    out.push(None);
+    out
+}
+
 /// Ordered thinking/reasoning suppression patches (cheapest first, `None` fallback last)
-/// matching `translator_core.py` for one-shot tasks like selection translation and paper screening.
+/// shared with `translator_thinking.py` via `thinking_rules.json`.
 pub(super) fn thinking_suppression_tiers(provider: Provider, model: &str) -> Vec<Option<Value>> {
     let name = model.trim().to_ascii_lowercase();
     if name.is_empty() {
         return vec![None];
     }
     let leaf = name.rsplit('/').next().unwrap_or(&name);
+    let rules = thinking_rules();
     match provider {
-        Provider::Openai => {
-            if leaf.starts_with("gpt-5.1")
-                || leaf.starts_with("gpt-5.2")
-                || leaf.starts_with("gpt-5.3")
-                || leaf.starts_with("gpt-5.4")
-                || leaf.starts_with("gpt-6")
-                || leaf.starts_with("gemini-3")
-                || (leaf.contains("gemini-2.5") && leaf.contains("flash"))
-            {
-                vec![
-                    Some(json!({"reasoning_effort": "none"})),
-                    Some(json!({"reasoning_effort": "minimal"})),
-                    Some(json!({"reasoning_effort": "low"})),
-                    None,
-                ]
-            } else if leaf.starts_with("gpt-5") {
-                vec![
-                    Some(json!({"reasoning_effort": "minimal"})),
-                    Some(json!({"reasoning_effort": "low"})),
-                    None,
-                ]
-            } else if leaf.starts_with("o1")
-                || leaf.starts_with("o3")
-                || leaf.starts_with("o4")
-                || leaf.starts_with("gemini-2.5")
-            {
-                vec![Some(json!({"reasoning_effort": "low"})), None]
-            } else if leaf.starts_with("hy-mt")
-                || leaf.starts_with("gpt-4")
-                || leaf.starts_with("gpt-3.5")
-                || leaf.starts_with("claude")
-                || name.contains("deepseek-reasoner")
-                || leaf.starts_with("llama")
-                || leaf.starts_with("mistral")
-                || leaf.starts_with("mixtral")
-            {
-                vec![None]
-            } else if leaf.starts_with("qwen3") || leaf.starts_with("qwen-") {
-                vec![
-                    Some(json!({"enable_thinking": false})),
-                    Some(json!({"thinking": {"type": "disabled"}})),
-                    None,
-                ]
-            } else if (name.contains("deepseek") && !name.contains("reasoner"))
-                || leaf.starts_with("glm-")
-                || leaf.starts_with("doubao-")
-                || leaf.starts_with("hy4")
-                || leaf.starts_with("hunyuan")
-                || leaf.starts_with("kimi")
-                || leaf.starts_with("minimax")
-                || leaf.starts_with("mimo")
-                || leaf.starts_with("step-")
-                || leaf.starts_with("th-")
-                || name.starts_with("tokenhub/")
-            {
-                vec![
-                    Some(json!({"thinking": {"type": "disabled"}})),
-                    Some(json!({"enable_thinking": false})),
-                    None,
-                ]
-            } else {
-                // Unknown custom/proxy alias: safely probe thinking=disabled with 400 fallback.
-                vec![Some(json!({"thinking": {"type": "disabled"}})), None]
-            }
-        }
+        Provider::Openai => match match_openai_rule(rules, &name, leaf) {
+            Some(rule) => with_fallback(rule.suppress.iter().cloned()),
+            None => with_fallback(rules.openai_fallback_suppress.iter().cloned()),
+        },
         Provider::Gemini => {
-            if name.starts_with("gemini-2.5") || name.starts_with("gemini-3") {
-                vec![
-                    Some(json!({"generationConfig": {"thinkingConfig": {"thinkingBudget": 0}}})),
-                    None,
-                ]
+            if rules.gemini.name_prefixes.iter().any(|p| name.starts_with(p)) {
+                with_fallback(rules.gemini.suppress.iter().cloned())
             } else {
                 vec![None]
             }
         }
         Provider::Ollama => {
-            if name.starts_with("qwen3")
-                || name.starts_with("deepseek-r1")
-                || name.starts_with("qwq")
-            {
-                vec![Some(json!({"think": false})), None]
+            if rules.ollama.name_prefixes.iter().any(|p| name.starts_with(p)) {
+                with_fallback(rules.ollama.suppress.iter().cloned())
             } else {
                 vec![None]
             }
         }
         Provider::Anthropic => vec![None],
+    }
+}
+
+/// Ordered body patches honoring `disable_thinking`, `fast`, or an explicit `reasoning_effort`
+/// (`minimal` | `low` | `medium` | `high` | `xhigh`). Every non-empty list terminates with `None`
+/// so unsupported providers gracefully fall back on HTTP 400.
+pub(super) fn request_effort_tiers(
+    provider: Provider,
+    model: &str,
+    disable_thinking: bool,
+    fast: bool,
+    reasoning_effort: Option<&str>,
+) -> Vec<Option<Value>> {
+    let effort = reasoning_effort
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| !value.is_empty());
+    if disable_thinking || fast || matches!(effort.as_deref(), Some("none" | "minimal")) {
+        return thinking_suppression_tiers(provider, model);
+    }
+    let Some(level) = effort.as_deref() else {
+        return vec![None];
+    };
+    if !matches!(level, "low" | "medium" | "high" | "xhigh") {
+        return vec![None];
+    }
+    let name = model.trim().to_ascii_lowercase();
+    if name.is_empty() {
+        return vec![None];
+    }
+    let leaf = name.rsplit('/').next().unwrap_or(&name);
+    let rules = thinking_rules();
+    match provider {
+        Provider::Openai => match match_openai_rule(rules, &name, leaf).map(|r| r.effort_style.as_str()) {
+            Some("openaiReasoning") => {
+                if level == "xhigh" {
+                    with_fallback([
+                        json!({"reasoning_effort": "xhigh"}),
+                        json!({"reasoning_effort": "high"}),
+                    ])
+                } else {
+                    with_fallback([json!({"reasoning_effort": level})])
+                }
+            }
+            Some("qwenThinking") => with_fallback([json!({"enable_thinking": true})]),
+            Some("toggleThinking") if matches!(level, "high" | "xhigh") => {
+                with_fallback([json!({"thinking": {"type": "enabled"}})])
+            }
+            _ => vec![None],
+        },
+        Provider::Anthropic => match rules.anthropic.budgets.get(level).copied() {
+            Some(budget) => with_fallback([json!({
+                "thinking": { "type": "enabled", "budget_tokens": budget }
+            })]),
+            None => vec![None],
+        },
+        Provider::Gemini => {
+            if rules.gemini.name_prefixes.iter().any(|p| name.starts_with(p)) {
+                match rules.gemini.budgets.get(level).copied() {
+                    Some(budget) => with_fallback([json!({
+                        "generationConfig": { "thinkingConfig": { "thinkingBudget": budget } }
+                    })]),
+                    None => vec![None],
+                }
+            } else {
+                vec![None]
+            }
+        }
+        Provider::Ollama => {
+            if rules.ollama.name_prefixes.iter().any(|p| name.starts_with(p)) {
+                with_fallback(rules.ollama.enable.iter().cloned())
+            } else {
+                vec![None]
+            }
+        }
     }
 }
 
@@ -234,5 +324,44 @@ pub(super) fn merge_body_patch(target: &mut Value, patch: &Value) {
             }
             dst.insert(key.clone(), value.clone());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_thinking_rules_match_all_provider_families() {
+        let gpt5 = thinking_suppression_tiers(Provider::Openai, "gpt-5.3-codex");
+        assert_eq!(gpt5.len(), 4);
+        assert_eq!(gpt5[0], Some(json!({"reasoning_effort": "none"})));
+        assert_eq!(gpt5[3], None);
+
+        let deepseek = thinking_suppression_tiers(Provider::Openai, "deepseek-flash");
+        assert_eq!(deepseek[0], Some(json!({"thinking": {"type": "disabled"}})));
+        assert_eq!(deepseek[1], Some(json!({"enable_thinking": false})));
+        assert_eq!(deepseek[2], None);
+
+        let claude = thinking_suppression_tiers(Provider::Openai, "claude-3-7-sonnet");
+        assert_eq!(claude, vec![None]);
+
+        let gemini_high = request_effort_tiers(Provider::Gemini, "gemini-2.5-pro", false, false, Some("high"));
+        assert_eq!(
+            gemini_high[0],
+            Some(json!({"generationConfig": {"thinkingConfig": {"thinkingBudget": 12288}}}))
+        );
+        assert_eq!(gemini_high[1], None);
+
+        let anthropic_med =
+            request_effort_tiers(Provider::Anthropic, "claude-sonnet-4", false, false, Some("medium"));
+        assert_eq!(
+            anthropic_med[0],
+            Some(json!({"thinking": {"type": "enabled", "budget_tokens": 6144}}))
+        );
+
+        let fast_override =
+            request_effort_tiers(Provider::Openai, "gpt-5.2", false, true, Some("high"));
+        assert_eq!(fast_override[0], Some(json!({"reasoning_effort": "none"})));
     }
 }

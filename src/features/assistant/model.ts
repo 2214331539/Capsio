@@ -44,7 +44,12 @@ export type Conversation = Entity & {
   context: ContextSnapshot[];
   /** Shared by the native Yita question window and this sidebar. */
   translationContext?: { source: string; translation: string; explanation: string };
-  modelSelection?: { profileId: string; settings: ModelSettings; effort?: ReasoningEffort };
+  modelSelection?: {
+    profileId: string;
+    settings: ModelSettings;
+    effort?: ReasoningEffort;
+    fast?: boolean;
+  };
   chatRun?: {
     status: 'running' | 'completed' | 'interrupted' | 'failed';
     model: string;

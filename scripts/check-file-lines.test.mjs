@@ -29,6 +29,8 @@ test('checkWorkspaceFileLines flags oversized files and enforces grandfathered r
     writeFileSync(join(dir, 'src', 'ok.ts'), 'const x = 1;\n'.repeat(10));
     writeFileSync(join(dir, 'src', 'ok.test.ts'), 'const x = 1;\n'.repeat(200));
     writeFileSync(join(dir, 'src', 'big.ts'), 'const x = 1;\n'.repeat(25));
+    writeFileSync(join(dir, 'src-tauri', 'src', 'big_runner.py'), 'x = 1\n'.repeat(25));
+    writeFileSync(join(dir, 'src-tauri', 'src', 'test_runner.py'), 'x = 1\n'.repeat(200));
     writeFileSync(join(dir, 'server', 'src', 'legacy.mjs'), 'const y = 2;\n'.repeat(28));
 
     const res = checkWorkspaceFileLines(dir, {
@@ -37,6 +39,7 @@ test('checkWorkspaceFileLines flags oversized files and enforces grandfathered r
     });
     assert.deepEqual(res.violations.map((v) => v.file).sort(), [
       'server/src/legacy.mjs',
+      'src-tauri/src/big_runner.py',
       'src/big.ts',
     ]);
   } finally {

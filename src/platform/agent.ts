@@ -10,7 +10,7 @@ import type { AIProtocol } from '../domain/workspace';
 export type AgentDomain = 'literature' | 'code' | 'inbox';
 export type PermissionMode = 'readonly' | 'ask' | 'auto' | 'full';
 /** How hard the model thinks before answering, as the engine names it; unset is the model's default. */
-export type ReasoningEffort = 'low' | 'medium' | 'high';
+export type ReasoningEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
 /** Where a turn is sent from; the native side turns it into the folder the turn works in. */
 export type TurnPlace = {
   page: WorkspaceId;

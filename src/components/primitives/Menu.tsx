@@ -15,12 +15,14 @@ export type MenuAnchor = {
 export function Menu({
   anchor,
   label,
+  className,
   children,
   onClose,
   nested = false,
 }: {
   anchor: MenuAnchor | null;
   label: string;
+  className?: string;
   children: ReactNode;
   onClose(): void;
   /** Opened from inside another menu (a right-click on one of its items): using it keeps that menu open. */
@@ -80,6 +82,7 @@ export function Menu({
     };
     position();
     (
+      menu.querySelector<HTMLElement>('[data-autofocus]:not(:disabled)') ??
       menu.querySelector<HTMLButtonElement>('button[role^="menuitem"]:not(:disabled)') ??
       menu.querySelector<HTMLButtonElement>('button:not([tabindex="-1"]):not(:disabled)')
     )?.focus({ preventScroll: true });
@@ -181,7 +184,7 @@ export function Menu({
   return createPortal(
     <div
       ref={ref}
-      className="sf-menu sf-popover"
+      className={className ? `sf-menu sf-popover ${className}` : 'sf-menu sf-popover'}
       role="menu"
       aria-label={label}
       data-state={anchor ? 'open' : 'closed'}
@@ -214,14 +217,31 @@ export function Menu({
         const item = (event.target as HTMLElement).closest<HTMLButtonElement>(
           'button[role^="menuitem"]',
         );
-        if (!item || item.disabled) return;
+        if (!item || item.disabled || item.dataset.keepMenuOpen === 'true') return;
         // Focus goes back to the trigger unless the item moved it on, to a dialog it opened.
         const active = document.activeElement;
         if (!active || active === document.body || ref.current?.contains(active)) restore();
         close.current();
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Escape' || event.key === 'Tab') {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          restore();
+          close.current();
+          return;
+        }
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
+          if (event.key === 'Tab') {
+            event.preventDefault();
+            event.stopPropagation();
+            restore();
+            close.current();
+          }
+          return;
+        }
+        if (event.key === 'Tab') {
           event.preventDefault();
           event.stopPropagation();
           restore();

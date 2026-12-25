@@ -77,11 +77,16 @@ fn is_running<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
     })
 }
 
-fn disabled_status() -> Value {
+pub fn is_installed<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    executable(app).is_ok()
+}
+
+fn disabled_status(installed: bool) -> Value {
     json!({
         "enabled": false,
         "running": false,
         "hotkeyRunning": false,
+        "installed": installed,
         "settingsError": Value::Null,
     })
 }
@@ -440,15 +445,20 @@ pub async fn command<R: tauri::Runtime>(
 ) -> Result<Value, String> {
     match action["type"].as_str() {
         Some("status") if !is_running(app) && !is_selection_enabled(app) => {
-            let status = disabled_status();
+            let status = disabled_status(is_installed(app));
             crate::platform::tray::update(app, &status);
             return Ok(status);
         }
         Some("appearance") if !is_running(app) => {
-            return Ok(disabled_status());
+            return Ok(disabled_status(is_installed(app)));
         }
         Some("enabled") => {
             let want = action["enabled"].as_bool().ok_or("缺少划词开关状态。")?;
+            if want && !is_installed(app) {
+                return Err(
+                    "全局划词组件尚未安装，请在「设置 → 翻译」中点击按需下载并启用。".into(),
+                );
+            }
             let dir = translation_data_dir(app)?;
             write_selection_enabled_at(&dir, want)?;
             if !want {
@@ -456,17 +466,25 @@ pub async fn command<R: tauri::Runtime>(
                     let _ = send(app, action).await;
                     stop(app);
                 }
-                let status = disabled_status();
+                let status = disabled_status(is_installed(app));
                 crate::platform::tray::update(app, &status);
                 return Ok(status);
             }
             ensure_started(app).await?;
-            return send(app, action).await;
+            let mut reply = send(app, action).await?;
+            if let Some(obj) = reply.as_object_mut() {
+                obj.insert("installed".into(), Value::Bool(true));
+            }
+            return Ok(reply);
         }
         _ => {}
     }
     ensure_started(app).await?;
-    send(app, action).await
+    let mut reply = send(app, action).await?;
+    if let Some(obj) = reply.as_object_mut() {
+        obj.insert("installed".into(), Value::Bool(true));
+    }
+    Ok(reply)
 }
 
 pub fn stop<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {

@@ -4580,5 +4580,32 @@
   "默认关闭。Capsio 阅读器内已内置划词快译；如需在浏览器或其他应用中选中文字自动翻译，可在此开启全局划词。": [
     "默认关闭。Capsio 阅读器内已内置划词快译；如需在浏览器或其他应用中选中文字自动翻译，可在此开启全局划词。",
     "Off by default. Capsio's PDF reader already includes built-in quick translation; enable this only if you also want automatic selection translation across other apps."
-  ]
+  ],
+  "极低": ["极低", "Minimal"],
+  "极高": ["极高", "Max"],
+  "搜索模型": ["搜索模型", "Search models"],
+  "搜索所有模型…": ["搜索所有模型…", "Search all models…"],
+  "仅问答": ["仅问答", "Chat only"],
+  "未找到匹配的模型": ["未找到匹配的模型", "No matching models"],
+  "专业版可用": ["专业版可用", "Pro plan"],
+  "取消置顶": ["取消置顶", "Unpin"],
+  "置顶常用": ["置顶常用", "Pin favorite"],
+  "Agent 连接验证未通过，当前将使用快速问答": ["Agent 连接验证未通过，当前将使用快速问答", "Agent verification failed; quick chat will be used"],
+  "极速": ["极速", "Fast"],
+  "极速模式": ["极速模式", "Fast mode"],
+  "极速模式：关闭或最小化思考过程以加快响应": ["极速模式：关闭或最小化思考过程以加快响应", "Fast mode: disable or minimize thinking for faster responses"],
+  "请等待当前回答完成后再切换模型。": ["请等待当前回答完成后再切换模型。", "Wait for the current response to finish before switching models."],
+  "保存常用模型失败": ["保存常用模型失败", "Failed to save pinned model"],
+  "故障自动回退（可选）": ["故障自动回退（可选）", "Automatic failover (optional)"],
+  "不启用自动回退": ["不启用自动回退", "No automatic failover"],
+  "按需": ["按需", "On demand"],
+  "按需下载，默认未安装": ["按需下载，默认未安装", "On-demand download (not installed by default)"],
+  "正在解压安装…": ["正在解压安装…", "Extracting and installing…"],
+  "组件安装完成，正在启动…": ["组件安装完成，正在启动…", "Component installed, starting…"],
+  "组件下载失败": ["组件下载失败", "Component download failed"],
+  "正在下载划词组件 {pct}%": ["正在下载划词组件 {pct}%", "Downloading selection translator {pct}%"],
+  "正在下载划词组件…": ["正在下载划词组件…", "Downloading selection translator…"],
+  "全局划词组件尚未下载": ["全局划词组件尚未下载", "System-wide selection translator not downloaded"],
+  "为缩小安装包体积，系统级划词组件改为按需从云端下载（约 110 MB），不影响阅读器内划词快译。": ["为缩小安装包体积，系统级划词组件改为按需从云端下载（约 110 MB），不影响阅读器内划词快译。", "To keep the installer lean, the system-wide translator (~110 MB) downloads on demand. Built-in PDF quick translation always works."],
+  "下载并启用划词": ["下载并启用划词", "Download & enable"]
 }

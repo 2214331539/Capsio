@@ -17,6 +17,7 @@ export type RuntimeItemStatus = {
   remoteSizeBytes: number | null;
   updateAvailable: boolean;
   missing: boolean;
+  optional?: boolean;
 };
 
 export type RuntimesReport = {

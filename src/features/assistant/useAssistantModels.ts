@@ -6,6 +6,11 @@ import type { ReasoningEffort } from '../../platform/agent';
 import { collaboration } from '../../platform/collaboration';
 import { credentialSlot, type CredentialBackend } from '../../platform/credentials';
 import type { ResearchBackend } from '../../platform/research';
+import {
+  buildModelSources,
+  resolveFallbackProfile,
+  togglePinnedModel,
+} from '../../stores/models';
 import type { WorkspaceStore } from '../../stores/workspace';
 import {
   applyConnection,
@@ -20,9 +25,52 @@ import type { ChatTask } from './chat-runtime';
 import { persistConversation, type AISettings, type Conversation } from './model';
 import { openAccountSettings } from './OfficialModelNotice';
 
+export interface AssistantModelsInput {
+  store: WorkspaceStore;
+  backend: ResearchBackend;
+  credentials: CredentialBackend;
+  scope: string;
+  data: Workspace | null;
+  defaults: {
+    settings: AISettings;
+    selection: { profileId: string; settings: AISettings };
+    profiles: ModelProfile[];
+  };
+  session: {
+    settings: AISettings;
+    setSettings: Dispatch<SetStateAction<AISettings>>;
+    conversation: Conversation;
+    savedConversation: unknown;
+    setConversation: Dispatch<SetStateAction<Conversation>>;
+    activeConversationId: RefObject<string>;
+    draftChats: RefObject<Map<string, Conversation>>;
+  };
+  auth: {
+    apiKey: string;
+    credentialsReady: boolean;
+    officialEndpoint: string;
+    recallKey(provider: AIProtocol, endpoint: string, serviceId?: string): Promise<string>;
+    keyCache: RefObject<Map<string, string>>;
+    savingKey: RefObject<boolean>;
+    setCredential: Dispatch<SetStateAction<{ slot: string; key: string; stored: boolean }>>;
+  };
+  runtime: {
+    busyRef: RefObject<boolean>;
+    agentPending: boolean;
+    chatPending: boolean;
+    activeTask: AgentTask | undefined;
+    chatTask: ChatTask | undefined;
+  };
+  ui: {
+    safeError(reason: unknown): string;
+    setMenu: Dispatch<SetStateAction<AssistantMenu | null>>;
+    setError: Dispatch<SetStateAction<string>>;
+  };
+}
+
 /**
- * Owns model selection, saved profiles, reasoning effort, verification re-checks,
- * and the assistant's model configuration dialog state.
+ * Owns model selection, saved profiles, reasoning effort, Fast mode, pinned favorites,
+ * failover resolution, verification re-checks, and the assistant's model configuration dialog.
  */
 export function useAssistantModels({
   store,
@@ -30,63 +78,34 @@ export function useAssistantModels({
   credentials,
   scope,
   data,
-  defaultSettings,
-  defaultSelection,
-  profiles,
-  settings,
-  setSettings,
-  conversation,
-  savedConversation,
-  setConversation,
-  activeConversationId,
-  draftChats,
-  apiKey,
-  credentialsReady,
-  officialEndpoint,
-  recallKey,
-  keyCache,
-  savingKey,
-  setCredential,
-  safeError,
-  busyRef,
-  agentPending,
-  chatPending,
-  activeTask,
-  chatTask,
-  setMenu,
-  setError,
-}: {
-  store: WorkspaceStore;
-  backend: ResearchBackend;
-  credentials: CredentialBackend;
-  scope: string;
-  data: Workspace | null;
-  defaultSettings: AISettings;
-  defaultSelection: { profileId: string; settings: AISettings };
-  profiles: ModelProfile[];
-  settings: AISettings;
-  setSettings: Dispatch<SetStateAction<AISettings>>;
-  conversation: Conversation;
-  savedConversation: unknown;
-  setConversation: Dispatch<SetStateAction<Conversation>>;
-  activeConversationId: RefObject<string>;
-  draftChats: RefObject<Map<string, Conversation>>;
-  apiKey: string;
-  credentialsReady: boolean;
-  officialEndpoint: string;
-  recallKey(provider: AIProtocol, endpoint: string, serviceId?: string): Promise<string>;
-  keyCache: RefObject<Map<string, string>>;
-  savingKey: RefObject<boolean>;
-  setCredential: Dispatch<SetStateAction<{ slot: string; key: string; stored: boolean }>>;
-  safeError(reason: unknown): string;
-  busyRef: RefObject<boolean>;
-  agentPending: boolean;
-  chatPending: boolean;
-  activeTask: AgentTask | undefined;
-  chatTask: ChatTask | undefined;
-  setMenu: Dispatch<SetStateAction<AssistantMenu | null>>;
-  setError: Dispatch<SetStateAction<string>>;
-}) {
+  defaults,
+  session,
+  auth,
+  runtime,
+  ui,
+}: AssistantModelsInput) {
+  const { settings: defaultSettings, selection: defaultSelection, profiles } = defaults;
+  const {
+    settings,
+    setSettings,
+    conversation,
+    savedConversation,
+    setConversation,
+    activeConversationId,
+    draftChats,
+  } = session;
+  const {
+    apiKey,
+    credentialsReady,
+    officialEndpoint,
+    recallKey,
+    keyCache,
+    savingKey,
+    setCredential,
+  } = auth;
+  const { busyRef, agentPending, chatPending, activeTask, chatTask } = runtime;
+  const { safeError, setMenu, setError } = ui;
+
   const model = data?.settings.model;
   const verification =
     settings.verification?.model === settings.model &&
@@ -113,58 +132,31 @@ export function useAssistantModels({
   const recentModels = Array.isArray(model?.recentModels)
     ? model.recentModels.filter((value): value is string => typeof value === 'string').slice(0, 12)
     : [];
-  const models = [
+  const currentModels = [
     ...new Set([
       settings.model,
       ...(settings.modelCatalog ?? (model?.endpoint === settings.endpoint ? recentModels : [])),
     ]),
   ].filter(Boolean);
 
-  // Where models come from: the official models, a ChatGPT account, or one of the user's own
-  // services. The model menu lists one source at a time, so it is always clear which one a
-  // conversation uses.
-  const sourceLabel = (value: AISettings & { name?: string }) => {
-    const service = serviceFor(value);
-    if (service.id === 'capsio') return t('官方');
-    if (service.id === 'chatgpt') return 'ChatGPT';
-    return value.name || t(service.name);
-  };
   const currentSource = conversation.modelSelection?.profileId ?? 'legacy';
-  const sources = [
-    // The workspace default when it is not a saved connection (settings from before them).
-    ...(defaultSelection.profileId === 'legacy' &&
-    currentSource !== 'legacy' &&
-    defaultSettings.model
-      ? [
-          {
-            id: 'legacy',
-            label: sourceLabel(defaultSettings),
-            settings: defaultSettings,
-            models: [
-              ...new Set([
-                defaultSettings.model,
-                ...(defaultSettings.modelCatalog ?? recentModels),
-              ]),
-            ].filter(Boolean),
-          },
-        ]
-      : []),
-    ...(profiles.some((profile) => profile.id === currentSource)
-      ? []
-      : [{ id: currentSource, label: sourceLabel(settings), settings, models }]),
-    ...profiles.map((profile) =>
-      profile.id === currentSource
-        ? { id: profile.id, label: sourceLabel(profile), settings, models }
-        : {
-            id: profile.id,
-            label: sourceLabel(profile),
-            settings: profile as AISettings,
-            models: [...new Set([profile.model, ...(profile.modelCatalog ?? [])])].filter(Boolean),
-          },
-    ),
-  ];
+  const currentServiceId = serviceFor(settings).id;
+  const sources = buildModelSources({
+    data,
+    defaultSettings,
+    defaultProfileId: defaultSelection.profileId,
+    profiles,
+    currentSource,
+    settings,
+    currentModels,
+  });
   const listed = sources.find((source) => source.id === (browsing ?? currentSource)) ?? sources[0];
   const effort = conversation.modelSelection?.effort;
+  const fast = !!conversation.modelSelection?.fast;
+  const pinnedModels = Array.isArray(data?.settings.pinnedModels)
+    ? data.settings.pinnedModels.filter((item): item is string => typeof item === 'string')
+    : [];
+  const fallbackProfile = resolveFallbackProfile(profiles, settings, currentSource);
 
   function openSettings() {
     ++profileRecall.current;
@@ -209,39 +201,52 @@ export function useAssistantModels({
 
   async function handleProfileChange(profile: ModelProfile | null) {
     const ticket = ++profileRecall.current;
-    const next = profile ?? { ...defaultSettings, model: '', modelCatalog: undefined };
-    setEditingProfileId(profile?.id ?? crypto.randomUUID());
-    setProfileName(profile?.name ?? t('新连接'));
-    setSettingsDraft(next);
-    setDraftKey('');
-    try {
-      const stored = await recallKey(next.provider, next.endpoint, next.serviceId);
-      if (ticket === profileRecall.current) setDraftKey(stored);
-    } catch (reason) {
-      if (ticket === profileRecall.current) setSettingsError(safeError(reason));
+    if (!profile) {
+      setEditingProfileId(crypto.randomUUID());
+      setProfileName(t('新连接'));
+      setSettingsDraft({
+        provider: 'openai',
+        serviceId: 'openai',
+        endpoint: 'https://api.openai.com/v1',
+        model: '',
+      });
+      setDraftKey('');
+      setSettingsError('');
+      return;
     }
+    const nextSettings: AISettings = {
+      endpoint: profile.endpoint,
+      model: profile.model,
+      provider: profile.provider,
+      serviceId: profile.serviceId,
+      modelCatalog: profile.modelCatalog,
+      modelMeta: profile.modelMeta,
+      fallbackProfileId: profile.fallbackProfileId,
+      verification: profile.verification,
+    };
+    setEditingProfileId(profile.id);
+    setProfileName(profile.name);
+    setSettingsDraft(nextSettings);
+    setDraftKey('');
+    setSettingsError('');
+    const recalled = await recallKey(
+      profile.provider,
+      profile.endpoint,
+      profile.serviceId,
+    ).catch(() => '');
+    if (ticket === profileRecall.current) setDraftKey(recalled);
   }
 
-  async function saveSettings(value = settingsDraft, keyValue = draftKey) {
-    if (
-      settingsBusy ||
-      busyRef.current ||
-      agentPending ||
-      chatPending ||
-      activeTask?.saving ||
-      chatTask?.saving
-    )
-      return;
-    value = { ...value, endpoint: value.endpoint.trim(), model: value.model.trim() };
-    if (!value.endpoint || !value.model) {
-      setSettingsError(t('请先填写模型名称与服务地址。'));
+  async function saveSettings(value: AISettings, keyValue: string) {
+    if (busyRef.current || agentPending || chatPending) {
+      setSettingsError(t('请等待当前回答完成后再切换模型。'));
       return;
     }
-    setSettingsBusy(true);
     const profile = connectionProfile(value, editingProfileId, profileName);
+    setSettingsBusy(true);
+    setSettingsError('');
+    savingKey.current = true;
     try {
-      // This panel records the key itself below; only the other panels need the event.
-      savingKey.current = true;
       await storeConnectionKey(value, keyValue, credentials);
     } catch (reason) {
       setSettingsBusy(false);
@@ -255,19 +260,27 @@ export function useAssistantModels({
       const chat = workspace.sessions.find(
         (item) => item.id === conversation.id && item.project === scope,
       );
-      if (chat) chat.modelSelection = { profileId: profile.id, settings: value };
+      if (chat) {
+        chat.modelSelection = {
+          ...(chat.modelSelection as Conversation['modelSelection']),
+          profileId: profile.id,
+          settings: value,
+        };
+      }
     });
     setSettingsBusy(false);
     if (result) {
       const stored = keyValue.trim();
       const slot = credentialSlot(value.provider, value.endpoint);
-      // Remember before the effect above runs, so the panel cannot restore the
-      // previous key for this endpoint.
       keyCache.current.set(slot, stored);
       setSettings(value);
       setConversation((chat) => ({
         ...chat,
-        modelSelection: { profileId: profile.id, settings: value },
+        modelSelection: {
+          ...chat.modelSelection,
+          profileId: profile.id,
+          settings: value,
+        },
       }));
       setCredential({ slot, key: stored, stored: !!stored });
       setShowSettings(false);
@@ -335,49 +348,60 @@ export function useAssistantModels({
     }
   }
 
-  async function chooseModel(profileId: string, value: AISettings) {
+  async function persistSelection(
+    mutate: (
+      current: NonNullable<Conversation['modelSelection']>,
+    ) => NonNullable<Conversation['modelSelection']>,
+    nextSettings?: AISettings,
+  ) {
     if (agentPending || chatPending || settingsBusy || activeTask?.saving || chatTask?.saving)
       return;
-    const next = {
+    const base = conversation.modelSelection ?? {
+      profileId: currentSource,
+      settings: structuredClone(settings),
+    };
+    const next: Conversation = {
       ...conversation,
-      modelSelection: {
-        profileId,
-        settings: structuredClone(value),
-        ...(conversation.modelSelection?.effort
-          ? { effort: conversation.modelSelection.effort }
-          : {}),
-      },
+      modelSelection: mutate(base),
     };
     if (savedConversation && !(await persistConversation(store, next))) {
       if (activeConversationId.current === next.id)
         setError(store.getState().error ?? t('模型配置保存失败'));
       return;
     }
-    // The user may have opened another conversation while this one was saved.
     if (activeConversationId.current !== next.id) return;
     setConversation(next);
-    setSettings(value);
+    if (nextSettings) setSettings(nextSettings);
+  }
+
+  async function chooseModel(profileId: string, value: AISettings) {
+    await persistSelection(
+      (base) => ({
+        profileId,
+        settings: structuredClone(value),
+        ...(base.effort ? { effort: base.effort } : {}),
+        ...(base.fast ? { fast: true } : {}),
+      }),
+      value,
+    );
   }
 
   /** How hard the model thinks in this conversation; undefined is the model's default. */
   async function chooseEffort(value: ReasoningEffort | undefined) {
-    if (agentPending || chatPending || settingsBusy || activeTask?.saving || chatTask?.saving)
-      return;
-    const { effort: _previous, ...selection } = conversation.modelSelection ?? {
-      profileId: currentSource,
-      settings: structuredClone(settings),
-    };
-    const next = {
-      ...conversation,
-      modelSelection: value ? { ...selection, effort: value } : selection,
-    };
-    if (savedConversation && !(await persistConversation(store, next))) {
-      if (activeConversationId.current === next.id)
-        setError(store.getState().error ?? t('模型配置保存失败'));
-      return;
+    await persistSelection(({ effort: _previous, ...base }) =>
+      value ? { ...base, effort: value } : base,
+    );
+  }
+
+  /** Toggles Fast mode (suppress/minimize thinking) while preserving the user's effort slider level. */
+  async function chooseFast(value: boolean) {
+    await persistSelection(({ fast: _previous, ...base }) => (value ? { ...base, fast: true } : base));
+  }
+
+  async function togglePin(sourceId: string, modelId: string) {
+    if (!(await togglePinnedModel(store, sourceId, modelId))) {
+      setError(store.getState().error ?? t('保存常用模型失败'));
     }
-    if (activeConversationId.current !== next.id) return;
-    setConversation(next);
   }
 
   async function deleteProfile(id: string) {
@@ -404,9 +428,13 @@ export function useAssistantModels({
     browsing,
     setBrowsing,
     currentSource,
+    currentServiceId,
     sources,
     listed,
     effort,
+    fast,
+    pinnedModels,
+    fallbackProfile,
     openSettings,
     startWithAccount,
     handleProfileChange,
@@ -414,6 +442,8 @@ export function useAssistantModels({
     reverifyConnection,
     chooseModel,
     chooseEffort,
+    chooseFast,
+    togglePin,
     deleteProfile,
   };
 }

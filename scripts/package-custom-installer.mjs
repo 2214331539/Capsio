@@ -2,8 +2,12 @@
 // (`Capsio_<version>_windows_x64_setup.exe`) with single-pass Zstd SFX streaming.
 //
 // Usage:
-//   node scripts/package-custom-installer.mjs [--out <path>] [--level <1..19>]
+//   node scripts/package-custom-installer.mjs [--out <path>] [--level <1..19>] [--include-quick-translate]
 //   node scripts/package-custom-installer.mjs --preview   # launch live interactive UI preview
+//
+// By default, omits the optional ~110 MB system-wide `quick-translate` (.NET) helper from the
+// offline installer (users download it on demand from OSS when enabling global selection translation).
+// Pass `--include-quick-translate` to bundle it statically.
 //
 // Requires `target/release/capsio.exe` and prepared release-resources (run `pnpm build` /
 // `tauri build --no-bundle` or `scripts/build-release.mjs` first).
@@ -57,9 +61,12 @@ if (process.argv.includes('--preview')) {
 // 2. Verify compiled Capsio binary & clean engine resources exist.
 const capsioExe = join(ROOT, 'target', 'release', 'capsio.exe');
 const tectonicExe = join(ROOT, 'src-tauri', 'binaries', 'tectonic-x86_64-pc-windows-msvc.exe');
+const includeQuickTranslate = process.argv.includes('--include-quick-translate');
 const resourcePairs = [
   ['src-tauri/release-resources/codex', 'engines/codex'],
-  ['src-tauri/release-resources/quick-translate', 'engines/quick-translate'],
+  ...(includeQuickTranslate
+    ? [['src-tauri/release-resources/quick-translate', 'engines/quick-translate']]
+    : []),
   ['src-tauri/release-resources/babeldoc', 'engines/pdf-translate'],
   ['src-tauri/release-resources/tectonic-cache', 'engines/latex-cache'],
   ['src-tauri/release-resources/licenses', 'licenses'],

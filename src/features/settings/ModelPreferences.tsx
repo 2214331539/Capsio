@@ -20,6 +20,7 @@ import {
   serviceFor,
   storeConnectionKey,
 } from '../models';
+import { fallbackCandidates } from '../../stores/models';
 import { openUpgrade } from '../../stores/upgrade';
 import { useWorkspaceStore } from '../../stores/context';
 
@@ -227,6 +228,7 @@ export function ModelPreferences({
           requestBusy={busy}
           backend={backend}
           services={editing.services}
+          fallbackOptions={fallbackCandidates(profiles, editing.id)}
           loadKey={(value) => loadConnectionKey(value, credentials)}
           onChange={(value) => {
             setError('');

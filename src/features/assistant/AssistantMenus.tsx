@@ -1,10 +1,10 @@
 import { Paperclip, Settings2 } from 'lucide-react';
 import { Button } from '../../components/primitives';
 import { t } from '../../i18n';
-import type { AgentDomain, PermissionMode, ReasoningEffort } from '../../platform/agent';
+import type { AgentDomain, PermissionMode } from '../../platform/agent';
 import type { AgentGoal, AgentSession } from './agent-session';
-import type { AISettings } from './model';
 import { PERMISSIONS } from './permissions';
+export { ModelPicker as ModelMenu, type ModelSource } from './ModelPicker';
 
 /** Who may run what in this chat, from its next task on. */
 export function PermissionMenu({
@@ -34,109 +34,6 @@ export function PermissionMenu({
         >
           <strong>{t(item.name)}</strong>
           <span>{t(item.detail)}</span>
-        </Button>
-      ))}
-    </>
-  );
-}
-
-/** Where a conversation's models come from: the official ones, ChatGPT or a saved service. */
-export type ModelSource = { id: string; label: string; settings: AISettings; models: string[] };
-
-/** The models of one source at a time, and how hard the agent thinks. */
-export function ModelMenu({
-  verification,
-  sources,
-  listed,
-  currentSource,
-  model,
-  disabled,
-  showEffort,
-  effort,
-  onBrowse,
-  onChoose,
-  onEffort,
-  onSettings,
-}: {
-  verification: AISettings['verification'];
-  sources: ModelSource[];
-  listed: ModelSource;
-  currentSource: string;
-  model: string;
-  disabled: boolean;
-  showEffort: boolean;
-  effort: ReasoningEffort | undefined;
-  onBrowse(source: string): void;
-  onChoose(source: string, settings: AISettings): void;
-  onEffort(value: ReasoningEffort | undefined): void;
-  onSettings(): void;
-}) {
-  return (
-    <>
-      {verification ? (
-        <div className="sf-ai-model-verification" role="status">
-          {verification.agent ? t('Agent 工具验证通过') : t('Agent 连接验证未通过')}
-        </div>
-      ) : null}
-      <div className="sf-ai-model-top">
-        <Button role="menuitem" variant="ghost" className="sf-ai-model-config" onClick={onSettings}>
-          <Settings2 size={14} />
-          {t('配置其他模型')}
-        </Button>
-        {showEffort ? (
-          <div className="sf-ai-model-effort" role="radiogroup" aria-label={t('思考深度')}>
-            <span>{t('思考深度')}</span>
-            {([undefined, 'low', 'medium', 'high'] as const).map((value) => (
-              <button
-                key={value ?? 'auto'}
-                type="button"
-                role="radio"
-                aria-checked={effort === value}
-                disabled={disabled}
-                onClick={() => onEffort(value)}
-              >
-                {value ? { low: t('低'), medium: t('中'), high: t('高') }[value] : t('自动')}
-              </button>
-            ))}
-          </div>
-        ) : null}
-      </div>
-      {/* Choosing a source only changes the list below; the menu stays open. */}
-      {sources.length > 1 ? (
-        <div className="sf-ai-model-sources" role="radiogroup" aria-label={t('模型来源')}>
-          {sources.map((source) => (
-            <button
-              key={source.id}
-              type="button"
-              role="radio"
-              aria-checked={source.id === listed.id}
-              className="sf-ai-model-source"
-              onClick={() => onBrowse(source.id)}
-            >
-              {source.label}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      {listed.models.map((name) => (
-        <Button
-          key={name}
-          role="menuitemradio"
-          aria-checked={listed.id === currentSource && name === model}
-          variant="ghost"
-          disabled={disabled}
-          onClick={() =>
-            onChoose(listed.id, {
-              ...listed.settings,
-              model: name,
-              verification:
-                listed.settings.verification?.model === name
-                  ? listed.settings.verification
-                  : undefined,
-            })
-          }
-        >
-          <span className="sf-ai-model-option">{name}</span>
         </Button>
       ))}
     </>

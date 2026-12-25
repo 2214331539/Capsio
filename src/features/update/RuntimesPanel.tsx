@@ -16,8 +16,8 @@ function formatMb(bytes: number | null | undefined) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function sourceBadge(source: RuntimeItemStatus['source']) {
-  switch (source) {
+function sourceBadge(item: Pick<RuntimeItemStatus, 'source' | 'optional'>) {
+  switch (item.source) {
     case 'managed':
       return t('独立持久');
     case 'bundled':
@@ -25,7 +25,7 @@ function sourceBadge(source: RuntimeItemStatus['source']) {
     case 'dev':
       return t('开发');
     case 'missing':
-      return t('未安装');
+      return item.optional ? t('按需') : t('未安装');
   }
 }
 
@@ -87,7 +87,7 @@ export function RuntimesPanel() {
   if (!desktop) return null;
 
   const pendingIds = (report?.items ?? [])
-    .filter((item) => item.missing || item.updateAvailable)
+    .filter((item) => (item.missing && !item.optional) || (item.updateAvailable && !item.missing))
     .map((item) => item.id);
 
   async function runSync(ids?: string[]) {
@@ -154,14 +154,14 @@ export function RuntimesPanel() {
                   <div className="sf-runtime-title">
                     <span>{item.label}</span>
                     <span className={`sf-runtime-badge is-${item.source}`}>
-                      {sourceBadge(item.source)}
+                      {sourceBadge(item)}
                     </span>
                   </div>
                   <div className="sf-runtime-meta">
                     {item.installedVersion ? (
                       <span>{t('当前：{version}', { version: item.installedVersion })}</span>
                     ) : (
-                      <span>{t('尚未安装')}</span>
+                      <span>{item.optional ? t('按需下载，默认未安装') : t('尚未安装')}</span>
                     )}
                     {item.updateAvailable && item.remoteVersion ? (
                       <span className="sf-runtime-remote">

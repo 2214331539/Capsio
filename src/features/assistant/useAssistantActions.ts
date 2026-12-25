@@ -2,7 +2,7 @@ import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { toastUndo } from '../../components/feedback';
 import { confirmAction } from '../../components/prompts';
 import { t } from '../../i18n';
-import type { Entity } from '../../domain/workspace';
+import type { AIProtocol, Entity, ModelProfile } from '../../domain/workspace';
 import {
   engineSupports,
   type AgentBackend,
@@ -52,6 +52,8 @@ export function useAssistantActions({
   settings,
   verification,
   apiKey,
+  fallbackProfile,
+  recallKey,
   credentialsReady,
   settingsBusy,
   agentConnection,
@@ -112,6 +114,8 @@ export function useAssistantActions({
   settings: AISettings;
   verification: AISettings['verification'];
   apiKey: string;
+  fallbackProfile?: ModelProfile | null;
+  recallKey?: (provider: AIProtocol, endpoint: string, serviceId?: string) => Promise<string>;
   credentialsReady: boolean;
   settingsBusy: boolean;
   agentConnection: AgentConnection;
@@ -200,6 +204,28 @@ export function useAssistantActions({
     setError('');
     // What Capsio knows of the user and the project; the chat works the same without it.
     const background = await radar.context(scope).catch(() => '');
+    let fallback:
+      | { endpoint: string; provider: AIProtocol; model: string; apiKey?: string }
+      | undefined;
+    if (fallbackProfile) {
+      const backupKey = recallKey
+        ? await recallKey(
+            fallbackProfile.provider,
+            fallbackProfile.endpoint,
+            fallbackProfile.serviceId,
+          ).catch(() => '')
+        : '';
+      if (fallbackProfile.provider === 'ollama' || backupKey) {
+        fallback = {
+          endpoint: fallbackProfile.endpoint,
+          provider: fallbackProfile.provider,
+          model: fallbackProfile.model,
+          ...(backupKey ? { apiKey: backupKey } : {}),
+        };
+      }
+    }
+    const effort = value.modelSelection?.effort;
+    const fast = !!value.modelSelection?.fast;
     const sent = await chatRuntime.send(
       value,
       {
@@ -207,6 +233,9 @@ export function useAssistantActions({
         provider: settings.provider,
         model: settings.model,
         ...(apiKey ? { apiKey } : {}),
+        ...(effort ? { reasoningEffort: effort } : {}),
+        ...(fast ? { fast: true } : {}),
+        ...(fallback ? { fallback } : {}),
         messages: requestMessages(
           value,
           instructionsText(

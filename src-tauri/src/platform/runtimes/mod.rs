@@ -73,6 +73,12 @@ impl RuntimeId {
         }
     }
 
+    /// Optional runtimes (system-wide selection translation) are downloaded on demand
+    /// when the user enables the feature instead of shipping in every installer.
+    pub const fn is_optional(self) -> bool {
+        matches!(self, Self::Yita)
+    }
+
     pub const fn bundled_rel_paths(self) -> &'static [&'static str] {
         match self {
             Self::Codex => &["engines/codex", "codex"],
@@ -149,6 +155,7 @@ pub struct RuntimeItemStatus {
     pub remote_size_bytes: Option<u64>,
     pub update_available: bool,
     pub missing: bool,
+    pub optional: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -391,6 +398,7 @@ fn build_report<R: tauri::Runtime>(
                 remote_size_bytes: remote.map(|a| a.size_bytes),
                 update_available,
                 missing,
+                optional: id.is_optional(),
             }
         })
         .collect();
@@ -628,6 +636,7 @@ pub async fn runtimes_sync(
     let _guard = lock.0.lock().await;
 
     let managed_root = runtimes_root().ok_or("无法定位本地组件目录。")?;
+    let explicit_selection = ids.as_ref().is_some_and(|raw| !raw.is_empty());
     let selected: Vec<RuntimeId> = match ids {
         Some(raw) if !raw.is_empty() => {
             let mut parsed = Vec::new();
@@ -673,6 +682,10 @@ pub async fn runtimes_sync(
         })
         .await
         .map_err(|e| format!("检测本地组件版本失败：{e}"))?;
+        if !explicit_selection && id.is_optional() && current.is_none() {
+            skipped.push(id.as_str().to_string());
+            continue;
+        }
         if !needs_remote_update(id, current.as_ref(), artifact) {
             skipped.push(id.as_str().to_string());
             continue;
@@ -994,5 +1007,13 @@ mod tests {
             false
         )
         .is_err());
+    }
+
+    #[test]
+    fn only_system_selection_translator_is_marked_optional_for_on_demand_download() {
+        assert!(RuntimeId::Yita.is_optional());
+        assert!(!RuntimeId::Codex.is_optional());
+        assert!(!RuntimeId::Babeldoc.is_optional());
+        assert!(!RuntimeId::TectonicCache.is_optional());
     }
 }

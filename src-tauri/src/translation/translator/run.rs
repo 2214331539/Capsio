@@ -53,8 +53,17 @@ pub(super) fn run_engine(
     for folder in [&work, &base.join("home"), &base.join("tmp")] {
         std::fs::create_dir_all(folder).map_err(|e| RunError::plain(e.to_string()))?;
     }
-    write_script_if_changed(&base.join("translator_core.py"), RUNNER_CORE)
-        .map_err(RunError::plain)?;
+    for (filename, content) in [
+        ("thinking_rules.json", crate::ai::THINKING_RULES_JSON),
+        ("translator_thinking.py", RUNNER_THINKING),
+        ("translator_filters.py", RUNNER_FILTERS),
+        ("translator_batching.py", RUNNER_BATCHING),
+        ("translator_core.py", RUNNER_CORE),
+        ("translator_layout.py", RUNNER_LAYOUT),
+        ("translator_pipeline.py", RUNNER_PIPELINE),
+    ] {
+        write_script_if_changed(&base.join(filename), content).map_err(RunError::plain)?;
+    }
     let runner = base.join("run.py");
     write_script_if_changed(&runner, RUNNER).map_err(RunError::plain)?;
     let source = work.join("paper.pdf");

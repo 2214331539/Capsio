@@ -34,6 +34,11 @@ pub use commands::*;
 
 const RUNNER: &str = include_str!("translator_run.py");
 const RUNNER_CORE: &str = include_str!("translator_core.py");
+const RUNNER_THINKING: &str = include_str!("translator_thinking.py");
+const RUNNER_FILTERS: &str = include_str!("translator_filters.py");
+const RUNNER_BATCHING: &str = include_str!("translator_batching.py");
+const RUNNER_LAYOUT: &str = include_str!("translator_layout.py");
+const RUNNER_PIPELINE: &str = include_str!("translator_pipeline.py");
 const PROMPT: &str = "学术文献英译中专家：译文准确流畅。\
 保留作者/机构/期刊/图表号/文献引用(如Smith et al.,2015)、基因蛋白缩写、拉丁学名、单位及全部公式占位符标签不变；术语统一；仅输出译文。";
 const CLAIMS: &str = ".claims.json";

@@ -454,12 +454,13 @@ export class AgentRuntime {
       const undone = seed.agentRun?.undone
         ? '<note>用户已撤销你上一轮对文件的修改，这些文件已恢复到那一轮之前的样子。</note>\n\n'
         : '';
+      const effectiveEffort = seed.modelSelection?.fast ? 'minimal' : seed.modelSelection?.effort;
       await task.session.send(
         undone + previous + selected + text + material + attachmentMaterial(attachments),
         images,
         skills,
         place,
-        seed.modelSelection?.effort,
+        effectiveEffort,
       );
       const turnId = task.state.turnId;
       if (turnId)
